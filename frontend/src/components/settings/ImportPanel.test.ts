@@ -316,12 +316,20 @@ describe('ImportPanel', () => {
     expect(wrapper.text()).toContain('3 bestaan al');
     // Setting-keys worden gehumaniseerd: theme -> Thema, light -> Licht, dark -> Donker.
     expect(wrapper.text()).toContain('Thema');
-    expect(wrapper.text()).toContain('Donker');
+    expect(wrapper.find('nldd-table nldd-text-cell[text="Donker"]').exists()).toBe(true);
 
     // The row checkbox must be reachable by the name a user sees, not by the
-    // raw settings key: aria-label overrides the neighbouring <label>.
-    const rowCheckbox = wrapper.find('tbody input[type="checkbox"]');
-    expect(rowCheckbox.attributes('aria-label')).toBe('Toepassen: Thema');
+    // raw settings key: accessible-label overrides the neighbouring <label>.
+    const rowCheckbox = wrapper.find('nldd-table nldd-checkbox');
+    expect(rowCheckbox.attributes('accessible-label')).toBe('Toepassen: Thema');
+
+    const label = wrapper.find('nldd-table label');
+    const before = rowCheckbox.attributes('checked');
+    await label.trigger('click');
+    expect(rowCheckbox.attributes('checked')).not.toBe(before);
+    rowCheckbox.element.dispatchEvent(new CustomEvent('change', { detail: { checked: before === 'true' } }));
+    await wrapper.vm.$nextTick();
+    expect(rowCheckbox.attributes('checked')).toBe(before);
   });
 
   it('replace mode shows warning in preview', async () => {

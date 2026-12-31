@@ -246,7 +246,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
 </script>
 
 <template>
-  <div :class="$style.panel">
+  <div>
     <!-- Overlay mode: the indicator wraps the wizard, dims it behind a frosted
          backdrop and makes it inert while loading. Toggled via `complete`. -->
     <nldd-activity-indicator
@@ -259,12 +259,12 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
         layout="stack"
         gap="16"
       >
-        <nldd-title size="display-5">
+        <nldd-title
+          size="display-5"
+          :supporting-text="`Stap ${stepNumber} van ${totalSteps}`"
+        >
           <h3>Importeren</h3>
         </nldd-title>
-        <p :class="$style.stepIndicator">
-          Stap {{ stepNumber }} van {{ totalSteps }}
-        </p>
 
         <!-- Step 1: Select. The field outlives the step (v-show), so "Terug"
              still shows the chosen file: a file input cannot be refilled. -->
@@ -367,81 +367,100 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
             :supporting-text="`Ook ${diff.replaced_existing.drafts ?? 0} concept berichten, ${diff.replaced_existing.scheduled ?? 0} geplande berichten en ${diff.replaced_existing.notes ?? 0} notities verdwijnen. Dit kan niet ongedaan gemaakt worden.`"
           />
 
-          <p v-if="isEmpty">
-            De bundel bevat geen wijzigingen ten opzichte van je huidige werkruimte.
-          </p>
+          <nldd-text
+            v-if="isEmpty"
+            text="De bundel bevat geen wijzigingen ten opzichte van je huidige werkruimte."
+          />
           <template v-else>
-            <h4 :class="$style.summaryHeading">
-              Wat we gaan doen
-            </h4>
-            <ul :class="$style.summary">
-              <li>
-                {{ diff.cards.added }} kaarten worden toegevoegd
-                <template v-if="diff.cards.skipped_existing > 0">
-                  , {{ diff.cards.skipped_existing }} bestaan al en worden overgeslagen
-                </template>
-              </li>
-              <li v-if="hasDraftsChanges">
-                {{ previewDrafts.added }} concept berichten worden toegevoegd
-                <template v-if="previewDrafts.skipped_existing > 0">
-                  , {{ previewDrafts.skipped_existing }} bestaan al en worden overgeslagen
-                </template>
-              </li>
-              <li v-if="hasScheduledChanges">
-                {{ previewScheduled.added }} geplande berichten worden toegevoegd
-                <template v-if="previewScheduled.skipped_existing > 0">
-                  , {{ previewScheduled.skipped_existing }} bestaan al en worden overgeslagen
-                </template>
-                <template v-if="previewScheduled.schedule_expired > 0">
-                  , waarvan {{ previewScheduled.schedule_expired }} verlopen en als verzendprobleem gemarkeerd worden
-                </template>
-              </li>
-            </ul>
+            <nldd-title size="display-6">
+              <h4>Wat we gaan doen</h4>
+            </nldd-title>
+            <nldd-rich-text>
+              <ul>
+                <li>
+                  {{ diff.cards.added }} kaarten worden toegevoegd
+                  <template v-if="diff.cards.skipped_existing > 0">
+                    , {{ diff.cards.skipped_existing }} bestaan al en worden overgeslagen
+                  </template>
+                </li>
+                <li v-if="hasDraftsChanges">
+                  {{ previewDrafts.added }} concept berichten worden toegevoegd
+                  <template v-if="previewDrafts.skipped_existing > 0">
+                    , {{ previewDrafts.skipped_existing }} bestaan al en worden overgeslagen
+                  </template>
+                </li>
+                <li v-if="hasScheduledChanges">
+                  {{ previewScheduled.added }} geplande berichten worden toegevoegd
+                  <template v-if="previewScheduled.skipped_existing > 0">
+                    , {{ previewScheduled.skipped_existing }} bestaan al en worden overgeslagen
+                  </template>
+                  <template v-if="previewScheduled.schedule_expired > 0">
+                    , waarvan {{ previewScheduled.schedule_expired }} verlopen en als verzendprobleem gemarkeerd worden
+                  </template>
+                </li>
+              </ul>
+            </nldd-rich-text>
           </template>
 
-          <div v-if="diff.settings_diff.length > 0">
-            <p>Voorkeuren in de bundel verschillen van je huidige:</p>
-            <table :class="$style.diffTable">
-              <thead>
-                <tr>
-                  <th scope="col">
-                    <nldd-visually-hidden>Toepassen</nldd-visually-hidden>
-                  </th>
-                  <th scope="col">
-                    Instelling
-                  </th>
-                  <th scope="col">
-                    Huidig
-                  </th>
-                  <th scope="col">
-                    In bundel
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="entry in diff.settings_diff"
-                  :key="entry.key"
+          <template v-if="diff.settings_diff.length > 0">
+            <nldd-text text="Voorkeuren in de bundel verschillen van je huidige:" />
+            <nldd-table
+              accessible-label="Voorkeuren die verschillen"
+              columns="max-content auto auto auto"
+            >
+              <nldd-table-row slot="header">
+                <nldd-cell>
+                  <nldd-visually-hidden>Toepassen</nldd-visually-hidden>
+                </nldd-cell>
+                <nldd-text-cell
+                  hyphens
+                  text="Instelling"
+                />
+                <nldd-text-cell
+                  hyphens
+                  text="Huidig"
+                />
+                <nldd-text-cell
+                  hyphens
+                  text="In bundel"
+                />
+              </nldd-table-row>
+              <nldd-table-row
+                v-for="entry in diff.settings_diff"
+                :key="entry.key"
+              >
+                <nldd-cell>
+                  <nldd-checkbox
+                    :id="`apply-${entry.key}`"
+                    :accessible-label="`Toepassen: ${settingLabel(entry.key)}`"
+                    :checked="applySettings.includes(entry.key) || undefined"
+                    :disabled="pending || undefined"
+                    @change="(e: CustomEvent) => toggleApplySetting(entry.key, e.detail.checked)"
+                  />
+                </nldd-cell>
+                <nldd-text-cell
+                  row-header
+                  hyphens
                 >
-                  <td>
-                    <input
-                      :id="`apply-${entry.key}`"
-                      type="checkbox"
-                      :aria-label="`Toepassen: ${settingLabel(entry.key)}`"
-                      :checked="applySettings.includes(entry.key)"
-                      :disabled="pending"
-                      @change="(e: Event) => toggleApplySetting(entry.key, (e.target as HTMLInputElement).checked)"
-                    >
-                  </td>
-                  <td>
-                    <label :for="`apply-${entry.key}`">{{ settingLabel(entry.key) }}</label>
-                  </td>
-                  <td>{{ humanizeValue(entry.key, entry.current) }}</td>
-                  <td>{{ humanizeValue(entry.key, entry.in_bundle) }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+                  <!-- A label does not toggle an nldd-checkbox by itself. -->
+                  <p>
+                    <label
+                      :for="`apply-${entry.key}`"
+                      @click.prevent="!pending && toggleApplySetting(entry.key, !applySettings.includes(entry.key))"
+                    >{{ settingLabel(entry.key) }}</label>
+                  </p>
+                </nldd-text-cell>
+                <nldd-text-cell
+                  hyphens
+                  :text="humanizeValue(entry.key, entry.current)"
+                />
+                <nldd-text-cell
+                  hyphens
+                  :text="humanizeValue(entry.key, entry.in_bundle)"
+                />
+              </nldd-table-row>
+            </nldd-table>
+          </template>
 
           <nldd-form-field
             v-if="effectiveMode === 'replace' && !isEmpty"
@@ -486,22 +505,24 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
             size="sm"
             text="Import voltooid"
           />
-          <h4 :class="$style.summaryHeading">
-            Wat we hebben gedaan
-          </h4>
-          <ul :class="$style.summary">
-            <li>{{ result.cards.added }} kaarten toegevoegd</li>
-            <li>{{ doneDrafts.added }} concept berichten toegevoegd</li>
-            <li>
-              {{ doneScheduled.added }} geplande berichten toegevoegd
-              <template v-if="doneScheduled.schedule_expired > 0">
-                , waarvan {{ doneScheduled.schedule_expired }} verlopen en als verzendprobleem gemarkeerd
-              </template>
-            </li>
-            <li v-if="result.settings_applied.length > 0">
-              {{ result.settings_applied.length }} voorkeuren bijgewerkt
-            </li>
-          </ul>
+          <nldd-title size="display-6">
+            <h4>Wat we hebben gedaan</h4>
+          </nldd-title>
+          <nldd-rich-text>
+            <ul>
+              <li>{{ result.cards.added }} kaarten toegevoegd</li>
+              <li>{{ doneDrafts.added }} concept berichten toegevoegd</li>
+              <li>
+                {{ doneScheduled.added }} geplande berichten toegevoegd
+                <template v-if="doneScheduled.schedule_expired > 0">
+                  , waarvan {{ doneScheduled.schedule_expired }} verlopen en als verzendprobleem gemarkeerd
+                </template>
+              </li>
+              <li v-if="result.settings_applied.length > 0">
+                {{ result.settings_applied.length }} voorkeuren bijgewerkt
+              </li>
+            </ul>
+          </nldd-rich-text>
           <nldd-button-group orientation="horizontal">
             <nldd-button
               appearance="primary"
@@ -514,43 +535,3 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
     </nldd-activity-indicator>
   </div>
 </template>
-
-<style module>
-.panel {
-  position: relative;
-}
-
-
-.stepIndicator {
-  font-size: var(--primitives-font-size-80);
-  margin: 0;
-}
-
-.summaryHeading {
-  font-weight: var(--primitives-font-weight-body-bold);
-  margin: 0;
-}
-
-.summary {
-  margin: 0;
-  padding-left: var(--primitives-space-20);
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-8);
-}
-
-
-
-.diffTable {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.diffTable th,
-.diffTable td {
-  text-align: left;
-  padding: var(--primitives-space-4) var(--primitives-space-8);
-  border-bottom: 1px solid var(--semantics-dividers-color);
-}
-
-</style>

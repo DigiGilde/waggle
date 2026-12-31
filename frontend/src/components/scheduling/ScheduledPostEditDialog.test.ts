@@ -122,7 +122,7 @@ async function typeText(wrapper: Wrapper, text: string) {
   await ta.trigger('input');
 }
 async function removeHeld(wrapper: Wrapper) {
-  await wrapper.find('button[aria-label="Verwijder a.pdf"]').trigger('click');
+  await wrapper.find('nldd-icon-button[accessible-label="Verwijder a.pdf"]').trigger('click');
 }
 async function closeDialog(wrapper: Wrapper) {
   await wrapper.get('[data-test="modal-close"]').trigger('click');

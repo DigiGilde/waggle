@@ -18,9 +18,9 @@ describe('ImageLightbox', () => {
       attachTo: document.body,
       global: { stubs: { teleport: true } },
     });
-    expect(wrapper.find('[aria-label="Sluiten"]').exists()).toBe(true);
-    expect(wrapper.find('[aria-label="Vorige afbeelding"]').exists()).toBe(false);
-    expect(wrapper.find('[aria-label="Volgende afbeelding"]').exists()).toBe(false);
+    expect(wrapper.find('[accessible-label="Sluiten"]').exists()).toBe(true);
+    expect(wrapper.find('[accessible-label="Vorige afbeelding"]').exists()).toBe(false);
+    expect(wrapper.find('[accessible-label="Volgende afbeelding"]').exists()).toBe(false);
     expect(wrapper.text()).not.toMatch(/\/\s*\d/);
     wrapper.unmount();
   });
@@ -37,8 +37,8 @@ describe('ImageLightbox', () => {
       attachTo: document.body,
       global: { stubs: { teleport: true } },
     });
-    expect(wrapper.find('[aria-label="Vorige afbeelding"]').exists()).toBe(true);
-    expect(wrapper.find('[aria-label="Volgende afbeelding"]').exists()).toBe(true);
+    expect(wrapper.find('[accessible-label="Vorige afbeelding"]').exists()).toBe(true);
+    expect(wrapper.find('[accessible-label="Volgende afbeelding"]').exists()).toBe(true);
     expect(wrapper.text()).toContain('3 / 7');
     wrapper.unmount();
   });
@@ -55,8 +55,8 @@ describe('ImageLightbox', () => {
       attachTo: document.body,
       global: { stubs: { teleport: true } },
     });
-    expect(wrapper.find('[aria-label="Vorige afbeelding"]').exists()).toBe(false);
-    expect(wrapper.find('[aria-label="Volgende afbeelding"]').exists()).toBe(false);
+    expect(wrapper.find('[accessible-label="Vorige afbeelding"]').exists()).toBe(false);
+    expect(wrapper.find('[accessible-label="Volgende afbeelding"]').exists()).toBe(false);
     expect(wrapper.text()).not.toMatch(/0\s*\/\s*1/);
     wrapper.unmount();
   });
@@ -161,7 +161,7 @@ describe('ImageLightbox', () => {
       attachTo: document.body,
       global: { stubs: { teleport: true } },
     });
-    await wrapper.find('[aria-label="Volgende afbeelding"]').trigger('click');
+    await wrapper.find('[accessible-label="Volgende afbeelding"]').trigger('click');
     expect(onNext).toHaveBeenCalledTimes(1);
     wrapper.unmount();
   });
