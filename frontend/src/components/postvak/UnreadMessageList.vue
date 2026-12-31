@@ -905,8 +905,7 @@ const replyTarget = computed(() => {
                     :class="$style.newDivider"
                     data-testid="new-replies"
                   >
-                    Nieuw
-                    <nldd-divider />
+                    <nldd-divider text="Nieuw" />
                   </li>
                   <StreamMessage
                     :ref="(el) => registerMessage(reply, el)"
@@ -1061,19 +1060,10 @@ const replyTarget = computed(() => {
   background: var(--semantics-buttons-neutral-tinted-background-color);
 }
 
-/* Where the unread replies start, the line Mattermost draws too. Text, not
-   colour, so it does not rest on colour alone. */
+/* Where the unread replies start, the line Mattermost draws too. */
 .newDivider {
-  display: flex;
-  align-items: center;
-  gap: var(--primitives-space-8);
   margin-left: calc(var(--primitives-space-12) + 32px + var(--primitives-space-12));
   padding-right: var(--primitives-space-12);
-  color: var(--semantics-content-secondary-color);
-  font-size: var(--primitives-font-size-80);
-}
-.newDivider nldd-divider {
-  flex: 1;
 }
 
 /* Under the last reply, on the replies' text axis. */

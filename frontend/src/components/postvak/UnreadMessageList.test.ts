@@ -544,7 +544,7 @@ describe('UnreadMessageList', () => {
     expect(block.find('[data-testid="earlier-replies"]').exists()).toBe(false);
     const order = block
       .findAll('li[data-post-id], [data-testid="new-replies"]')
-      .map((li) => li.attributes('data-post-id') ?? li.text());
+      .map((li) => li.attributes('data-post-id') ?? li.get('nldd-divider').attributes('text'));
     expect(order).toEqual(['ta', 'a1', 'Nieuw', 'a2']);
     expect(block.find('[data-testid="thread-footer-new"]').text()).toBe('1 nieuw');
   });

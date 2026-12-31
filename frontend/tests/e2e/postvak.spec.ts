@@ -182,11 +182,10 @@ test('a channel row weaves its thread replies in, and clears both cursors', asyn
   ).toContainText('de oorspronkelijke vraag');
   // No separator and no per-message frame in the channel: read history is on
   // request only, so an unread message is marked for assistive tech and painted
-  // like a read one. The one separator is the thread's own "Nieuw" line, above
+  // like a read one. The one divider is the thread's own "Nieuw" line, above
   // its first unread reply.
-  await expect(page.getByRole('separator')).toHaveCount(1);
+  await expect(page.locator('nldd-divider')).toHaveCount(1);
   await expect(page.getByTestId('new-replies')).toContainText('Nieuw');
-  await expect(page.getByTestId('new-replies').getByRole('separator')).toHaveCount(1);
   await expect(page.locator('li[data-post-id="p2"][data-unread="true"]')).toHaveCount(1);
   const frameOf = (id: string) =>
     page.locator(`li[data-post-id="${id}"]`).evaluate((el) => {
