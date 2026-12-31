@@ -1,8 +1,9 @@
 """Export-side service: cards + settings + outgoing_posts + triage rules.
 
 Deliberately excludes runtime-only state (cleanup_*, thread_root_id),
-auth-bound data (connected_accounts), and re-generatable state (sync_logs,
-audit_events). What stays is what the user authored or marked: card
+auth-bound data (connected_accounts), planned statuses (they belong to a
+connected account), and re-generatable state (sync_logs, audit_events). What
+stays is what the user authored or marked: card
 status, position, notes, source_data, timestamps, and draft/scheduled posts.
 
 OutgoingPost rows with state="sending" are skipped: they are in-progress

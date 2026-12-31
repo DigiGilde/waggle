@@ -95,7 +95,7 @@ function focusFirstCheckbox(): void {
   <div>
     <p :class="$style.body">
       Verwijdert alles: je opgeslagen Mattermost-berichten, notities, concept-reacties, geplande
-      berichten met bijlagen, je Mattermost-koppeling en alle instellingen. Dit kan niet ongedaan
+      berichten met bijlagen, geplande statussen, je Mattermost-koppeling en alle instellingen. Dit kan niet ongedaan
       worden gemaakt. Exporteer hierboven eerst je data als je iets wilt bewaren.
     </p>
     <nldd-button-group orientation="horizontal">

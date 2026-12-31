@@ -26,6 +26,8 @@ import styles from './EmojiPicker.module.css';
 const props = defineProps<{
   /** The Mattermost account whose custom emoji to offer; none without it. */
   accountId?: string | null;
+  /** Inside a popover, which draws the panel and is the dialog. */
+  embedded?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -147,8 +149,8 @@ onUnmounted(() => {
 <template>
   <div
     ref="wrapperRef"
-    :class="styles.wrapper"
-    role="dialog"
+    :class="[styles.wrapper, !embedded && styles.panel]"
+    :role="embedded ? 'group' : 'dialog'"
     aria-label="Emoji kiezen"
     @keydown="onKey"
   >

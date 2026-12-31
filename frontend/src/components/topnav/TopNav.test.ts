@@ -1,6 +1,6 @@
 import { mount, RouterLinkStub } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ref } from 'vue';
+import { computed, ref, type Ref } from 'vue';
 
 const { push } = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('vue-router', async () => {
@@ -35,6 +35,9 @@ vi.mock('../../stores/shortcutHelp', () => ({
 }));
 
 const sendProblems = ref(0);
+vi.mock('../../composables/useStatusSummary', () => ({
+  useStatusSummary: (opened: Ref<boolean>) => computed(() => (opened.value ? '🌴 Vakantie' : undefined)),
+}));
 vi.mock('../../composables/useSendProblems', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../composables/useSendProblems')>()),
   useSendProblems: () => ({ count: sendProblems }),
@@ -110,6 +113,18 @@ describe('TopNav header', () => {
     item.element.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(false);
     expect(push).not.toHaveBeenCalled();
+  });
+});
+
+describe('TopNav status', () => {
+  it('names the status on its item once the menu has been open', async () => {
+    const wrapper = mountTopNav();
+    const item = wrapper.find('nldd-menu-item[value="status"]');
+    expect(item.attributes('details')).toBeUndefined();
+    const toggle = Object.assign(new Event('toggle'), { newState: 'open' });
+    wrapper.find('nldd-menu').element.dispatchEvent(toggle);
+    await wrapper.vm.$nextTick();
+    expect(item.attributes('details')).toBe('🌴 Vakantie');
   });
 });
 

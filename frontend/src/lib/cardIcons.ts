@@ -53,6 +53,7 @@ export const OVERVIEW_ICON = {
   postvak: 'inbox',
   // Binoculars, not bell: you scan Meelezen, you do not read it.
   meelezen: 'binoculars',
+  status: 'face-smiling',
 } as const;
 
 /** The two panels a card can expand over its message: the channel around it

@@ -15,6 +15,7 @@ Endpoints based on the Mattermost v4 REST API:
 - POST .../posts/{post_id}/set_unread          - move the channel read cursor
 - PUT .../threads/{thread_id}/read/{timestamp} - move a thread's read cursor
 - PUT/DELETE .../threads/{thread_id}/following - follow or unfollow a thread
+- PUT/DELETE /users/me/status/custom            - set or clear the custom status
 - PUT /channels/{channel_id}/members/{user_id}/notify_props - channel notify props
 - GET /emoji                                    - custom emoji
 - GET /emoji/name/{name}, GET /emoji/{id}/image - a custom emoji's image
@@ -24,9 +25,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncGenerator, Callable, Iterator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from time import time
 from typing import Any, cast
 
@@ -57,6 +60,13 @@ class MattermostTokenInvalidError(MattermostError):
 class MattermostFileTooLargeError(MattermostError):
     def __init__(self, message: str) -> None:
         super().__init__(message, status_code=413)
+
+
+class MattermostEmojiNotFoundError(MattermostError):
+    """A custom status names an emoji this server does not have."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, status_code=400)
 
 
 @dataclass
@@ -129,6 +139,15 @@ class MMCustomEmoji:
 class MMEmojiImage:
     content: bytes
     content_type: str
+
+
+@dataclass(frozen=True)
+class MMCustomStatus:
+    """`expires_at` is None for a status without an end."""
+
+    emoji: str
+    text: str
+    expires_at: datetime | None = None
 
 
 @dataclass
@@ -211,6 +230,11 @@ _MEMBERSHIP_PAGE = 200
 _MEMBERSHIP_MAX_PAGES = 50
 
 
+# The planned-status service holds a transaction open during these calls, so
+# next to httpx's timeout per read there is one for the whole call.
+_STATUS_TIMEOUT = 10.0
+_STATUS_DEADLINE = 20.0
+
 # What Mattermost answers with ServiceSettings.EnableCustomEmoji off, on the
 # list, by-name and image routes alike (api4/emoji.go).
 _CUSTOM_EMOJI_DISABLED = 501
@@ -228,6 +252,36 @@ _CUSTOM_EMOJI_TTL = 600.0
 _CUSTOM_EMOJI_PAGE = 200
 _CUSTOM_EMOJI_MAX = 2000
 _CUSTOM_EMOJI_MAX_ACCOUNTS = 1000
+
+
+def parse_custom_status(raw: object, now: datetime) -> MMCustomStatus | None:
+    """The status in a user's `props.customStatus`, or None when there is none.
+
+    Mattermost stores it as a JSON string and leaves an expired one in place:
+    hiding it is up to the client. No end is Go's zero time, year 1.
+    """
+    if not isinstance(raw, str) or not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    emoji, text = as_str(data.get("emoji")), as_str(data.get("text"))
+    if not emoji and not text:
+        return None
+    expires_at: datetime | None = None
+    with contextlib.suppress(ValueError):
+        expires_at = datetime.fromisoformat(as_str(data.get("expires_at")))
+    if expires_at is not None:
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=UTC)
+        if expires_at.year <= 1:
+            expires_at = None
+        elif expires_at <= now:
+            return None
+    return MMCustomStatus(emoji=emoji, text=text, expires_at=expires_at)
 
 
 def _parse_custom_emoji(raw: object) -> list[MMCustomEmoji]:
@@ -491,6 +545,65 @@ class MattermostClient:
             file_attachments_enabled=str(data.get("EnableFileAttachments", "true")).lower()
             != "false",
         )
+
+    @contextlib.asynccontextmanager
+    async def _status_client(self) -> AsyncGenerator[httpx.AsyncClient]:
+        try:
+            async with (
+                asyncio.timeout(_STATUS_DEADLINE),
+                self._client(timeout=_STATUS_TIMEOUT) as client,
+            ):
+                yield client
+        except TimeoutError as exc:
+            raise httpx.ReadTimeout("status call took too long") from exc
+
+    async def get_custom_status(self) -> MMCustomStatus | None:
+        """The caller's own custom status, as GET /users/me carries it."""
+        async with self._status_client() as client:
+            r = await client.get("/users/me")
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code >= 400:
+                raise MattermostError(
+                    f"get custom status failed: HTTP {r.status_code}", status_code=r.status_code
+                )
+            try:
+                data = r.json()
+            except ValueError:
+                # A proxy's maintenance page comes with a 200 too.
+                raise MattermostError("get custom status failed: not JSON") from None
+        props = data.get("props") if isinstance(data, dict) else None
+        raw = props.get("customStatus") if isinstance(props, dict) else None
+        return parse_custom_status(raw, datetime.now(UTC))
+
+    async def set_custom_status(self, emoji: str, text: str) -> None:
+        """Set the caller's custom status, without an end (PUT /users/me/status/custom).
+
+        Mattermost shows an end to everyone who opens the status. It cuts the
+        text off at 100 characters without saying so.
+        """
+        body = {"emoji": emoji, "text": text}
+        async with self._status_client() as client:
+            r = await client.put("/users/me/status/custom", json=body)
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code == 400 and _error_id(r).endswith(".emoji_not_found"):
+                raise MattermostEmojiNotFoundError("set custom status failed: HTTP 400")
+            if r.status_code >= 400:
+                raise MattermostError(
+                    f"set custom status failed: HTTP {r.status_code}", status_code=r.status_code
+                )
+
+    async def clear_custom_status(self) -> None:
+        """Clear the caller's custom status. Clearing nothing is a success too."""
+        async with self._status_client() as client:
+            r = await client.delete("/users/me/status/custom")
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code >= 400:
+                raise MattermostError(
+                    f"clear custom status failed: HTTP {r.status_code}", status_code=r.status_code
+                )
 
     async def list_flagged_post_ids(self, user_id: str) -> list[str]:
         # MM v4: GET /users/{user_id}/preferences/{category} - no /category/ in the path.
@@ -1641,6 +1754,15 @@ class MattermostClient:
         only, and there is no team-qualified `~` syntax."""
         web_base = self.base_url.removesuffix("/api/v4")
         return f"{web_base}/{team_slug}/channels/{channel_name}"
+
+
+def _error_id(r: httpx.Response) -> str:
+    """The `id` of a Mattermost error body, never its message."""
+    try:
+        data = r.json()
+    except ValueError:
+        return ""
+    return as_str(data.get("id")) if isinstance(data, dict) else ""
 
 
 def classify_kind(mime: str) -> str:

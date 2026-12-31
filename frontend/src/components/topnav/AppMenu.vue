@@ -3,9 +3,11 @@
 // sets slot="popup" on this component and Vue passes it to the nldd-menu
 // below. A component rather than inline markup because more than one trigger
 // can carry it.
+import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { useLogout } from '../../api/hooks';
+import { useStatusSummary } from '../../composables/useStatusSummary';
 import { useSendProblems } from '../../composables/useSendProblems';
 import { ACTION_ICON, OVERVIEW_ICON, TRACK_ICON } from '../../lib/cardIcons';
 import { useComposer } from '../../stores/composer';
@@ -28,6 +30,9 @@ const composer = useComposer();
 const shortcutHelp = useShortcutHelp();
 const logout = useLogout();
 const { count: sendProblems } = useSendProblems();
+// Read live from every server, so not before the menu shows it.
+const opened = ref(false);
+const statusDetails = useStatusSummary(opened);
 
 // Actions only. Navigation items are real links handled in onNavClick;
 // their select event falls through here as a no-op.
@@ -54,7 +59,9 @@ function onMenuSelect(e: Event) {
 }
 
 function onMenuToggle(e: Event) {
-  emit('openChange', (e as ToggleEvent).newState === 'open');
+  const open = (e as ToggleEvent).newState === 'open';
+  if (open) opened.value = true;
+  emit('openChange', open);
 }
 
 // Plain left click stays inside the SPA; modified clicks (new tab) keep the
@@ -142,6 +149,14 @@ function onNavClick(e: MouseEvent) {
       icon="magnifier"
     />
     <nldd-menu-divider v-if="showSearch" />
+    <nldd-menu-item
+      value="status"
+      text="Status"
+      :icon="OVERVIEW_ICON.status"
+      :details="statusDetails"
+      href="/status"
+      @click="onNavClick"
+    />
     <nldd-menu-item
       value="instellingen"
       text="Instellingen"

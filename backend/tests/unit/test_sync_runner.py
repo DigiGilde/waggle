@@ -481,7 +481,7 @@ async def _patched_lifespan_context(monkeypatch, tmp_path):
     it; on the default ./data that would write into the source tree.
     """
     monkeypatch.setenv("WAGGLE_DATA_DIR", str(tmp_path))
-    started = {"sync": 0, "cleanup": 0, "scheduled": 0}
+    started = {"sync": 0, "cleanup": 0, "scheduled": 0, "planned_status": 0}
     forever = asyncio.Event()
 
     async def fake_sync_loop():
@@ -496,6 +496,10 @@ async def _patched_lifespan_context(monkeypatch, tmp_path):
         started["scheduled"] += 1
         await forever.wait()
 
+    async def fake_planned_status_loop():
+        started["planned_status"] += 1
+        await forever.wait()
+
     async def _noop_schema():
         return None
 
@@ -506,15 +510,16 @@ async def _patched_lifespan_context(monkeypatch, tmp_path):
     monkeypatch.setattr(sync_runner, "_ensure_schema", _noop_schema)
     monkeypatch.setattr(sync_runner, "_cleanup_interrupted_logs", _noop_cleanup_logs)
 
-    from waggle.services import cleanup_runner, scheduled_runner
+    from waggle.services import cleanup_runner, planned_status_runner, scheduled_runner
 
+    monkeypatch.setattr(planned_status_runner, "planned_status_loop", fake_planned_status_loop)
     monkeypatch.setattr(cleanup_runner, "cleanup_loop", fake_cleanup_loop)
     monkeypatch.setattr(scheduled_runner, "scheduled_loop", fake_scheduled_loop)
     return started
 
 
 async def test_lifespan_starts_and_stops_loops(monkeypatch, tmp_path) -> None:
-    """Drive the FastAPI lifespan context: it must launch the three loop
+    """Drive the FastAPI lifespan context: it must launch the loop
     tasks and cancel them cleanly on exit."""
     started = await _patched_lifespan_context(monkeypatch, tmp_path)
 
@@ -529,6 +534,7 @@ async def test_lifespan_starts_and_stops_loops(monkeypatch, tmp_path) -> None:
         assert started["sync"] == 1
         assert started["cleanup"] == 1
         assert started["scheduled"] == 1
+        assert started["planned_status"] == 1
         # Startup is the only place that moves the upload spool onto the volume.
         assert Path(tempfile.gettempdir()) == tmp_path / "tmp"
         assert sync_runner._loop_task is not None
@@ -736,6 +742,7 @@ def test_get_task_statuses_keys() -> None:
         "sync",
         "cleanup",
         "scheduled",
+        "planned_status",
         "audit_purge",
         "jti_purge",
         "orphan_file_sweep",

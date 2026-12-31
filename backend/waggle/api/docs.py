@@ -132,6 +132,14 @@ OPENAPI_TAGS: list[dict[str, str]] = [
         ),
     },
     {
+        "name": "statuses",
+        "description": (
+            "The caller's custom status in Mattermost: what is set now, and the "
+            "statuses planned for later. A background runner sets a status at "
+            "its begin and clears it at its end, unless something else was set since."
+        ),
+    },
+    {
         "name": "attachments",
         "description": (
             "Uploading a file to send later. An upload is parked on the server "

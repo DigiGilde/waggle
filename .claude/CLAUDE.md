@@ -408,7 +408,8 @@ in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
 - `waggle/api/` - FastAPI routers
 - `waggle/integrations/mattermost.py` - MM client
 - `waggle/services/` - sync_service, card_service, account_service, settings_service,
-  outgoing_post_service, outgoing_files, cleanup_runner, scheduled_runner
+  outgoing_post_service, outgoing_files, cleanup_runner, scheduled_runner,
+  planned_status_service, planned_status_runner
 - `waggle/models/` - SQLAlchemy models
 - `waggle/schemas/` - Pydantic request/response schemas (account, card, outgoing_post, settings)
 - `backend/devtools/dev_seed.py` - dev-only seed, DELIBERATELY outside the
@@ -529,6 +530,7 @@ the one to keep in sync:
 - `waggle-oidc-refresh-v1` - OIDC refresh/access/id tokens at rest
 - `waggle-oidc-state-v1` - SessionMiddleware secret for the PKCE-state cookie
 - `waggle-parkedfile-v1` - parked outgoing attachments at rest
+- `waggle-plannedstatus-v1` - text of planned Mattermost statuses at rest
 - `waggle-iphash-v1` - HMAC for the pseudonymous origin marker (`ip_hash`)
 - `waggle-cachekey-v1` - HMAC scope for the per-account channel-label cache
 
@@ -598,6 +600,15 @@ inert affordance in production.
 - **Unsave (cleanup)**: `POST /users/{user_id}/preferences/delete`. Retry with
   exponential backoff (2^attempts minutes, capped at 240) and at most 8 attempts.
   See `sync_service._run_cleanup_queue`.
+- **A custom status ends on the server's clock, but only clients hide it.** Set
+  one with `expires_at` and Mattermost drops it on time without Waggle, yet
+  `props.customStatus` on `GET /users/me` keeps the expired one: compare
+  `expires_at` yourself (year 1 means no end). Clients also show that end next
+  to the status, so Waggle sends none and clears its own statuses itself
+  (`planned_status_service`). The text is cut at 100
+  characters without an error, an unknown emoji name is a 400
+  (`...emoji_not_found`), and Mattermost knows the iamcal names, not all of
+  GitHub's (`mattermostEmojiName()`). Measured on 12.2.1.
 - **Permalink -> app URL**: replace `https://host/team/pl/post_id` with
   `mattermost://host/team/pl/post_id` to open the desktop app. Helpers
   `toMmUrl()` + `mmLinkScheme()` in `frontend/src/lib/mmLinks.ts`.

@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import {
   customEmojiImageUrl,
+  emojiFromMattermostName,
   emojiFromName,
+  getAllEmojiEntries,
+  isCustomEmojiName,
+  mattermostEmojiName,
   nameFromEmoji,
   searchEmojiByShortcode,
   searchEmojiWithCustom,
@@ -128,5 +132,26 @@ describe('searchEmojiWithCustom', () => {
 
   it('finds nothing for an empty query', () => {
     expect(searchEmojiWithCustom('', custom, 48)).toEqual([]);
+  });
+});
+
+describe('mattermostEmojiName', () => {
+  it('uses the name Mattermost knows', () => {
+    expect(mattermostEmojiName({ name: 'facepalm', unicode: emojiFromName('facepalm') })).toBe('face_palm');
+    expect(mattermostEmojiName({ name: 'palm_tree', unicode: '🌴' })).toBe('palm_tree');
+  });
+
+  it('comes back as the emoji that was picked', () => {
+    const wrong = getAllEmojiEntries().filter(
+      ({ shortcode, emoji }) =>
+        emojiFromMattermostName(mattermostEmojiName({ name: shortcode, unicode: emoji })) !== emoji,
+    );
+    expect(wrong).toEqual([]);
+  });
+
+  it('keeps the name of a custom emoji', () => {
+    expect(mattermostEmojiName({ name: 'waggle_bij', unicode: null })).toBe('waggle_bij');
+    expect(isCustomEmojiName('waggle_bij')).toBe(true);
+    expect(isCustomEmojiName('face_palm')).toBe(false);
   });
 });
