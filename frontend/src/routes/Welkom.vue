@@ -2,12 +2,12 @@
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 
-import { useAcceptTerms } from '../api/hooks';
+import { useAcceptTerms, useLogout } from '../api/hooks';
 import TermsText from '../components/TermsText.vue';
-import TopNav from '../components/topnav/TopNav.vue';
 
 const router = useRouter();
 const acceptTerms = useAcceptTerms();
+const logout = useLogout();
 
 // Checkbox state for the disclaimer confirmation.
 const understood = ref(false);
@@ -26,12 +26,6 @@ async function handleAccept() {
 
 <template>
   <nldd-page>
-    <nldd-skip-link
-      slot="header"
-      text="Direct naar de inhoud"
-    >
-      <TopNav :show-search="false" />
-    </nldd-skip-link>
     <nldd-simple-section width="820px">
       <nldd-title
         size="display-3"
@@ -66,12 +60,19 @@ async function handleAccept() {
               @change="(e: Event) => understood = (e as CustomEvent<{ checked: boolean }>).detail?.checked ?? (e.target as HTMLInputElement).checked"
             />
 
-            <nldd-button
-              appearance="primary"
-              :text="acceptTerms.isPending.value ? 'Accepteren...' : 'Accepteren'"
-              :disabled="!understood || acceptTerms.isPending.value"
-              @click="handleAccept"
-            />
+            <nldd-button-group>
+              <nldd-button
+                appearance="primary"
+                :text="acceptTerms.isPending.value ? 'Accepteren...' : 'Accepteren'"
+                :disabled="!understood || acceptTerms.isPending.value"
+                @click="handleAccept"
+              />
+              <nldd-button
+                appearance="secondary"
+                text="Uitloggen"
+                @click="logout.mutate()"
+              />
+            </nldd-button-group>
 
             <nldd-banner
               v-if="acceptTerms.isError.value"

@@ -5,6 +5,7 @@
 import type { Locator, Page } from '@playwright/test';
 
 import { login } from './fixtures/login';
+import { mainPage, menu, scrollMax, scrollPageToEnd, scrollTop } from './fixtures/page';
 import { expect, test } from './fixtures/stack';
 
 const target = {
@@ -87,13 +88,13 @@ test.describe('on a phone', () => {
     await page.goto('/');
 
     await page.getByRole('button', { name: 'Menu', exact: true }).tap();
-    await page.getByRole('menuitem', { name: 'Kanalen', exact: true }).tap();
+    await menu(page).getByRole('link', { name: 'Kanalen', exact: true }).tap();
     await expect(page).toHaveURL(/\/kanalen$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Kanalen' })).toBeVisible();
 
     await expect(page.getByRole('tree', { name: 'Kanalen en gesprekken' })).toBeVisible();
     // On the host: slotted rows are no DOM descendants of the tree role in its shadow root.
-    const rows = page.locator('nldd-list').getByRole('link');
+    const rows = mainPage(page).locator('nldd-list').getByRole('link');
     await expect(groups(page)).toHaveCount(3);
     // Every team starts folded.
     await expect(rows).toHaveCount(0);
@@ -298,11 +299,11 @@ test.describe('with two servers', () => {
     ).toBeVisible();
     await expect(page.getByText('Probeer een ander woord, of kijk onder "Alle servers".')).toBeVisible();
     await input.fill('raad');
-    await expect(page.locator('nldd-list').getByRole('link')).toHaveCount(1);
+    await expect(mainPage(page).locator('nldd-list').getByRole('link')).toHaveCount(1);
 
     await tab('Alle servers').click();
     await input.fill('algemeen');
-    await expect(page.locator('nldd-list').getByRole('link', { name: /algemeen/ })).toBeVisible();
+    await expect(mainPage(page).locator('nldd-list').getByRole('link', { name: /algemeen/ })).toBeVisible();
   });
 
   test('the chosen server is remembered, and shared with the Postvak', async ({ page }) => {
@@ -393,7 +394,7 @@ test.describe('a team with 250 channels', () => {
     await expect(team).toHaveAttribute('aria-expanded', 'true');
     const row = page.getByRole('link', { name: channelName(80) });
     await row.scrollIntoViewIfNeeded();
-    const before = await page.evaluate(() => window.scrollY);
+    const before = await scrollTop(page);
     expect(before).toBeGreaterThan(0);
 
     const newTab = context.waitForEvent('page');
@@ -401,14 +402,14 @@ test.describe('a team with 250 channels', () => {
     await newTab;
     await expect(row).toBeFocused();
     await expect(team).not.toBeFocused();
-    const after = await page.evaluate(() => window.scrollY);
+    const after = await scrollTop(page);
     expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
   });
 
   test('back from a channel returns to the row it was opened from', async ({ page }) => {
     const row = page.getByRole('link', { name: channelName(80) });
     await row.scrollIntoViewIfNeeded();
-    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+    expect(await scrollTop(page)).toBeGreaterThan(1000);
 
     await row.click();
     await expect(page).toHaveURL(/\/kanalen\/a1\/ch-80$/);
@@ -422,7 +423,7 @@ test.describe('a team with 250 channels', () => {
     await field.fill('kanaal-0');
     const row = page.getByRole('link', { name: channelName(80) });
     await row.scrollIntoViewIfNeeded();
-    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+    expect(await scrollTop(page)).toBeGreaterThan(1000);
 
     await row.click();
     await expect(page).toHaveURL(/\/kanalen\/a1\/ch-80$/);
@@ -464,21 +465,21 @@ test.describe('a team with 250 channels', () => {
   const GROW = 400;
   const FRAMES = 60;
 
-  const scrollMax = (page: Page) =>
-    page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
-
   async function growWindow(page: Page): Promise<void> {
     const { width, height } = page.viewportSize()!;
     await page.setViewportSize({ width, height: height + GROW });
   }
 
-  /** Samples [scrollY, page height] per frame from now, and goes back. */
+  /** Samples [scrollTop, page height] per frame from now, and goes back. */
   async function backWithTrace(page: Page): Promise<[number, number][]> {
     await page.evaluate((frames) => {
       const trace: [number, number][] = [];
       (window as unknown as { scrollTrace: typeof trace }).scrollTrace = trace;
       const sample = (): void => {
-        trace.push([window.scrollY, document.documentElement.scrollHeight]);
+        const { scrollTarget: el } = document.querySelector<Element & { scrollTarget: Element }>(
+          'nldd-page[slot="main"]',
+        )!;
+        trace.push([el.scrollTop, el.scrollHeight]);
         if (trace.length < frames) requestAnimationFrame(sample);
       };
       requestAnimationFrame(sample);
@@ -491,8 +492,8 @@ test.describe('a team with 250 channels', () => {
 
   /** The list at its end, left with a shortcut so that nothing scrolls on the way out. */
   async function leaveAtTheEnd(page: Page): Promise<void> {
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+    await scrollPageToEnd(page);
+    expect(await scrollTop(page)).toBeGreaterThan(1000);
     await page.keyboard.press('g');
     await page.keyboard.press('l');
     await expect(page).toHaveURL(/\/leeslijst$/);
@@ -509,7 +510,7 @@ test.describe('a team with 250 channels', () => {
     expect(drawn).toBeGreaterThanOrEqual(0);
     // The restore and this trace share a frame, in either order.
     expect(trace[drawn + 2]![0]).toBeGreaterThanOrEqual(end - 2);
-    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThanOrEqual(end - 2);
+    expect(await scrollTop(page)).toBeGreaterThanOrEqual(end - 2);
   });
 
   test('a reader who scrolls right after going back is left where they scrolled to', async ({ page }) => {
@@ -521,7 +522,7 @@ test.describe('a team with 250 channels', () => {
     await page.mouse.move(600, 400);
     await page.mouse.wheel(0, -300);
     // Nothing moves the page from here on: not for the half second a restore may wait.
-    const place = () => page.evaluate(() => window.scrollY);
+    const place = () => scrollTop(page);
     await page.waitForTimeout(150);
     const scrolledTo = await place();
     await page.waitForTimeout(800);
@@ -530,12 +531,11 @@ test.describe('a team with 250 channels', () => {
 
   test('going back twice in a row opens the page it ends on at its own place', async ({ page }) => {
     const listEnd = await scrollMax(page);
-    await page.getByRole('button', { name: 'Menu', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Instellingen', exact: true }).click();
+    await menu(page).getByRole('link', { name: 'Instellingen', exact: true }).click();
     await expect(page).toHaveURL(/\/instellingen$/);
     await page.waitForLoadState('networkidle');
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    const left = await page.evaluate(() => window.scrollY);
+    await scrollPageToEnd(page);
+    const left = await scrollTop(page);
     // Out of reach for the settings page in a taller window, within reach of the list.
     expect(left).toBeGreaterThan(0);
     expect(left).toBeLessThan(listEnd - GROW);
@@ -552,7 +552,7 @@ test.describe('a team with 250 channels', () => {
     await expect(page).toHaveURL(/\/kanalen$/);
     await expect(page.getByRole('link', { name: channelName(0) })).toBeVisible();
     await page.waitForTimeout(800);
-    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    expect(await scrollTop(page)).toBe(0);
   });
 
   test('"Toon meer" in the team moves focus to the first new channel', async ({ page }) => {
@@ -572,7 +572,7 @@ test.describe('a team with 250 channels', () => {
 
   test('"Toon meer" under the matches moves focus to the first new one', async ({ page }) => {
     await page.locator('nldd-search-field').locator('input').fill('kanaal');
-    const rows = page.locator('nldd-list:not([type="tree"]) > nldd-list-item');
+    const rows = mainPage(page).locator('nldd-list:not([type="tree"]) > nldd-list-item');
     await expect(rows).toHaveCount(100);
     await page.getByRole('button', { name: 'Toon meer' }).click();
     await expect(rows).toHaveCount(200);

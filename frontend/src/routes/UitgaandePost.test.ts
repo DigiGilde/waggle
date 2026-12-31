@@ -4,9 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Card, ScheduledPost } from '../types/api';
 
-vi.mock('../components/topnav/TopNav.vue', () => ({
-  default: { name: 'TopNav', props: ['showSearch'], template: '<div />' },
-}));
+vi.mock('../composables/useStepUp', () => ({ useStepUp: () => vi.fn() }));
 
 vi.mock('../components/cards/CardDetailsModal.vue', () => ({
   default: { name: 'CardDetailsModal', props: ['card'], template: '<div />' },

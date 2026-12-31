@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/stack';
 import { findCardIdBySourceId, login } from './fixtures/login';
 import { ensureCardContentStub } from './fixtures/cardContent';
+import { menu, scrollMax, scrollPageToEnd, scrollTop } from './fixtures/page';
 
 /**
  * Seed `count` inbox cards in the "Nieuw" stage (no started_at/completed_at,
@@ -360,8 +361,7 @@ test('letter shortcuts wait for the settings in a browser that has no stored cho
     await page.keyboard.press('c');
     await expect(page.locator('nldd-window')).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Menu', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Sneltoetsen' }).click();
+    await menu(page).getByRole('button', { name: 'Sneltoetsen' }).click();
     const waiting = page.getByText('zodra je instellingen geladen zijn');
     await expect(waiting).toBeVisible();
 
@@ -399,15 +399,13 @@ test('Space scrolls the page instead of grabbing a card, even in a sortable sect
   await first.focus();
   await expect(first).toBeFocused();
   // Earlier specs on this worker can leave rows above "Doe nu", so the page may start scrolled.
-  const startY = await page.evaluate(() => window.scrollY);
-  expect(
-    await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight),
-  ).toBeGreaterThan(startY);
+  const startY = await scrollTop(page);
+  expect(await scrollMax(page)).toBeGreaterThan(startY);
 
   await page.keyboard.press('Space');
 
   // Space is the browser's own scroll key again - no grab mode intercepts it.
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(startY);
+  await expect.poll(() => scrollTop(page)).toBeGreaterThan(startY);
   const after = (await doeNuCardIds(page)).slice(0, seeded.length);
   expect(after).toEqual(before);
 });
@@ -1163,7 +1161,7 @@ test('b on a list card scrolled out of view scrolls the bubble popover into view
   await first.focus();
   await expect(first).toBeFocused();
 
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await scrollPageToEnd(page);
   await expect.poll(() => isFullyInViewport(page, first)).toBe(false);
   await expect(first).toBeFocused();
 
@@ -1192,10 +1190,8 @@ test('keys show in tooltips only: none in the menu or on the undo button', async
   await login(page);
   const [cardId] = await seedNieuwCards(page, `hint-rest-${test.info().workerIndex}`, 1);
   await page.goto('/leeslijst');
-  await page.getByRole('button', { name: 'Menu', exact: true }).click();
-  await expect(page.locator('nldd-menu-item[value="compose"]')).toBeVisible();
-  await expect(page.locator('nldd-menu-item[shortcut]')).toHaveCount(0);
-  await page.keyboard.press('Escape');
+  await expect(menu(page).getByTestId('menu-compose')).toBeVisible();
+  await expect(menu(page).locator('[shortcut]')).toHaveCount(0);
 
   await page.goto('/nog-te-doen');
   const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);

@@ -14,9 +14,7 @@ const { route, replace } = vi.hoisted(() => ({
 }));
 vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ replace }) }));
 
-vi.mock('../components/topnav/TopNav.vue', () => ({
-  default: { name: 'TopNav', props: ['showSearch'], template: '<div />' },
-}));
+vi.mock('../composables/useStepUp', () => ({ useStepUp: () => vi.fn() }));
 
 // CardDetailsModal is async; selected stays null in every test so it never
 // mounts, but the dynamic import must still resolve.

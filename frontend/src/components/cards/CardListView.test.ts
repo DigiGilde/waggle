@@ -59,7 +59,7 @@ vi.mock('../scheduling/ProblemsSection.vue', () => ({
   default: { name: 'ProblemsSection', template: '<div />' },
 }));
 
-vi.mock('../topnav/SearchRow.vue', () => ({
+vi.mock('./SearchRow.vue', () => ({
   default: { name: 'SearchRow', props: ['value', 'onChange', 'placeholder', 'label'], template: '<div />' },
 }));
 

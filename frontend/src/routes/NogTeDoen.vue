@@ -11,10 +11,11 @@ import EmptyState from '../components/cards/EmptyState.vue';
 import CardListView from '../components/cards/CardListView.vue';
 import PageShell from '../components/PageShell.vue';
 import RetentionIntroBanner from '../components/RetentionIntroBanner.vue';
-import TopNav from '../components/topnav/TopNav.vue';
+import SearchButton from '../components/cards/SearchButton.vue';
 import SkipTourButton from '../components/hints/SkipTourButton.vue';
 import { nogTeDoenCardListConfig } from '../components/cards/cardListConfig';
 import { ONBOARDING_CARD_ID, buildOnboardingCard } from '../lib/onboardingCard';
+import { mainScroller } from '../lib/scrollport';
 
 // Lazy-load the modal: defers CodeMirror and the rest of the composer stack
 // until the user actually opens a card. Trims about half of the
@@ -119,7 +120,7 @@ function endTour(scrollUp: boolean) {
   // into view, so drop the focus first and scroll after.
   setTimeout(() => {
     (document.activeElement as HTMLElement | null)?.blur();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    mainScroller().scrollTo({ top: 0, behavior: 'smooth' });
   }, 50);
 }
 
@@ -136,15 +137,18 @@ function onStepClose() {
 </script>
 
 <template>
-  <PageShell>
-    <template #nav>
-      <TopNav :show-search="!cards.isLoading.value && hasCards" />
+  <PageShell title="Nog te doen">
+    <template
+      v-if="!cards.isLoading.value && hasCards"
+      #toolbar
+    >
+      <SearchButton />
     </template>
     <nldd-title
       size="display-3"
       class="page-column"
     >
-      <h1>Nog te doen</h1>
+      <h1 id="page-title">Nog te doen</h1>
     </nldd-title>
     <SkipTourButton
       v-if="tourRunning"

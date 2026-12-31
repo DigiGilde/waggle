@@ -7,7 +7,6 @@ import { useCancelScheduled, useOutbox, useSendNow } from '../api/outgoingPosts'
 import OverzichtShell from '../components/overzicht/OverzichtShell.vue';
 import PageShell from '../components/PageShell.vue';
 import QueuedRow from '../components/scheduling/QueuedRow.vue';
-import TopNav from '../components/topnav/TopNav.vue';
 import { useOpenStoppedPost } from '../composables/useOpenStoppedPost';
 import { useDismissStoppedPost } from '../composables/useDismissStoppedPost';
 import { useResendPost } from '../composables/useResendPost';
@@ -134,10 +133,7 @@ const editing = ref<ScheduledPost | null>(null);
 </script>
 
 <template>
-  <PageShell>
-    <template #nav>
-      <TopNav :show-search="false" />
-    </template>
+  <PageShell title="Uitgaande post">
     <OverzichtShell
       title="Uitgaande post"
       :loading="outbox.isLoading.value"

@@ -7,6 +7,7 @@
 import type { Page } from '@playwright/test';
 
 import { login } from './fixtures/login';
+import { mainPage, scrollPageBy } from './fixtures/page';
 import { expect, test } from './fixtures/stack';
 
 const accountId = 'a1';
@@ -855,7 +856,7 @@ test('"Tot hier gelezen" names the oldest post that was never actually seen', as
         .evaluate((el) => el.scrollIntoView({ block: 'end' }));
       // Message heights are fractional, so "bottom exactly at the fold" can
       // land half a pixel below it: two more pixels put p38 unambiguously past.
-      await page.evaluate(() => window.scrollBy(0, 2));
+      await scrollPageBy(page, 2);
       // The label lives on the custom element's own `text` property, not in
       // its light DOM: textContent() reads empty here.
       return doneButton.evaluate((el) => (el as unknown as { text?: string }).text ?? '');
@@ -1240,6 +1241,7 @@ test('a message that already had a card is said to be revived, not silently move
   await login(page);
   await page.goto('/');
   await page.getByRole('button', { name: /^algemeen,/ }).click();
+  await page.locator('li[data-post-id="p1"]').hover();
   await page
     .getByRole('button', { name: 'Meer acties voor het bericht van Sam Bakker' })
     .click();
@@ -1258,7 +1260,7 @@ test('with one server there is no tab bar', async ({ page }) => {
 
   await expect(page.getByRole('button', { name: /^algemeen,/ })).toBeVisible();
   await expect(page.getByRole('tablist')).toHaveCount(0);
-  await expect(page.getByRole('heading', { level: 2 })).toHaveCount(0);
+  await expect(mainPage(page).getByRole('heading', { level: 2 })).toHaveCount(0);
 });
 
 test('with two servers the tab bar filters both pages and is remembered', async ({ page }) => {
@@ -1282,7 +1284,7 @@ test('with two servers the tab bar filters both pages and is remembered', async 
   await expect(page.getByRole('tablist', { name: 'Servers' })).toBeVisible();
   await expect(page.getByRole('tab')).toHaveText(['Alle servers (12)', 'Rijksoverheid (8)', 'Community (4)']);
   await expect(page.getByRole('tabpanel', { name: 'Alle servers (12)' })).toBeVisible();
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Rijksoverheid', 'Community']);
+  await expect(mainPage(page).getByRole('heading', { level: 2 })).toHaveText(['Rijksoverheid', 'Community']);
 
   // Each server is its own keyboard group: Tab past a row's last control
   // lands on the next server's first row, not on the next row.
@@ -1295,7 +1297,7 @@ test('with two servers the tab bar filters both pages and is remembered', async 
   await expect(page.getByRole('tabpanel', { name: 'Community (4)' })).toBeVisible();
   await expect(page.locator('li[data-card-id]')).toHaveCount(1);
   await expect(page.getByRole('button', { name: /^forum,/ })).toBeVisible();
-  await expect(page.getByRole('heading', { level: 2 })).toHaveCount(0);
+  await expect(mainPage(page).getByRole('heading', { level: 2 })).toHaveCount(0);
 
   await page.reload();
   await expect(page.getByRole('tab', { name: 'Community (4)' })).toHaveAttribute('aria-selected', 'true');

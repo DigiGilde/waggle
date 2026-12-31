@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
 
@@ -45,6 +45,18 @@ describe('SearchRow', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(wrapper.find('nldd-search-field').exists()).toBe(true);
     expect(focus).toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('takes focus back when it is asked for while open', async () => {
+    const overlay = useSearchOverlay();
+    const { wrapper } = mountRow();
+    overlay.open();
+    await flushPromises();
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    overlay.open();
+    await flushPromises();
+    expect(focus).toHaveBeenCalledOnce();
     wrapper.unmount();
   });
 

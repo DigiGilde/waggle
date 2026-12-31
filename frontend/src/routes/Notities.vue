@@ -8,7 +8,6 @@ import CardRow from '../components/cards/CardRow.vue';
 import { notesCardRowConfig } from '../components/cards/cardListConfig';
 import OverzichtShell from '../components/overzicht/OverzichtShell.vue';
 import PageShell from '../components/PageShell.vue';
-import TopNav from '../components/topnav/TopNav.vue';
 import { useSelectedCard } from '../composables/useSelectedCard';
 import { OVERVIEW_ICON } from '../lib/cardIcons';
 
@@ -27,10 +26,7 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(() => ite
 </script>
 
 <template>
-  <PageShell>
-    <template #nav>
-      <TopNav :show-search="false" />
-    </template>
+  <PageShell title="Notities">
     <OverzichtShell
       title="Notities"
       cards-open-on-enter

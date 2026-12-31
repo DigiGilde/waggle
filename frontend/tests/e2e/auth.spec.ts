@@ -70,7 +70,7 @@ test.describe('Authenticatie', () => {
     expect(res.ok()).toBe(true);
 
     // Log out via the API endpoint directly. This avoids needing to navigate
-    // to a page with the TopNav (the router guard may redirect to /welkom
+    // to a page with the menu (the router guard may redirect to /welkom
     // for a fresh dev-user that has not accepted terms yet).
     const logoutRes = await page.request.post('/api/auth/logout');
     expect(logoutRes.ok()).toBe(true);
