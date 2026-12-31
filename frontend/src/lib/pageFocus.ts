@@ -8,10 +8,12 @@ export const PAGE_TITLE_ID = 'page-title';
 
 const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']);
 
-/** Whether nothing on the page has focus: it is on the menu, or nowhere. */
+/** Whether nothing on the page has focus: it is on a panel beside it, or nowhere. */
 function pageLacksFocus(): boolean {
   const active = document.activeElement;
-  return !active || active === document.body || active.closest('[slot="primary-sidebar"]') !== null;
+  if (!active || active === document.body) return true;
+  const page = active.closest('nldd-page');
+  return page !== null && page !== document.getElementById(PAGE_TITLE_ID)?.closest('nldd-page');
 }
 
 export function focusTitle(): void {

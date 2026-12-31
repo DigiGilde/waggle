@@ -15,6 +15,12 @@ const inMain = () => {
   return el !== document.body && el?.assignedSlot?.closest('main') != null;
 };
 
+/** After the bar of the panel or page that has the h1. */
+const inContent = () => {
+  const page = document.querySelector('h1')?.closest('nldd-page');
+  return page != null && document.activeElement === page.querySelector(':scope > :not([slot])');
+};
+
 const ROUTES = [
   '/',
   '/meelezen',
@@ -70,14 +76,14 @@ test.describe('skip link', () => {
     expect(await page.evaluate(inMain)).toBe(true);
   });
 
-  test('every route with a menu has content in main for the skip link', async ({ page }) => {
+  test('every route with a menu has content for the skip link', async ({ page }) => {
     await login(page);
 
     for (const route of ROUTES) {
       await page.goto(route);
       await page.locator('main').waitFor();
       await page.locator('nldd-skip-link').locator('button').first().press('Enter');
-      expect(await page.evaluate(inMain), `route ${route}`).toBe(true);
+      expect(await page.evaluate(inContent), `route ${route}`).toBe(true);
     }
   });
 });

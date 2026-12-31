@@ -4,22 +4,27 @@
   out of view, the bar shows the title.
 -->
 <script setup lang="ts">
+import { computed } from 'vue';
 import type { RouteLocationRaw } from 'vue-router';
 
 import { useStepUp } from '../composables/useStepUp';
 import { PAGE_TITLE_ID } from '../lib/pageFocus';
-import { menuHidden } from '../stores/menuPanel';
-import MenuToggle from './menu/MenuToggle.vue';
+import type { PanelId } from '../stores/hiddenPanels';
+import { menuBesidePage, menuHidden } from '../stores/menuPanel';
 import WaggleBrand from './menu/WaggleBrand.vue';
 import PageBanners from './PageBanners.vue';
+import ShowPanelButtons from './panels/ShowPanelButtons.vue';
 
-defineProps<{
+const props = defineProps<{
   title: string;
   /** The page this one was opened from, when that is not the menu. */
   parent?: { text: string; to: RouteLocationRaw };
+  /** The hidden panels to bring back from here, when that is not just the menu. */
+  hiddenPanels?: PanelId[];
 }>();
 
 const stepUp = useStepUp();
+const panels = computed<PanelId[]>(() => props.hiddenPanels ?? (menuHidden.value ? ['menu'] : []));
 </script>
 
 <template>
@@ -32,17 +37,21 @@ const stepUp = useStepUp();
       slot="header"
       :class="$style.bar"
     >
-      <template v-if="menuHidden">
-        <div :class="$style.brand">
-          <WaggleBrand />
-        </div>
-        <MenuToggle :class="$style.toggle" />
-      </template>
+      <div
+        v-if="panels.includes('menu')"
+        :class="$style.brand"
+      >
+        <WaggleBrand />
+      </div>
+      <ShowPanelButtons
+        :class="$style.show"
+        :panels="panels"
+      />
       <nldd-top-title-bar
         :class="$style.title"
         :text="title"
         :back-text="parent?.text ?? 'Menu'"
-        :back-in-pane="parent !== undefined || undefined"
+        :back-in-pane="parent !== undefined || !menuBesidePage || undefined"
         :collapse-anchor="PAGE_TITLE_ID"
         @back="stepUp(parent?.to ?? { name: 'menu' })"
       >
@@ -73,9 +82,14 @@ const stepUp = useStepUp();
   margin: var(--primitives-space-6) var(--primitives-space-8) 0 var(--primitives-space-16);
 }
 
-/* Lines up with the buttons in the title bar. */
-.toggle {
-  margin-block-start: var(--primitives-space-6);
+/* On the line of the title bar's own buttons. */
+.show {
+  flex: none;
+  margin: var(--primitives-space-6) 0 0 var(--primitives-space-4);
+}
+
+.brand + .show {
+  margin-inline-start: 0;
 }
 
 /* As high as with a title in it, so the page below stays put when the title

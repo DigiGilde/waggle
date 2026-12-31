@@ -2,10 +2,17 @@ import type { JSHandle, Locator, Page } from '@playwright/test';
 
 /** The menu: a panel beside the page, or a page of its own on a narrow screen. */
 export function menu(page: Page): Locator {
-  return page.locator('nldd-page[slot="primary-sidebar"]');
+  // The teams on Kanalen are a primary sidebar too, further on.
+  return page.locator('nldd-page[slot="primary-sidebar"]').first();
 }
 
-/** The page itself, without the menu beside it. */
+/** The panel of a page between the menu and the page itself, by its button. */
+export function panel(page: Page, name: 'Teams' | 'Kanalen'): Locator {
+  const place = name === 'Teams' ? 'primary-sidebar' : 'secondary-sidebar';
+  return page.locator(`nldd-navigation-split-view[slot="main"] > nldd-page[slot="${place}"]`);
+}
+
+/** The page itself, without the menu and any other panel beside it. */
 export function mainPage(page: Page): Locator {
   return page.locator('nldd-page[slot="main"]');
 }
