@@ -6,7 +6,7 @@ import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 vi.mock('../PageShell.vue', () => ({
   default: {
     name: 'PageShell',
-    props: ['title', 'parent', 'hiddenPanels', 'sheetPanel'],
+    props: ['title', 'hiddenPanels', 'sheetPanel'],
     template: '<div slot="main"><slot name="toolbar" /><slot /></div>',
   },
 }));
@@ -25,6 +25,7 @@ const BOTH = 248 + 1 + 721;
 
 const doeNu = { started_at: '2026-01-01T00:00:00Z', completed_at: null, bubble_up_at: null, is_bubbled: false, position: 1 };
 const CARDS = [{ ...doeNu, id: 'a' }, { ...doeNu, id: 'b' }] as Card[];
+const DOE_NU = sectionBySlug(nogTeDoenCardListConfig, '');
 const BACKLOG = sectionBySlug(nogTeDoenCardListConfig, 'backlog');
 
 let router: Router;
@@ -33,7 +34,7 @@ let measure: (width: number) => Promise<void>;
 async function mountPanes(props: Record<string, unknown> = {}, path = '/nog-te-doen') {
   await router.push(path);
   return mount(CategoryPanes, {
-    props: { title: 'Nog te doen', icon: 'clipboard', config: nogTeDoenCardListConfig, cards: CARDS, ...props },
+    props: { title: 'Nog te doen', config: nogTeDoenCardListConfig, category: DOE_NU, cards: CARDS, ...props },
     slots: { default: '<p>de kaarten</p>' },
     attachTo: document.body,
     global: { plugins: [router] },
@@ -84,7 +85,7 @@ describe('CategoryPanes', () => {
   it('puts the category in the title of the browser tab, also after a skip link', async () => {
     installDocumentTitle(router);
     const panes = await mountPanes();
-    expect(document.title).toBe('Nog te doen - Waggle');
+    expect(document.title).toBe('Doe nu - Nog te doen - Waggle');
     await router.push('/nog-te-doen/backlog');
     await panes.setProps({ category: BACKLOG });
     expect(document.title).toBe('Backlog - Nog te doen - Waggle');
@@ -95,31 +96,42 @@ describe('CategoryPanes', () => {
 
   it('has a new title for each category, so focus can go to it', async () => {
     const panes = await mountPanes();
-    const all = panes.get('h1').element;
+    const first = panes.get('h1').element;
     await panes.setProps({ category: BACKLOG });
     expect(panes.get('h1').text()).toBe('Backlog');
-    expect(panes.get('h1').element).not.toBe(all);
+    expect(panes.get('h1').element).not.toBe(first);
   });
 
-  it('lists all of them and each one, with how many cards it has', async () => {
+  it('lists each one, with how many cards it has', async () => {
     const panes = await mountPanes({ completedTotal: 120 });
-    expect(rows(panes)).toEqual([
-      'Alles', 'Doe nu 2', 'Nieuw 0', 'Backlog 0', 'Bubble up in de toekomst 0', 'Voltooid 120',
-    ]);
-    expect(panes.get('h1').text()).toBe('Nog te doen');
-    expect(shell(panes)).toMatchObject({ title: 'Nog te doen', parent: undefined, hiddenPanels: [] });
+    expect(rows(panes)).toEqual(['Doe nu 2', 'Nieuw 0', 'Backlog 0', 'Bubble up in de toekomst 0', 'Voltooid 120']);
   });
 
   it('gives no numbers while the cards are loading', async () => {
     const panes = await mountPanes({ cards: undefined });
-    expect(rows(panes)).toEqual(['Alles', 'Doe nu', 'Nieuw', 'Backlog', 'Bubble up in de toekomst', 'Voltooid']);
+    expect(rows(panes)).toEqual(['Doe nu', 'Nieuw', 'Backlog', 'Bubble up in de toekomst', 'Voltooid']);
   });
 
-  it('marks the one that shows, which names the page', async () => {
-    const panes = await mountPanes({ category: BACKLOG });
-    expect(panes.findAll('nldd-list-item[current]').map((r) => r.attributes('href'))).toEqual(['/nog-te-doen/backlog']);
-    expect(panes.get('h1').text()).toBe('Backlog');
-    expect(shell(panes)).toMatchObject({ title: 'Backlog', parent: undefined });
+  it.each([
+    // The first one is what the menu leads to.
+    [DOE_NU, 'Doe nu', '/nog-te-doen'],
+    [BACKLOG, 'Backlog', '/nog-te-doen/backlog'],
+  ])('marks the one that shows, which names the page', async (category, name, href) => {
+    const panes = await mountPanes({ category });
+    expect(panes.findAll('nldd-list-item[current]').map((r) => r.attributes('href'))).toEqual([href]);
+    expect(panes.get('h1').text()).toBe(name);
+    expect(shell(panes)).toMatchObject({ title: name, hiddenPanels: [] });
+  });
+
+  it('has the step of the tour at its name, and passes on that it was closed', async () => {
+    const panes = await mountPanes({ hintActive: true });
+    const hint = panes.getComponent({ name: 'Hint' });
+    expect(hint.props()).toMatchObject({ active: true, text: 'Categorieën' });
+    expect(hint.find('h1').exists()).toBe(true);
+    hint.vm.$emit('close', 'dismissed');
+    expect(panes.emitted('hintClose')).toEqual([['dismissed']]);
+    await panes.setProps({ hintActive: false });
+    expect(hint.props('active')).toBe(false);
   });
 
   it('opens one on a plain click, and leaves another click to the browser', async () => {
@@ -152,7 +164,6 @@ describe('CategoryPanes', () => {
     await nextTick();
     expect(panel(panes).exists()).toBe(false);
     expect(shell(panes).hiddenPanels).toEqual(['categories']);
-    expect(shell(panes).parent).toEqual({ text: 'Nog te doen', to: { name: 'nog-te-doen', params: { category: '' } } });
   });
 
   it('has the button of a hidden menu before its own', async () => {
@@ -182,12 +193,12 @@ describe('CategoryPanes', () => {
       expect(shell(panes).sheetPanel).toBeUndefined();
       await measure(BOTH - 1);
       expect(panel(panes).exists()).toBe(false);
-      expect(shell(panes)).toMatchObject({ hiddenPanels: [], parent: undefined, sheetPanel: 'categories' });
+      expect(shell(panes)).toMatchObject({ hiddenPanels: [], sheetPanel: 'categories' });
     });
 
     it('comes over the page, and goes for the one that is picked', async () => {
       await openOver();
-      expect(step().querySelectorAll('nldd-list-item')).toHaveLength(6);
+      expect(step().querySelectorAll('nldd-list-item')).toHaveLength(5);
       expect(step().querySelector('nldd-top-title-bar')!.hasAttribute('back-text')).toBe(false);
       await click(step().querySelector('nldd-list-item[href="/nog-te-doen/backlog"]')!);
       expect(isSheetOpen.value).toBe(false);
@@ -214,15 +225,15 @@ describe('CategoryPanes', () => {
 });
 
 describe('sectionBySlug', () => {
-  it('finds a section by what the address says', () => {
-    expect(sectionBySlug(readingListCardListConfig, 'nog-te-lezen')?.label).toBe('Nog te lezen');
-    expect(sectionBySlug(nogTeDoenCardListConfig, 'weg')).toBeUndefined();
-    expect(sectionBySlug(nogTeDoenCardListConfig, '')).toBeUndefined();
-    expect(sectionBySlug(nogTeDoenCardListConfig, undefined)).toBeUndefined();
+  it('finds a section by what the address says, and the first one for anything else', () => {
+    expect(sectionBySlug(readingListCardListConfig, 'gelezen').label).toBe('Gelezen');
+    expect(sectionBySlug(nogTeDoenCardListConfig, 'weg').label).toBe('Doe nu');
+    expect(sectionBySlug(nogTeDoenCardListConfig, '').label).toBe('Doe nu');
+    expect(sectionBySlug(nogTeDoenCardListConfig, undefined).label).toBe('Doe nu');
   });
 
   it.each([nogTeDoenCardListConfig, readingListCardListConfig])('has one section for each', (config) => {
-    const slugs = config.sections.flatMap((s) => (s.kind === 'cards' ? s.slug : []));
+    const slugs = config.sections.map((s) => s.slug);
     expect(new Set(slugs).size).toBe(slugs.length);
   });
 });

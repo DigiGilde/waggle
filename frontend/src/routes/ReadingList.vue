@@ -12,7 +12,6 @@ import SearchButton from '../components/cards/SearchButton.vue';
 import CategoryPanes from '../components/cards/CategoryPanes.vue';
 import RetentionIntroBanner from '../components/RetentionIntroBanner.vue';
 import { readingListCardListConfig, sectionBySlug } from '../components/cards/cardListConfig';
-import { TRACK_ICON } from '../lib/cardIcons';
 
 // See NogTeDoen.vue: modal is async-loaded so CodeMirror stays out of the
 // eagerly-loaded shared chunk.
@@ -48,7 +47,6 @@ watch(category, closeCard);
 <template>
   <CategoryPanes
     title="Leeslijst"
-    :icon="TRACK_ICON.reading_list"
     :config="readingListCardListConfig"
     :category="category"
     :cards="data?.items"

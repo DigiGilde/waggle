@@ -20,7 +20,7 @@ test.beforeEach(async ({ page }) => {
   // offline redirect to /inloggen would succeed instead of failing to load.
   await page.goto('/inloggen');
   await login(page);
-  await expect(heading(page, 'Nog te doen')).toBeVisible();
+  await expect(heading(page, 'Doe nu')).toBeVisible();
 });
 
 test('offline, an unvisited page keeps the current one and opens once online', async ({ page, context }) => {
@@ -35,7 +35,7 @@ test('offline, an unvisited page keeps the current one and opens once online', a
   const notice = page.locator('nldd-notification[text^="Geen verbinding"]');
   await expect(notice).toHaveCount(1);
   expect(new URL(page.url()).pathname).toBe('/nog-te-doen');
-  await expect(heading(page, 'Nog te doen')).toBeVisible();
+  await expect(heading(page, 'Doe nu')).toBeVisible();
   expect(reloaded).toBe(false);
 
   await context.setOffline(false);
@@ -50,7 +50,7 @@ test('offline, a page visited before still opens', async ({ page, context }) => 
   await openFromMenu(page, 'Instellingen');
   await expect(heading(page, 'Instellingen')).toBeVisible();
   await openFromMenu(page, 'Nog te doen');
-  await expect(heading(page, 'Nog te doen')).toBeVisible();
+  await expect(heading(page, 'Doe nu')).toBeVisible();
 
   await context.setOffline(true);
   await openFromMenu(page, 'Instellingen');

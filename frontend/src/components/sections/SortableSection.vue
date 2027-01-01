@@ -9,19 +9,12 @@ import { getFocusableWithin } from '../../composables/useCardKeyboardNav';
 import { announce, useSectionDnd } from '../../composables/useSortable';
 import { shortcutsEnabled } from '../../lib/shortcuts';
 import { pageView } from '../../lib/scrollport';
-import Hint from '../hints/Hint.vue';
 
 const REORDER_DEBOUNCE_MS = 500;
 
 export interface SortableSectionProps {
-  sectionId: string;
+  /** Its name for a screen reader. In view it is the title of the page. */
   label: string;
-  icon?: unknown; // VNode / component - rendered via slot instead
-  count: number;
-  open: boolean;
-  /** False where the page is about this section alone, and has its name as title. */
-  hasHeading?: boolean;
-  onToggle: () => void;
   /** When true, enable DnD with verticalListSortingStrategy. */
   sortable: boolean;
   /** Ordered list of card IDs - drives the sort order. */
@@ -38,20 +31,11 @@ export interface SortableSectionProps {
     overId: string;
     dropPosition: 'before' | 'after';
   }) => void;
-  /** Shown when count=0 and open=true. Skipped when null/undefined. */
+  /** Shown without visible cards. Skipped when null/undefined. */
   emptyText?: string;
-  /** Tour coach-mark on the section header (not the whole section, which is too
-   *  tall to anchor a callout to). */
-  hintActive?: boolean;
-  hintText?: string;
-  hintSupportingText?: string;
 }
 
-const props = withDefaults(defineProps<SortableSectionProps>(), { hasHeading: true });
-
-const emit = defineEmits<{ hintClose: [reason: string] }>();
-
-const bodyId = computed(() => `section-body-${props.sectionId}`);
+const props = defineProps<SortableSectionProps>();
 
 // Optimistic local order so a drop updates the DOM in the same render;
 // the watch below reconciles the parent's fresh prop a tick later.
@@ -219,48 +203,7 @@ async function keepCardInViewAfterMove(id: string, previouslyFocused: HTMLElemen
     :aria-label="label"
     :aria-describedby="visibleOrder.length ? 'card-open-hint' : undefined"
   >
-    <div
-      v-if="hasHeading"
-      :class="$style.header"
-    >
-      <Hint
-        :active="!!hintActive"
-        :text="hintText ?? ''"
-        :supporting-text="hintSupportingText"
-        placement="top"
-        @close="emit('hintClose', $event)"
-      >
-        <button
-          type="button"
-          :class="$style.toggle"
-          :aria-expanded="open"
-          :aria-controls="bodyId"
-          @click="onToggle"
-        >
-          <nldd-icon
-            v-if="open"
-            icon="chevron-down-small"
-            :class="$style.caret"
-            size="16"
-            aria-hidden="true"
-          />
-          <nldd-icon
-            v-else
-            icon="chevron-right-small"
-            :class="$style.caret"
-            size="16"
-            aria-hidden="true"
-          />
-          <!-- icon slot -->
-          <slot name="icon" />
-          <span :class="$style.label">{{ label }}</span>
-        </button>
-      </Hint>
-      <span class="section-count">{{ count }}</span>
-    </div>
     <ul
-      v-if="open"
-      :id="bodyId"
       ref="containerRef"
       :class="[$style.list, dnd.activeId.value ? $style.dragging : '']"
       @pointerdown="handlePointerDown"
@@ -299,42 +242,6 @@ async function keepCardInViewAfterMove(id: string, previouslyFocused: HTMLElemen
   display: flex;
   flex-direction: column;
   margin-bottom: var(--primitives-space-12);
-}
-
-/* The toggle is only as wide as its label, so the tour's coach-mark arrow lands on
-   the section name instead of the middle of an empty row. */
-.header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--primitives-space-8);
-}
-
-.toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--primitives-space-8);
-  padding: var(--primitives-space-8) 0;
-  background: transparent;
-  border: 0;
-  border-radius: var(--primitives-corner-radius-sm);
-  cursor: pointer;
-  font-weight: var(--primitives-font-weight-body-medium);
-  color: var(--semantics-content-color);
-  text-align: left;
-}
-
-.toggle:hover {
-  background: var(--semantics-surfaces-base-background-color);
-}
-
-.caret {
-  color: var(--semantics-content-secondary-color);
-  flex-shrink: 0;
-}
-
-.label {
-  min-width: 0;
 }
 
 .list {

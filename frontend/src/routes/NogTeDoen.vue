@@ -15,7 +15,6 @@ import RetentionIntroBanner from '../components/RetentionIntroBanner.vue';
 import SearchButton from '../components/cards/SearchButton.vue';
 import SkipTourButton from '../components/hints/SkipTourButton.vue';
 import { nogTeDoenCardListConfig, sectionBySlug } from '../components/cards/cardListConfig';
-import { TRACK_ICON } from '../lib/cardIcons';
 import { ONBOARDING_CARD_ID, buildOnboardingCard } from '../lib/onboardingCard';
 import { mainScroller } from '../lib/scrollport';
 
@@ -67,7 +66,7 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(() => [
 ]);
 
 const tour = useHint('hint.inbox-tour.v1');
-// 1=section, 2=card actions, 3=open card, 4-7 inside the card modal.
+// 1=categories, 2=card actions, 3=open card, 4-7 inside the card modal.
 const LAST_STEP = 7;
 const tourStep = ref(1);
 
@@ -78,23 +77,24 @@ const tourStep = ref(1);
 // `tour.active` already waits for.
 const layersSettled = computed(() => !me.isPending.value && !accounts.isPending.value);
 
-// It explains the sections, so it waits while the page shows just one.
+// Its card is in "Doe nu", so it waits while the page shows another category.
 const tourRunning = computed(
-  () => tour.active.value && hasCards.value && layersSettled.value && !category.value,
+  () => tour.active.value && hasCards.value && layersSettled.value
+    && category.value === nogTeDoenCardListConfig.sections[0],
 );
-const sectionHintActive = computed(() => tourRunning.value && tourStep.value === 1);
+const categoryHintActive = computed(() => tourRunning.value && tourStep.value === 1);
 const actionsHintActive = computed(() => tourRunning.value && tourStep.value === 2);
 const rowHintActive = computed(() => tourRunning.value && tourStep.value === 3);
 
 // The tour points at a card of its own, so it never opens someone's real conversation
-// and "Doe nu" is never empty while it explains sections.
+// and "Doe nu" is never empty while it explains that.
 const onboardingCard = computed(() => buildOnboardingCard(new Date()));
 const listCards = computed(() => {
   const real = cards.data.value?.items ?? [];
   return tourRunning.value ? [onboardingCard.value, ...real] : real;
 });
 
-// Real completed total for the Voltooid header: the server caps the returned
+// Real completed total for Voltooid: the server caps the returned
 // completed cards, so the loaded count plateaus. `total` = active + completed
 // and every active card is loaded, so subtracting the loaded active count
 // leaves the true completed total.
@@ -153,11 +153,12 @@ function onStepClose() {
 <template>
   <CategoryPanes
     title="Nog te doen"
-    :icon="TRACK_ICON.todo"
     :config="nogTeDoenCardListConfig"
     :category="category"
     :cards="cards.data.value?.items"
     :completed-total="completedTotal"
+    :hint-active="categoryHintActive"
+    @hint-close="onStepClose"
   >
     <template
       v-if="!cards.isLoading.value && hasCards"
@@ -175,16 +176,13 @@ function onStepClose() {
     <CardListView
       v-else
       :cards="listCards"
-      :completed-total="completedTotal"
       :context-cards="readingList.data.value?.items ?? []"
       :content="cardContent"
       :config="nogTeDoenCardListConfig"
       :category="category"
-      :section-hint-active="sectionHintActive"
       :actions-hint-active="actionsHintActive"
       :row-hint-active="rowHintActive"
       @open-card="openCard"
-      @section-hint-close="onStepClose"
       @actions-hint-close="onStepClose"
       @row-hint-close="onStepClose"
     />

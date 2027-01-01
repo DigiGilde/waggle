@@ -15,10 +15,6 @@ interface ReorderEvent {
  * Wraps the section-reorder glue used by Focus + Leeslijst: take the
  * current section list and a SortableSection reorder-event, compute the
  * server-side position, and dispatch the patch mutation.
- *
- * Returns a function so each page can curry the section list at the
- * call-site (allowing one shared handler to be used for multiple
- * sections within the same route).
  */
 export function useSectionReorder(patch: PatchMutation) {
   return function handleReorder(list: Card[], event: ReorderEvent): void {
