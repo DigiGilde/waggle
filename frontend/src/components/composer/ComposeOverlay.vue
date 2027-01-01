@@ -12,7 +12,6 @@ import { useQueryClient } from '@tanstack/vue-query';
 
 import { ApiError } from '../../api/client';
 import { useMattermostAccounts } from '../../api/hooks';
-import { fetchChannelCandidates, fetchChannelMentionCandidates } from '../../api/mmCompose';
 import {
   cancelDelayedDiscard,
   discardKeyFor,
@@ -42,17 +41,11 @@ import {
   unlockPendingDraft,
 } from '../../lib/pendingDrafts';
 import { useComposer } from '../../stores/composer';
-import type {
-  ChannelCandidate,
-  ChannelSource,
-  MentionCandidate,
-  MentionSource,
-  NewMessageDraft,
-  Target,
-} from '../../types/api';
+import type { NewMessageDraft, Target } from '../../types/api';
 import { notificationBus } from '../notifications';
 import { COMPOSER_WORKSPACE_ROWS } from './composerCommands';
 import MessageEditor from './MessageEditor.vue';
+import { useChannelTypeahead } from './replyTarget';
 import SavedIndicator from './SavedIndicator.vue';
 import SendButton from './SendButton.vue';
 import TargetPicker from './TargetPicker.vue';
@@ -100,44 +93,10 @@ function handleFilePick(): void {
   fileInputRef.value?.click();
 }
 
-// @-mention candidates scoped to the chosen target channel (a person/DM has no
-// channel to mention within). A stable closure so MessageEditor builds the
-// extension once; it re-reads the current target on each `@`.
-async function mentionFetch(q: string): Promise<MentionCandidate[]> {
-  const t = target.value;
-  const channelId = t && t.kind !== 'person' ? t.channel_id : null;
-  const acct = accountId.value;
-  if (!channelId || !acct) return [];
-  return qc.fetchQuery({
-    queryKey: ['channel-mention-candidates', acct, channelId, q] as const,
-    queryFn: () => fetchChannelMentionCandidates(acct, channelId, q),
-    staleTime: 1_000,
-    retry: false,
-  });
-}
-
-// Mentions are scoped to the chosen target channel.
-const mentions = computed<MentionSource>(() => ({
-  fetch: mentionFetch,
-  accountId: accountId.value,
-}));
-
-// The target only decides which rows are same-team, and so whether a row
-// inserts ~slug or a URL; candidates span every team either way.
-async function channelFetch(q: string): Promise<ChannelCandidate[]> {
-  const t = target.value;
-  const channelId = (t && t.kind !== 'person' ? t.channel_id : null) ?? null;
-  const acct = accountId.value;
-  if (!acct) return [];
-  return qc.fetchQuery({
-    queryKey: ['channel-candidates', acct, channelId, q] as const,
-    queryFn: () => fetchChannelCandidates(acct, channelId, q),
-    staleTime: 1_000,
-    retry: false,
-  });
-}
-
-const channels = computed<ChannelSource>(() => ({ fetch: channelFetch }));
+// A person has no channel, so @ finds nobody then.
+const { mentions, channels } = useChannelTypeahead(accountId, () =>
+  target.value && target.value.kind !== 'person' ? (target.value.channel_id ?? null) : null,
+);
 
 // `@` needs a channel to resolve members against. Not the account: the editor
 // only renders once one is connected.

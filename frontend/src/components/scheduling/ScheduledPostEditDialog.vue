@@ -5,10 +5,8 @@
 -->
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
-import { useQueryClient } from '@tanstack/vue-query';
 
 import { api } from '../../api/client';
-import { fetchChannelCandidates, fetchChannelMentionCandidates } from '../../api/mmCompose';
 import {
   holdScheduledForEdit,
   releaseScheduledEditHold,
@@ -19,17 +17,11 @@ import { useMessageComposer } from '../../composables/useMessageComposer';
 import { useNow } from '../../composables/useNow';
 import { isOverdue } from '../../lib/editHold';
 import { formatScheduleLabel, schedulePresets, type CustomMoment } from '../../lib/scheduledTime';
-import type {
-  ChannelCandidate,
-  ChannelSource,
-  MentionCandidate,
-  MentionSource,
-  ScheduledPost,
-} from '../../types/api';
+import type { ScheduledPost } from '../../types/api';
 import AttachmentChipList from '../attachments/AttachmentChipList.vue';
 import AttachmentDropOverlay from '../attachments/AttachmentDropOverlay.vue';
 import MessageEditor from '../composer/MessageEditor.vue';
-import { useCardTypeahead } from '../composer/replyTarget';
+import { useCardTypeahead, useChannelTypeahead } from '../composer/replyTarget';
 import Modal from '../Modal.vue';
 import TimePresetPicker from './TimePresetPicker.vue';
 
@@ -40,7 +32,6 @@ const props = defineProps<{
   onClose: () => void;
 }>();
 
-const qc = useQueryClient();
 const now = useNow();
 
 const scheduledAt = ref(props.post.scheduled_at ?? null);
@@ -125,30 +116,6 @@ function onFileInput(e: Event): void {
   input.value = '';
 }
 
-function useChannelTypeahead(accountId: string | null, channelId: string | null) {
-  async function mentionFetch(q: string): Promise<MentionCandidate[]> {
-    if (!accountId || !channelId) return [];
-    return qc.fetchQuery({
-      queryKey: ['channel-mention-candidates', accountId, channelId, q] as const,
-      queryFn: () => fetchChannelMentionCandidates(accountId, channelId, q),
-      staleTime: 1_000,
-      retry: false,
-    });
-  }
-  async function channelFetch(q: string): Promise<ChannelCandidate[]> {
-    if (!accountId) return [];
-    return qc.fetchQuery({
-      queryKey: ['channel-candidates', accountId, channelId, q] as const,
-      queryFn: () => fetchChannelCandidates(accountId, channelId, q),
-      staleTime: 1_000,
-      retry: false,
-    });
-  }
-  return {
-    mentions: computed<MentionSource>(() => ({ fetch: mentionFetch, accountId })),
-    channels: computed<ChannelSource>(() => ({ fetch: channelFetch })),
-  };
-}
 // A card row stores no channel of its own; its card resolves the candidates.
 const { mentions, channels } = props.post.card_id
   ? useCardTypeahead(props.post.card_id, props.post.account_id ?? null)

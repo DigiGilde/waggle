@@ -11,6 +11,7 @@ import {
   channelMessageTarget,
   postReplyTarget,
   SCHEDULE_ONLY,
+  useChannelTypeahead,
   type ReplyDraftStore,
   type ReplyScheduleArgs,
   type ReplySender,
@@ -597,5 +598,62 @@ describe('channelMessageTarget', () => {
     await act(mountSender());
     const call = post.mock.calls.find((c) => c[0] === url);
     expect(call?.[2]).toEqual({ skipAuthRedirect: true });
+  });
+});
+
+describe('useChannelTypeahead', () => {
+  const noor = { mm_user_id: 'u-noor', username: 'noor', display_name: 'Noor' };
+  const algemeen = { channel_id: 'chan-1', name: 'algemeen', display_name: 'Algemeen' };
+
+  function typeahead(account: string | null, channel: string | null) {
+    const accountId = ref(account);
+    const channelId = ref(channel);
+    let result!: ReturnType<typeof useChannelTypeahead>;
+    mount(
+      defineComponent({
+        setup() {
+          result = useChannelTypeahead(accountId, channelId);
+          return () => h('div');
+        },
+      }),
+      { global: { plugins: [VueQueryPlugin] } },
+    );
+    return { accountId, channelId, ...result };
+  }
+
+  beforeEach(() => {
+    post.mockReset().mockResolvedValue({ users: [noor], channels: [algemeen] });
+  });
+
+  it('follows the server and the channel a new message is given later on', async () => {
+    const { accountId, channelId, mentions, channels } = typeahead('acc-1', 'chan-1');
+    const before = mentions.value.fetch;
+    accountId.value = 'acc-2';
+    channelId.value = 'chan-2';
+
+    expect(mentions.value.accountId).toBe('acc-2');
+    // The editor may hold on to the one it was mounted with.
+    expect(await before('no')).toEqual([noor]);
+    expect(await channels.value.fetch('al')).toEqual([algemeen]);
+    expect(post.mock.calls.map((c) => c[1])).toEqual([
+      { account_id: 'acc-2', channel_id: 'chan-2', q: 'no', kind: 'user' },
+      { account_id: 'acc-2', channel_id: 'chan-2', q: 'al', kind: 'channel' },
+    ]);
+  });
+
+  it('finds nobody without a channel, but still finds channels', async () => {
+    const { mentions, channels } = typeahead('acc-1', null);
+
+    expect(await mentions.value.fetch('no')).toEqual([]);
+    expect(post).not.toHaveBeenCalled();
+    expect(await channels.value.fetch('al')).toEqual([algemeen]);
+  });
+
+  it('asks nothing without a server', async () => {
+    const { mentions, channels } = typeahead(null, 'chan-1');
+
+    expect(await mentions.value.fetch('no')).toEqual([]);
+    expect(await channels.value.fetch('al')).toEqual([]);
+    expect(post).not.toHaveBeenCalled();
   });
 });
