@@ -33,14 +33,12 @@ import { useRouter } from 'vue-router';
 import {
   DEFAULT_UNREAD_WINDOW,
   MAX_UNREAD_WINDOW,
-  useMarkChannelRead,
-  useMarkChannelReadAll,
-  useMarkThreadRead,
   useUnreadChannelPosts,
   useUnreadThreadPosts,
   type PostvakRowData,
 } from '../../api/unread';
 import { getFocusableWithin } from '../../composables/useCardKeyboardNav';
+import { threadWord, useCursorWrites, type CursorWrite } from '../../composables/useCursorWrites';
 import { useSeenMessages } from '../../composables/useSeenMessages';
 import { useStreamMessages } from '../../composables/useStreamMessages';
 import { useThreadChoices } from '../../composables/useThreadChoices';
@@ -243,76 +241,9 @@ const doneLabel = computed(() =>
     : 'Tot hier gelezen',
 );
 
-function threadWord(count: number): string {
-  return `${count} ${count === 1 ? 'draadje' : 'draadjes'}`;
-}
-
-const markChannelRead = useMarkChannelRead();
-const markChannelReadAll = useMarkChannelReadAll();
-const markThreadRead = useMarkThreadRead();
-
-/** One cursor write. Written as a list so a partial failure can be reported
- *  per ledger instead of as one verdict. */
-interface CursorWrite {
-  /** What the notification names when this one fails. */
-  ledger: 'channel' | 'thread';
-  run: () => Promise<unknown>;
-}
-
-function channelBoundedWrite(postId: string): CursorWrite {
-  return {
-    ledger: 'channel',
-    run: () =>
-      markChannelRead.mutateAsync({
-        accountId: props.row.accountId,
-        channelId: props.row.channel_id,
-        postId,
-      }),
-  };
-}
-
-function channelUnboundedWrite(): CursorWrite {
-  return {
-    ledger: 'channel',
-    run: () =>
-      markChannelReadAll.mutateAsync({
-        accountId: props.row.accountId,
-        channelId: props.row.channel_id,
-      }),
-  };
-}
-
-function threadWrite(threadId: string, timestamp: number): CursorWrite {
-  return {
-    ledger: 'thread',
-    run: () =>
-      markThreadRead.mutateAsync({
-        accountId: props.row.accountId,
-        threadId,
-        channelId: props.row.channel_id,
-        timestamp,
-      }),
-  };
-}
-
-/** Several writes, one click. Success needs no notification: the row itself shows
- *  what moved. A failure is said, per ledger. There is deliberately no undo. */
-async function runWrites(writes: CursorWrite[]): Promise<void> {
-  const results = await Promise.allSettled(writes.map((w) => w.run()));
-  let failChannel = false;
-  let failThreads = 0;
-  results.forEach((result, i) => {
-    if (result.status === 'fulfilled') return;
-    if (writes[i]!.ledger === 'channel') failChannel = true;
-    else failThreads += 1;
-  });
-  if (!failChannel && !failThreads) return;
-
-  const parts: string[] = [];
-  if (failChannel) parts.push('het kanaal');
-  if (failThreads > 0) parts.push(threadWord(failThreads));
-  notificationBus.add({ message: `Bijwerken van ${parts.join(' en ')} is mislukt.` });
-}
+const { channelBoundedWrite, channelUnboundedWrite, threadWrite, runWrites } = useCursorWrites(
+  () => ({ accountId: props.row.accountId, channelId: props.row.channel_id }),
+);
 
 /** The safe action. Every cursor bounded by what was seen in its own ledger,
  *  so an unseen message stays unread wherever it sat. */
@@ -516,12 +447,7 @@ async function readThread(block: ThreadBlock): Promise<void> {
   const neighbour = rowEl?.nextElementSibling ?? rowEl?.previousElementSibling ?? null;
   readBusy.value = new Set(readBusy.value).add(rootId);
   try {
-    await markThreadRead.mutateAsync({
-      accountId: props.row.accountId,
-      threadId: rootId,
-      channelId: props.row.channel_id,
-      timestamp: write.timestampMs,
-    });
+    await threadWrite(rootId, write.timestampMs).run();
   } catch {
     notificationBus.add({ message: 'Bijwerken van het draadje is mislukt.' });
   } finally {
