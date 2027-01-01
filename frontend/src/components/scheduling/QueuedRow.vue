@@ -29,6 +29,7 @@ import { ACTION_ICON } from '../../lib/cardIcons';
 import { useNow } from '../../composables/useNow';
 import { isForgottenEdit } from '../../lib/editHold';
 import { formatScheduleLabel, formatTimeUntil } from '../../lib/scheduledTime';
+import { sendProgressNote } from '../../lib/sendProgress';
 import type { Card, CardContent, ScheduledPost, ScheduledPostState } from '../../types/api';
 import AttachmentPreview from '../attachments/AttachmentPreview.vue';
 import MmMessagePreview from '../cards/MmMessagePreview.vue';
@@ -75,6 +76,7 @@ const emit = defineEmits<{
 
 const now = useNow();
 const forgottenEdit = computed(() => isForgottenEdit(props.post, now.value));
+const progressNote = computed(() => sendProgressNote(props.post, now.value));
 
 const isPending = computed(() => props.post.state === 'scheduled');
 const isSending = computed(() => props.post.state === 'sending');
@@ -234,6 +236,14 @@ function onCardClick(e: MouseEvent) {
           Wacht op een bewerking die nog openstaat. Sla die op of annuleer hem.
         </p>
         <p
+          v-if="progressNote"
+          data-test="send-progress"
+          :class="$style.detail"
+        >
+          <strong :class="$style.detailLabel">Let op:</strong>
+          {{ progressNote }}
+        </p>
+        <p
           v-if="post.cancellation_detail"
           :class="$style.detail"
         >
@@ -249,7 +259,7 @@ function onCardClick(e: MouseEvent) {
       </div>
       <div :class="[$style.actions, { [$style.actionsStacked]: canRetry }]">
         <span
-          v-if="isSending"
+          v-if="isSending && !progressNote"
           :class="$style.muted"
         >Wordt nu verzonden...</span>
         <template v-if="isPending">

@@ -12,7 +12,9 @@ import {
   useScheduledPostsForCard,
   useSendNow,
 } from '../../api/outgoingPosts';
+import { useNow } from '../../composables/useNow';
 import { formatScheduleLabel, formatTimeUntil } from '../../lib/scheduledTime';
+import { sendProgressNote } from '../../lib/sendProgress';
 import type { ScheduledPost } from '../../types/api';
 import ExpandableMessage from './ExpandableMessage.vue';
 import ScheduledPostEditDialog from './ScheduledPostEditDialog.vue';
@@ -26,6 +28,7 @@ const props = defineProps<ScheduledStripProps>();
 const { data } = useScheduledPostsForCard(props.cardId);
 const cancel = useCancelScheduled();
 const sendNow = useSendNow();
+const now = useNow();
 
 const items = computed(() => data.value?.items ?? []);
 const editing = ref<ScheduledPost | null>(null);
@@ -69,6 +72,13 @@ const editing = ref<ScheduledPost | null>(null);
           />
           <em v-else>(leeg bericht)</em>
           <p
+            v-if="sendProgressNote(p, now)"
+            data-test="send-progress"
+            :class="$style.detail"
+          >
+            {{ sendProgressNote(p, now) }}
+          </p>
+          <p
             v-if="p.cancellation_detail"
             :class="$style.detail"
           >
@@ -83,7 +93,7 @@ const editing = ref<ScheduledPost | null>(null);
         </div>
         <div :class="$style.actions">
           <span
-            v-if="p.state === 'sending'"
+            v-if="p.state === 'sending' && !sendProgressNote(p, now)"
             :class="$style.muted"
           >Wordt nu verzonden...</span>
           <template v-if="p.state === 'scheduled'">

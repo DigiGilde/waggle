@@ -90,3 +90,19 @@ describe('ScheduledStrip preview length', () => {
     expect(wrapper.find('nldd-button[text="Meer lezen"]').exists()).toBe(false);
   });
 });
+
+describe('ScheduledStrip send progress', () => {
+  it.each([
+    [90_000, true],
+    [5_000, false],
+  ])('after %i ms of sending, says it is checking: %s', (ago, checking) => {
+    const post = makePost({
+      state: 'sending',
+      last_attempt_at: new Date(Date.now() - ago).toISOString(),
+    });
+    items.value = [post];
+    const wrapper = mount(ScheduledStrip, { props: { cardId: 'card-1' } });
+    expect(wrapper.find('[data-test="send-progress"]').exists()).toBe(checking);
+    expect(wrapper.text().includes('Wordt nu verzonden...')).toBe(!checking);
+  });
+});
