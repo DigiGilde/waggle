@@ -1,13 +1,17 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { nextTick, ref, type Ref } from 'vue';
+import { computed, nextTick, ref, type Ref } from 'vue';
 import type { Router } from 'vue-router';
 
-import type { AllTargetsState } from '../api/mmCompose';
+import type { AllTargetsState, SidebarState } from '../api/mmCompose';
 import type { PostvakRowData } from '../api/unread';
 
-const { useAllTargets, useUnread } = vi.hoisted(() => ({ useAllTargets: vi.fn(), useUnread: vi.fn() }));
-vi.mock('../api/mmCompose', () => ({ useAllTargets }));
+const { useAllTargets, useSidebars, useUnread } = vi.hoisted(() => ({
+  useAllTargets: vi.fn(),
+  useSidebars: vi.fn(),
+  useUnread: vi.fn(),
+}));
+vi.mock('../api/mmCompose', () => ({ useAllTargets, useSidebars }));
 vi.mock('../api/unread', async (original) => ({ ...(await original<object>()), useUnread }));
 vi.mock('../components/PageBanners.vue', () => ({ default: { name: 'PageBanners', template: '<i />' } }));
 vi.mock('../components/PageShell.vue', () => ({
@@ -23,6 +27,8 @@ vi.mock('../components/channel/ChannelView.vue', () => ({
 
 import { ApiError } from '../api/client';
 import {
+  arranged,
+  category,
   channelRouter,
   NOOR,
   ON_A2,
@@ -48,12 +54,21 @@ const CHANNEL = '/kanalen/a1/random';
 let router: Router;
 let targets: Ref<AllTargetsState>;
 let unread: PostvakRowData[];
+/** What a test puts here. Any other server answers at once, with no arrangement. */
+let arrangements: Ref<Record<string, SidebarState>>;
+const retrySidebars = vi.fn();
 let measure: (width: number) => Promise<void>;
 
 async function mountPage(path: string, state: Partial<AllTargetsState> = {}) {
   targets = ref(targetsState({ items: ITEMS, ...state })) as Ref<AllTargetsState>;
   useAllTargets.mockReturnValue(targets);
   useUnread.mockReturnValue(ref({ rows: unread }));
+  useSidebars.mockImplementation((ids: () => string[]) => computed(() => ({
+    byAccount: Object.fromEntries(
+      ids().map((id) => [id, arrangements.value[id] ?? { team_order: [], teams: [] }]),
+    ),
+    retryFailed: retrySidebars,
+  })));
   await router.push(path);
   return mount({ template: '<RouterView />' }, { attachTo: document.body, global: { plugins: [router] } });
 }
@@ -88,6 +103,8 @@ describe('Kanalen', () => {
     setSideBySide(true);
     resetSearchOverlay();
     unread = [];
+    arrangements = ref({});
+    retrySidebars.mockReset();
     router = channelRouter(Kanalen);
     vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false } as MediaQueryList);
     vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(ALL + MENU);
@@ -306,6 +323,79 @@ describe('Kanalen', () => {
     ])('asks to pick nothing with %s', async (_, path, targets) => {
       const page = await mountPage(path, targets);
       expect(pane(page, 'main').find('nldd-inline-dialog').exists()).toBe(false);
+    });
+  });
+
+  describe('with the arrangement of Mattermost', () => {
+    const loading = (page: Page, slot: string) => pane(page, slot).findAll('nldd-activity-indicator').length;
+    const teams = (page: Page) => names(page, 'primary-sidebar');
+
+    it('shows the teams in the order of the reader, and the sections of the one that is open', async () => {
+      arrangements.value = arranged([category('favorites', ['random'])], ['t1']);
+      const page = await mountPage(CHANNEL);
+      expect(teams(page)).toEqual(['Digitale Overheid', 'Beheer en Operatie', 'Directe berichten']);
+      expect(pane(page, 'secondary-sidebar').findAll('nldd-title-cell').map((cell) => cell.attributes('text')))
+        .toEqual(['Favorieten', 'Kanalen']);
+    });
+
+    it('waits for it, so no row moves once it is drawn', async () => {
+      arrangements.value = { a1: 'loading' };
+      const page = await mountPage(CHANNEL);
+      expect([teams(page), loading(page, 'primary-sidebar')]).toEqual([[], 1]);
+      expect([names(page, 'secondary-sidebar'), loading(page, 'secondary-sidebar')]).toEqual([[], 1]);
+      expect(channel(page).channelId).toBe('random');
+
+      arrangements.value = arranged([category('channels', ['random', 'algemeen'])]);
+      await nextTick();
+      expect([teams(page).length, loading(page, 'primary-sidebar')]).toEqual([3, 0]);
+      expect(names(page, 'secondary-sidebar')).toEqual(['random', 'algemeen']);
+    });
+
+    it('goes by name when it did not load, without a word about it', async () => {
+      arrangements.value = { a1: 'failed' };
+      const page = await mountPage(TEAM);
+      expect(teams(page)).toEqual(['Beheer en Operatie', 'Digitale Overheid', 'Directe berichten']);
+      expect(names(page, 'secondary-sidebar')).toEqual(['algemeen', 'random']);
+      expect(page.find('nldd-banner').exists()).toBe(false);
+    });
+
+    it('does not keep the search waiting', async () => {
+      arrangements.value = { a1: 'loading' };
+      const page = await mountPage(TEAMS);
+      await search(page, 'random');
+      expect([teams(page), loading(page, 'primary-sidebar')]).toEqual([['random'], 0]);
+      await search(page, '');
+      expect([teams(page), loading(page, 'primary-sidebar')]).toEqual([[], 1]);
+    });
+
+    it('draws the server that has one while another waits', async () => {
+      arrangements.value = { a2: 'loading' };
+      const page = await mountPage(TEAMS, { items: [...ITEMS, target('raad', ON_A2)], accounts: TWO_ACCOUNTS });
+      expect([teams(page).length, loading(page, 'primary-sidebar')]).toEqual([3, 1]);
+      await go('/kanalen/a2/raad');
+      expect(loading(page, 'secondary-sidebar')).toBe(1);
+      await go(CHANNEL);
+      expect(loading(page, 'secondary-sidebar')).toBe(0);
+    });
+
+    it('does not wait for a server without a single channel', async () => {
+      arrangements.value = { a1: 'loading' };
+      const page = await mountPage(TEAMS, { items: [] });
+      expect(loading(page, 'primary-sidebar')).toBe(0);
+      expect(pane(page, 'primary-sidebar').get('nldd-inline-dialog').attributes('text'))
+        .toBe('Geen kanalen of gesprekken gevonden.');
+    });
+
+    it('asks for a failed one again along with the channels', async () => {
+      const refetch = vi.fn();
+      const page = await mountPage(TEAMS, {
+        isAllFailed: true,
+        accountErrors: [{ accountId: 'a1', label: 'Rijksoverheid', error: new ApiError(502, null, 'x') }],
+        refetch,
+      });
+      await pane(page, 'primary-sidebar').get('nldd-banner nldd-button').trigger('click');
+      expect(refetch).toHaveBeenCalledOnce();
+      expect(retrySidebars).toHaveBeenCalledOnce();
     });
   });
 

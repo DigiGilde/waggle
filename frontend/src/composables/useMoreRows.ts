@@ -47,7 +47,7 @@ export function useOpenRow(
     if (at === -1) return;
     if (at >= limit.value) limit.value = Math.ceil((at + 1) / PAGE_SIZE) * PAGE_SIZE;
     await drawn();
-    const row = list.value?.querySelectorAll<HTMLElement>(':scope > nldd-list-item')[at];
+    const row = list.value?.querySelector<HTMLElement>('nldd-list-item[current]');
     if (!row) return;
     const { top, bottom } = row.getBoundingClientRect();
     const view = pageView(row);

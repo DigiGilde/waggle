@@ -1,25 +1,28 @@
-import { defineComponent, h } from 'vue';
+import { defineComponent, h, ref } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
-import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
+import { onlineManager, QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AccountStatusResponse, Target } from '../types/api';
+import type { AccountStatusResponse, Sidebar, Target } from '../types/api';
 import { api, ApiError } from './client';
+import { useUpdateAccount } from './hooks';
 import {
   fetchChannelCandidates,
   fetchChannelMentionCandidates,
   mmComposeQk,
   useAllTargets,
+  useSidebars,
   useTargets,
 } from './mmCompose';
 
 vi.mock('./client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./client')>()),
-  api: { get: vi.fn(), post: vi.fn() },
+  api: { get: vi.fn(), post: vi.fn(), put: vi.fn() },
 }));
 
 const post = vi.mocked(api.post);
 const get = vi.mocked(api.get);
+const put = vi.mocked(api.put);
 
 function body(): Record<string, unknown> {
   return post.mock.calls[0][1] as Record<string, unknown>;
@@ -245,5 +248,207 @@ describe('useAllTargets', () => {
     await flushPromises();
     expect(none.value.hasNoAccount).toBe(true);
     expect(none.value.isAllFailed).toBe(false);
+  });
+});
+
+describe('useSidebars', () => {
+  const empty: Sidebar = { team_order: [], teams: [] };
+  let qc: QueryClient;
+
+  function run(ids: () => string[]) {
+    let result!: ReturnType<typeof useSidebars>;
+    const Harness = defineComponent({
+      setup() {
+        result = useSidebars(ids);
+        return () => h('div');
+      },
+    });
+    const wrapper = mount(Harness, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }]] } });
+    return { sidebars: result, wrapper };
+  }
+
+  function serve(answers: Record<string, Sidebar | Error | Promise<Sidebar>>) {
+    get.mockImplementation(async (url: string) => {
+      const answer = await answers[new URL(url, 'http://x').searchParams.get('account_id') ?? ''];
+      if (answer instanceof Error) throw answer;
+      return answer;
+    });
+  }
+
+  const asked = (id: string) => get.mock.calls.filter(([url]) => url === `/api/mm/sidebar?account_id=${id}`).length;
+
+  beforeEach(() => {
+    qc = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
+    get.mockReset();
+  });
+
+  it('says per account whether the arrangement is there, failed or still coming', async () => {
+    let answerA3!: (s: Sidebar) => void;
+    const arranged = { ...empty, team_order: ['t1'] };
+    serve({
+      a1: arranged,
+      a2: new ApiError(502, null, 'nope'),
+      a3: new Promise((resolve) => { answerA3 = resolve; }),
+    });
+    const { sidebars } = run(() => ['a1', 'a2', 'a3']);
+    expect(sidebars.value.byAccount).toEqual({ a1: 'loading', a2: 'loading', a3: 'loading' });
+
+    await vi.waitFor(() => expect(sidebars.value.byAccount.a2).toBe('failed'));
+    expect(sidebars.value.byAccount).toEqual({ a1: arranged, a2: 'failed', a3: 'loading' });
+    answerA3(empty);
+    await vi.waitFor(() => expect(sidebars.value.byAccount.a3).toEqual(empty));
+  });
+
+  it('asks a refusing server once, a failing one three times, and never sends the reader to the login', async () => {
+    serve({ 'a&1': new ApiError(401, null, 'verlopen'), a2: new ApiError(502, null, 'nope') });
+    const { sidebars } = run(() => ['a&1', 'a2']);
+    await vi.waitFor(() => expect(sidebars.value.byAccount).toEqual({ 'a&1': 'failed', a2: 'failed' }));
+
+    expect(get.mock.calls.filter(([url]) => url.includes('a%261'))).toEqual([
+      ['/api/mm/sidebar?account_id=a%261', { skipAuthRedirect: true }],
+    ]);
+    expect(asked('a2')).toBe(3);
+  });
+
+  it('follows the accounts as they come in', async () => {
+    serve({ a1: empty, a2: empty });
+    const ids = ref<string[]>([]);
+    const { sidebars } = run(() => ids.value);
+    expect(sidebars.value.byAccount).toEqual({});
+    ids.value = ['a2', 'a1'];
+    await vi.waitFor(() => expect(sidebars.value.byAccount).toEqual({ a1: empty, a2: empty }));
+  });
+
+  it('does not ask again when the reader returns to the window', async () => {
+    serve({ a1: new ApiError(404, null, 'nope') });
+    const { sidebars } = run(() => ['a1']);
+    await vi.waitFor(() => expect(sidebars.value.byAccount.a1).toBe('failed'));
+    window.dispatchEvent(new Event('visibilitychange'));
+    await flushPromises();
+    expect(asked('a1')).toBe(1);
+  });
+
+  it('does not ask again when the connection comes back', async () => {
+    serve({ a1: new ApiError(404, null, 'nope') });
+    const { sidebars } = run(() => ['a1']);
+    await vi.waitFor(() => expect(sidebars.value.byAccount.a1).toBe('failed'));
+    onlineManager.setOnline(false);
+    onlineManager.setOnline(true);
+    await flushPromises();
+    expect(asked('a1')).toBe(1);
+  });
+
+  it('stays failed when the reader comes back to the page, and asks again behind it', async () => {
+    serve({ a1: new ApiError(404, null, 'nope') });
+    const first = run(() => ['a1']);
+    await vi.waitFor(() => expect(first.sidebars.value.byAccount.a1).toBe('failed'));
+    first.wrapper.unmount();
+
+    let answer!: (s: Sidebar) => void;
+    serve({ a1: new Promise((resolve) => { answer = resolve; }) });
+    const { sidebars } = run(() => ['a1']);
+    expect(sidebars.value.byAccount.a1).toBe('failed');
+    await flushPromises();
+    expect(asked('a1')).toBe(2);
+    expect(sidebars.value.byAccount.a1).toBe('failed');
+    answer(empty);
+    await vi.waitFor(() => expect(sidebars.value.byAccount.a1).toEqual(empty));
+  });
+
+  it('keeps a failed one failed while it is asked again, until the answer is there', async () => {
+    serve({ a1: new ApiError(404, null, 'nope') });
+    const { sidebars } = run(() => ['a1']);
+    await vi.waitFor(() => expect(sidebars.value.byAccount.a1).toBe('failed'));
+
+    let answer!: (s: Sidebar) => void;
+    serve({ a1: new Promise((resolve) => { answer = resolve; }) });
+    sidebars.value.retryFailed();
+    await flushPromises();
+    expect(asked('a1')).toBe(2);
+    expect(sidebars.value.byAccount.a1).toBe('failed');
+    answer(empty);
+    await vi.waitFor(() => expect(sidebars.value.byAccount.a1).toEqual(empty));
+  });
+
+  it('keeps the arrangement it has when asking again fails', async () => {
+    const arranged = { ...empty, team_order: ['t1'] };
+    serve({ a1: arranged });
+    const { sidebars } = run(() => ['a1']);
+    await vi.waitFor(() => expect(sidebars.value.byAccount.a1).toEqual(arranged));
+
+    serve({ a1: new ApiError(404, null, 'nope') });
+    await qc.refetchQueries({ queryKey: ['mm', 'sidebar', 'a1'] });
+    expect(asked('a1')).toBe(2);
+    expect(sidebars.value.byAccount.a1).toEqual(arranged);
+  });
+
+  it('asks the failed ones again on request, and leaves the others alone', async () => {
+    serve({ a1: empty, a2: new ApiError(404, null, 'nope') });
+    const { sidebars } = run(() => ['a1', 'a2']);
+    await vi.waitFor(() => expect(sidebars.value.byAccount.a2).toBe('failed'));
+
+    serve({ a1: empty, a2: empty });
+    sidebars.value.retryFailed();
+    await vi.waitFor(() => expect(sidebars.value.byAccount.a2).toEqual(empty));
+    expect([asked('a1'), asked('a2')]).toEqual([1, 2]);
+  });
+
+  it('keeps an answer for five minutes', async () => {
+    serve({ a1: empty });
+    const first = run(() => ['a1']);
+    await flushPromises();
+    first.wrapper.unmount();
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 4 * 60_000);
+    const { sidebars } = run(() => ['a1']);
+    // At once, so going back to the page draws the tree in its first render.
+    expect(sidebars.value.byAccount.a1).toEqual(empty);
+    await flushPromises();
+    expect(asked('a1')).toBe(1);
+    vi.restoreAllMocks();
+  });
+
+  it('asks again after the token of its server was replaced, and not after a rename', async () => {
+    const old = { ...empty, team_order: ['t1'] };
+    const fresh = { ...empty, team_order: ['t2'] };
+    put.mockResolvedValue({});
+    let update!: ReturnType<typeof useUpdateAccount>;
+    const Settings = defineComponent({
+      setup() {
+        update = useUpdateAccount();
+        return () => h('div');
+      },
+    });
+    mount(Settings, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }]] } });
+
+    serve({ a1: old });
+    const first = run(() => ['a1']);
+    await vi.waitFor(() => expect(first.sidebars.value.byAccount.a1).toEqual(old));
+    first.wrapper.unmount();
+
+    serve({ a1: fresh });
+    await update.mutateAsync({ id: 'a1', label: 'Werk' });
+    const renamed = run(() => ['a1']);
+    await flushPromises();
+    expect(renamed.sidebars.value.byAccount.a1).toEqual(old);
+    expect(asked('a1')).toBe(1);
+    renamed.wrapper.unmount();
+
+    // The new token may be another Mattermost user's.
+    await update.mutateAsync({ id: 'a1', token: 'new-token' });
+    const { sidebars } = run(() => ['a1']);
+    expect(sidebars.value.byAccount.a1).toBe('loading');
+    await vi.waitFor(() => expect(sidebars.value.byAccount.a1).toEqual(fresh));
+  });
+
+  it('asks again once the answer is older than that', async () => {
+    serve({ a1: empty });
+    const first = run(() => ['a1']);
+    await flushPromises();
+    first.wrapper.unmount();
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6 * 60_000);
+    run(() => ['a1']);
+    await flushPromises();
+    expect(asked('a1')).toBe(2);
+    vi.restoreAllMocks();
   });
 });

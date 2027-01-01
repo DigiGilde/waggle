@@ -12,17 +12,17 @@ import TeamsPanel from './TeamsPanel.vue';
 import { useChannelGroups } from './useChannelGroups';
 import { PAGE_SIZE } from '../../composables/useMoreRows';
 
-const { targets, unread, groups, openChannel, openGroup, groupState } = useChannelGroups();
+const { targets, unread, groups, arranging, openChannel, openGroup, groupState } = useChannelGroups();
 
 const query = ref('');
 const matchLimit = ref(PAGE_SIZE);
-const channelLimit = ref(PAGE_SIZE);
+const channelLimits = ref<Record<string, number>>({});
 const pickedKey = ref<string>();
 const group = computed(() => groups.value.find((g) => g.key === pickedKey.value) ?? openGroup.value);
 
 function showTeam({ key }: ChannelGroup): void {
   pickedKey.value = key;
-  channelLimit.value = PAGE_SIZE;
+  channelLimits.value = {};
   void showInSheet('channels');
 }
 function backToTeams(): void {
@@ -39,6 +39,7 @@ function backToTeams(): void {
     :hidden="sheetPanel !== 'teams' || undefined"
     :targets="targets"
     :groups="groups"
+    :arranging="arranging"
     :unread="unread"
     :open-group="group"
     :open-channel="openChannel"
@@ -53,7 +54,7 @@ function backToTeams(): void {
   />
   <ChannelsPanel
     v-if="sheetPanel === 'channels'"
-    v-model:limit="channelLimit"
+    v-model:limits="channelLimits"
     in-sheet
     :group="group"
     :state="group ? 'ready' : groupState"

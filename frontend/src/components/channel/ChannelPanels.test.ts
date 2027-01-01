@@ -1,12 +1,12 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ref, type Ref } from 'vue';
+import { computed, ref, type Ref } from 'vue';
 import type { Router } from 'vue-router';
 
-import type { AllTargetsState } from '../../api/mmCompose';
+import type { AllTargetsState, SidebarState } from '../../api/mmCompose';
 
-const { useAllTargets } = vi.hoisted(() => ({ useAllTargets: vi.fn() }));
-vi.mock('../../api/mmCompose', () => ({ useAllTargets }));
+const { useAllTargets, useSidebars } = vi.hoisted(() => ({ useAllTargets: vi.fn(), useSidebars: vi.fn() }));
+vi.mock('../../api/mmCompose', () => ({ useAllTargets, useSidebars }));
 vi.mock('../../api/unread', async (original) => ({
   ...(await original<object>()),
   useUnread: () => ref({ rows: [] }),
@@ -15,7 +15,7 @@ vi.mock('../../api/unread', async (original) => ({
 import { isSheetOpen, openSheet, sheetPanel } from '../../stores/panelSheet';
 import { click, step, stepBack, TestSheet } from '../panels/testSheet';
 import ChannelPanels from './ChannelPanels.vue';
-import { channelRouter, NOOR, OPS, target, targetsState } from './testTargets';
+import { arranged, category, channelRouter, NOOR, OPS, target, targetsState } from './testTargets';
 
 const ITEMS = [target('algemeen'), target('random'), target('ops', OPS), NOOR];
 const TEAMS = ['Beheer en Operatie', 'Digitale Overheid', 'Directe berichten'];
@@ -23,6 +23,7 @@ const CHANNEL = '/kanalen/a1/random';
 
 let router: Router;
 let targets: Ref<AllTargetsState>;
+let arrangements: Ref<Record<string, SidebarState>>;
 
 async function open(panel: 'teams' | 'channels', path = CHANNEL, state: Partial<AllTargetsState> = {}) {
   targets.value = targetsState({ items: ITEMS, ...state });
@@ -57,6 +58,8 @@ describe('ChannelPanels', () => {
     isSheetOpen.value = false;
     targets = ref(targetsState()) as Ref<AllTargetsState>;
     useAllTargets.mockReturnValue(targets);
+    arrangements = ref({});
+    useSidebars.mockImplementation(() => computed(() => ({ byAccount: arrangements.value, retryFailed: vi.fn() })));
     router = channelRouter();
   });
 
@@ -93,6 +96,21 @@ describe('ChannelPanels', () => {
     await slideAway();
     await show('channels');
     expect(names()).toEqual(['algemeen', 'random']);
+  });
+
+  it('waits for the arrangement of a server, and follows it', async () => {
+    arrangements.value = { a1: 'loading' };
+    await open('teams');
+    expect(names()).toEqual([]);
+    expect(step().querySelector('nldd-activity-indicator')!.getAttribute('text')).toBe('Kanalen laden...');
+
+    arrangements.value = arranged([category('favorites', ['random']), category('channels', ['algemeen'])], ['t1', 't2']);
+    await flushPromises();
+    expect(names()).toEqual(['Digitale Overheid', 'Beheer en Operatie', 'Directe berichten']);
+    await pick('Digitale Overheid');
+    expect(names()).toEqual(['random', 'algemeen']);
+    expect(Array.from(step().querySelectorAll('nldd-title-cell'), (cell) => cell.getAttribute('text')))
+      .toEqual(['Favorieten', 'Kanalen']);
   });
 
   it('leads on from the menu of any page, and back to it', async () => {

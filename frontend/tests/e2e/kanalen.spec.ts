@@ -4,6 +4,7 @@
  */
 import type { Locator, Page } from '@playwright/test';
 
+import type { Sidebar, SidebarCategory } from '../../src/types/api';
 import { login } from './fixtures/login';
 import {
   mainPage,
@@ -48,6 +49,7 @@ async function stubMattermost(page: Page): Promise<void> {
     json: { accounts: [account('a1', 'Rijksoverheid')] },
   }));
   await page.route('**/api/mm/unread?*', (route) => route.fulfill({ json: { items: [] } }));
+  await page.route('**/api/mm/sidebar?*', (route) => route.fulfill({ json: { team_order: [], teams: [] } }));
   await page.route('**/api/mm/targets**', (route) => route.fulfill({
     json: {
       items: [
@@ -710,5 +712,245 @@ test.describe('a team with 250 channels on a narrow screen', () => {
     await expect(row(page, 0)).toBeVisible();
     await page.waitForTimeout(800);
     expect(await scrollTop(page)).toBe(0);
+  });
+});
+
+test.describe('arranged as in Mattermost', () => {
+  const category = (id: string, overrides: Partial<SidebarCategory>): SidebarCategory => ({
+    id, kind: 'custom', display_name: '', sorting: 'alpha', collapsed: false, channel_ids: [], ...overrides,
+  });
+  const sidebar: Sidebar = {
+    // Not by name, and with a team the reader has left.
+    team_order: ['t3', 'weg', 't1'],
+    teams: [
+      {
+        team_id: 't1',
+        categories: [
+          category('fav', { kind: 'favorites', display_name: 'Favorites', channel_ids: ['design', 'dm-1'] }),
+          category('pro', {
+            display_name: 'Projecten', sorting: 'manual', channel_ids: ['zeearend', 'gearchiveerd', 'havik'],
+          }),
+          category('ch', { kind: 'channels', display_name: 'Channels' }),
+          category('rec', {
+            display_name: 'Recent', sorting: 'recent', collapsed: true, channel_ids: ['oud', 'nieuw'],
+          }),
+        ],
+      },
+      { team_id: 't3', categories: [category('ch3', { kind: 'channels', channel_ids: ['ops'] })] },
+    ],
+  };
+
+  test.beforeEach(async ({ page }) => {
+    await stubMattermost(page);
+    // Registered later, so these win from the stubs above.
+    await page.route('**/api/mm/sidebar?*', (route) => route.fulfill({ json: sidebar }));
+    const channel = (id: string, overrides = {}) =>
+      ({ ...target, channel_id: id, display_name: id, ...overrides });
+    await page.route('**/api/mm/targets**', (route) => route.fulfill({
+      json: {
+        items: [
+          channel('design'),
+          channel('havik'),
+          channel('zeearend'),
+          channel('algemeen', { muted: true }),
+          channel('sprint 10'),
+          channel('sprint 2'),
+          channel('oud', { last_post_at: 1 }),
+          channel('nieuw', { last_post_at: 9 }),
+          channel('beheer', { team_id: 't2', team_display_name: 'Beheer' }),
+          channel('ops', { team_id: 't3', team_display_name: 'Zeven Provincien' }),
+          ...['dm-1', 'dm-2'].map((id) => channel(id, {
+            kind: 'conversation', channel_type: 'D', team_id: null, team_display_name: null,
+          })),
+        ],
+      },
+    }));
+    await login(page);
+  });
+
+  const TEAM = '/kanalen/a1/team/t1';
+  const labels = (rows: Locator) =>
+    rows.evaluateAll((items) => items.map((item) =>
+      item.querySelector(':scope > nldd-title-cell, :scope > nldd-text-cell')?.getAttribute('text')));
+  const sections = (page: Page) => page.locator('nldd-list[type="tree"] > nldd-list-item');
+  const section = (page: Page, name: string) =>
+    sections(page).filter({ has: page.locator(`:scope > nldd-title-cell[text="${name}"]`) });
+  const channelsIn = (page: Page, name: string) => section(page, name).locator(':scope > nldd-list-item');
+  const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+  const link = (page: Page, name: string) => page.getByRole('link', { name, exact: true });
+
+  test('teams, sections and channels stand in the order of the reader', async ({ page }) => {
+    await page.goto('/kanalen');
+    await expect(teams(page)).toHaveCount(4);
+    expect(await labels(teams(page)))
+      .toEqual(['Zeven Provincien', 'Digitale Overheid', 'Beheer', 'Directe berichten']);
+
+    await team(page, 'Digitale Overheid').getByRole('link').click();
+    // The name of the section is the name a screen reader hears for the branch.
+    await expect(button(page, 'Projecten')).toHaveAttribute('aria-expanded', 'true');
+    await expect(button(page, 'Recent')).toHaveAttribute('aria-expanded', 'false');
+    await expect(section(page, 'Projecten')).toHaveRole('treeitem');
+    expect(await labels(sections(page))).toEqual(['Favorieten', 'Projecten', 'Kanalen', 'Recent']);
+
+    expect(await labels(channelsIn(page, 'Favorieten'))).toEqual(['design']);
+    expect(await labels(channelsIn(page, 'Projecten'))).toEqual(['zeearend', 'havik']);
+    expect(await labels(channelsIn(page, 'Kanalen'))).toEqual(['sprint 2', 'sprint 10', 'algemeen']);
+    expect(await labels(channelsIn(page, 'Recent'))).toEqual(['nieuw', 'oud']);
+    await expect(link(page, 'nieuw')).toHaveCount(0);
+
+    await team(page, 'Directe berichten').getByRole('link').click();
+    await expect(button(page, 'Overige gesprekken')).toBeVisible();
+    expect(await labels(sections(page))).toEqual(['Favorieten', 'Overige gesprekken']);
+    // One category: its channel stands right under the team.
+    await team(page, 'Zeven Provincien').getByRole('link').click();
+    await expect(link(page, 'ops')).toBeVisible();
+    await expect(sections(page)).toHaveCount(0);
+  });
+
+  test('the mouse folds a section, which stays folded after a reload', async ({ page }) => {
+    await page.goto(TEAM);
+    await expect(link(page, 'zeearend')).toBeVisible();
+
+    await button(page, 'Projecten').click();
+    await expect(button(page, 'Projecten')).toHaveAttribute('aria-expanded', 'false');
+    await expect(link(page, 'zeearend')).toHaveCount(0);
+    await expect(link(page, 'design')).toBeVisible();
+    await button(page, 'Recent').click();
+    await expect(link(page, 'nieuw')).toBeVisible();
+
+    await page.reload();
+    await expect(button(page, 'Projecten')).toHaveAttribute('aria-expanded', 'false');
+    await expect(link(page, 'nieuw')).toBeVisible();
+  });
+
+  test('the arrow keys walk the sections and their channels, and fold a section', async ({ page }) => {
+    await page.goto(TEAM);
+    const press = async (key: string, focused: Locator) => {
+      await page.keyboard.press(key);
+      await expect(focused).toBeFocused();
+    };
+    const favorites = button(page, 'Favorieten');
+    await expect(favorites).toBeVisible();
+
+    await favorites.focus();
+    await press('ArrowRight', link(page, 'design'));
+    // Out to the section, fold it, and past it to the next one.
+    await press('ArrowLeft', favorites);
+    await press('ArrowLeft', favorites);
+    await expect(favorites).toHaveAttribute('aria-expanded', 'false');
+    await press('ArrowDown', button(page, 'Projecten'));
+    await press('ArrowDown', link(page, 'zeearend'));
+    await press('ArrowUp', button(page, 'Projecten'));
+    await press('ArrowUp', favorites);
+    await press('ArrowRight', favorites);
+    await expect(favorites).toHaveAttribute('aria-expanded', 'true');
+    await press('Space', favorites);
+    await expect(favorites).toHaveAttribute('aria-expanded', 'false');
+
+    await press('End', button(page, 'Recent'));
+    await press('Home', favorites);
+    await press('ArrowDown', button(page, 'Projecten'));
+    await press('ArrowDown', link(page, 'zeearend'));
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/kanalen\/a1\/zeearend$/);
+  });
+
+  test('a channel in a section opens beside it, marked in the list', async ({ page }) => {
+    await page.goto(TEAM);
+    await link(page, 'havik').click();
+    await expect(page).toHaveURL(/\/kanalen\/a1\/havik$/);
+    await expect(channelsIn(page, 'Projecten').and(page.locator('[aria-current="page"]'))).toHaveAttribute('href', /havik$/);
+    await expect(button(page, 'Projecten')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  test('"Toon meer" belongs to its section, and a channel further down is found', async ({ page }) => {
+    const ids = Array.from({ length: 150 }, (_, i) => channelName(i));
+    await page.route('**/api/mm/targets**', (route) => route.fulfill({
+      json: {
+        items: [...ids, 'design'].map((id) => ({ ...target, channel_id: id, display_name: id })),
+      },
+    }));
+    await page.goto(TEAM);
+    const rows = channelsIn(page, 'Kanalen');
+    await expect(rows).toHaveCount(101);
+    await rows.last().click();
+    await expect(rows).toHaveCount(150);
+    await expect(link(page, 'kanaal-100')).toBeFocused();
+    await expect(button(page, 'Kanalen')).toHaveAttribute('aria-expanded', 'true');
+
+    await page.goto('/kanalen/a1/kanaal-140');
+    await expect(link(page, 'kanaal-140')).toBeInViewport();
+  });
+
+  test('the lists wait for the arrangement and the search does not', async ({ page }) => {
+    let answer!: () => void;
+    const asked = new Promise<void>((resolve) => { answer = resolve; });
+    await page.route('**/api/mm/sidebar?*', async (route) => {
+      await asked;
+      await route.fulfill({ json: sidebar });
+    });
+    await page.goto('/kanalen');
+    await input(page).fill('design');
+    await expect(matches(page)).toHaveCount(1);
+    await input(page).fill('');
+    await expect(page.locator('nldd-activity-indicator[text="Kanalen laden..."]')).toHaveCount(1);
+    await expect(teams(page)).toHaveCount(0);
+
+    answer();
+    await expect(teams(page)).toHaveCount(4);
+    expect((await labels(teams(page)))[0]).toBe('Zeven Provincien');
+    await expect(page.locator('nldd-activity-indicator')).toHaveCount(0);
+  });
+
+  test('without an arrangement everything goes by name, also while it is asked again', async ({ page }) => {
+    let calls = 0;
+    let answer!: () => void;
+    const released = new Promise<void>((resolve) => { answer = resolve; });
+    await page.route('**/api/mm/sidebar?*', async (route) => {
+      calls += 1;
+      // The first request and its two retries.
+      if (calls <= 3) return route.fulfill({ status: 502, json: { detail: 'Mattermost gaf een fout terug (X).' } });
+      await released;
+      return route.fulfill({ json: sidebar });
+    });
+    const byName = ['Beheer', 'Digitale Overheid', 'Zeven Provincien', 'Directe berichten'];
+    await page.goto(TEAM);
+    // One and two seconds apart.
+    await expect(teams(page)).toHaveCount(4, { timeout: 15_000 });
+    expect(await labels(teams(page))).toEqual(byName);
+    expect(await labels(rowsOf(page, 'Digitale Overheid'))).toEqual([
+      'algemeen', 'design', 'havik', 'nieuw', 'oud', 'sprint 2', 'sprint 10', 'zeearend',
+    ]);
+    await expect(page.locator('nldd-banner')).toHaveCount(0);
+
+    await menu(page).getByRole('link', { name: 'Notities' }).click();
+    await expect(page).toHaveURL(/\/notities$/);
+    await page.goBack();
+    await expect.poll(() => calls).toBe(4);
+    expect(await labels(teams(page))).toEqual(byName);
+
+    answer();
+    await expect.poll(async () => (await labels(teams(page)))[0]).toBe('Zeven Provincien');
+  });
+
+  test.describe('on a phone', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+    test('a section fits, whatever its name', async ({ page }) => {
+      const long = 'Interbestuurlijkesamenwerkingsovereenkomstenenverantwoordingsrapportages';
+      await page.route('**/api/mm/sidebar?*', (route) => route.fulfill({
+        json: {
+          team_order: [],
+          teams: [{
+            team_id: 't1', categories: [category('x', { display_name: long, channel_ids: ['design'] })],
+          }],
+        },
+      }));
+      await page.goto(TEAM);
+      await expect(link(page, 'design')).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+      await button(page, long).tap();
+      await expect(link(page, 'design')).toHaveCount(0);
+    });
   });
 });

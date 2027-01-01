@@ -39,6 +39,7 @@ function mountPanel(state: Partial<AllTargetsState> = {}, props: Record<string, 
       props: {
         targets,
         groups: groupChannels(targets.items, targets.accounts),
+        arranging: [],
         unread: unreadIn(),
         isPage: false,
         isOpened: true,

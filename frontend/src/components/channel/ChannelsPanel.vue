@@ -5,14 +5,13 @@ import { useRouter, type RouteLocationRaw } from 'vue-router';
 
 import type { AccountTarget } from '../../api/mmCompose';
 import type { PostvakRowData } from '../../api/unread';
-import { useMoreRows, useOpenRow } from '../../composables/useMoreRows';
-import { channelKindIcon } from '../../lib/cardIcons';
+import { PAGE_SIZE, useMoreRows, useOpenRow } from '../../composables/useMoreRows';
 import type { ChannelGroup } from '../../lib/channelGroups';
 import { channelRoute, conversationText } from '../../lib/channelRows';
-import { isPlainClick } from '../../lib/plainClick';
 import type { PanelId } from '../../stores/hiddenPanels';
 import SidePanel from '../panels/SidePanel.vue';
-import UnreadCell from './UnreadCell.vue';
+import ChannelRow from './ChannelRow.vue';
+import ChannelSection from './ChannelSection.vue';
 
 const props = defineProps<{
   /** Not there while it loads, and when that brought no such team. */
@@ -37,25 +36,45 @@ const emit = defineEmits<{
   /** Just before it goes to a channel. */
   pick: [];
 }>();
-const limit = defineModel<number>('limit', { required: true });
+/** How many rows show, by the key of a group or section. Without one it is the first page. */
+const limits = defineModel<Record<string, number>>('limits', { required: true });
 
 const router = useRouter();
 const list = useTemplateRef<HTMLElement>('list');
 const channels = computed(() => props.group?.items ?? []);
+const limit = computed({
+  get: () => limitOf(props.group?.key ?? ''),
+  set: (rows) => setLimit(props.group?.key ?? '', rows),
+});
 const { shown, showMore } = useMoreRows(channels, limit, list);
 
-function onClick(e: MouseEvent, t: AccountTarget) {
-  if (!isPlainClick(e)) return;
-  e.preventDefault();
+function limitOf(key: string): number {
+  return limits.value[key] ?? PAGE_SIZE;
+}
+function setLimit(key: string, rows: number): void {
+  limits.value = { ...limits.value, [key]: rows };
+}
+
+function goTo(t: AccountTarget) {
   emit('pick');
   // Going to where the reader is would take that page to its top.
   if (t !== props.openChannel) void router.push(channelRoute(t));
 }
 
+/** The list that holds the open channel: a section, or the team itself. */
+const openPart = computed(() => {
+  const { group, openChannel, isPage } = props;
+  if (!group || !openChannel || isPage) return undefined;
+  return group.sections?.find((s) => s.items.includes(openChannel)) ?? group;
+});
 useOpenRow({
-  openId: () => props.openChannel?.channel_id,
-  index: () => (props.openChannel && !props.isPage ? channels.value.indexOf(props.openChannel) : -1),
-  limit,
+  // Without its team too: that can come later than the channel itself.
+  openId: () => openPart.value && props.openChannel?.channel_id,
+  index: () => openPart.value?.items.indexOf(props.openChannel!) ?? -1,
+  limit: computed({
+    get: () => limitOf(openPart.value?.key ?? ''),
+    set: (rows) => setLimit(openPart.value?.key ?? '', rows),
+  }),
   list,
 });
 </script>
@@ -96,37 +115,44 @@ useOpenRow({
     />
     <template v-else-if="group">
       <nldd-list
+        v-if="group.sections"
+        :key="`${group.key}:sections`"
+        ref="list"
+        type="tree"
+        :accessible-label="group.label"
+        dividers="on-touch"
+      >
+        <ChannelSection
+          v-for="s in group.sections"
+          :key="s.key"
+          :section="s"
+          :unread="unread"
+          :open-channel="openChannel"
+          :limit="limitOf(s.key)"
+          @update:limit="setLimit(s.key, $event)"
+          @open="goTo"
+        />
+      </nldd-list>
+      <nldd-list
+        v-else
         :key="group.key"
         ref="list"
         type="navigation"
         :accessible-label="group.label"
         dividers="on-touch"
       >
-        <nldd-list-item
+        <ChannelRow
           v-for="t in shown"
           :key="t.channel_id"
-          :href="router.resolve(channelRoute(t)).href"
-          :current="t === openChannel || undefined"
-          @click="onClick($event, t)"
-        >
-          <nldd-icon-cell
-            size="20"
-            :icon="channelKindIcon(t.channel_type)"
-          />
-          <nldd-spacer-cell size="12" />
-          <nldd-text-cell
-            min-width="0"
-            :text="t.display_name"
-            :supporting-text="conversationText(t)"
-          />
-          <UnreadCell
-            :channels="[t]"
-            :unread="unread"
-          />
-        </nldd-list-item>
+          :channel="t"
+          :supporting-text="conversationText(t)"
+          :is-current="t === openChannel"
+          :unread="unread"
+          @open="goTo"
+        />
       </nldd-list>
       <nldd-container
-        v-if="channels.length > shown.length"
+        v-if="!group.sections && channels.length > shown.length"
         horizontal-alignment="center"
       >
         <nldd-button

@@ -576,7 +576,8 @@ lines outlive it at the edge. Three rules keep those surfaces small:
   the recent-mention/emoji lists. A field that still holds text at that moment
   writes no copy back, not on the way out of the page either. Theme and layout
   preferences stay (theme rehydrates from the settings table). They name a
-  server or a team by its id only, as in the folded teams of the channel list.
+  server, a team or a sidebar category by its id only, as in the folded
+  categories of the channel list.
   The logout response additionally sends `Clear-Site-Data: "cache", "storage"`, which
   purges the origin's HTTP disk cache and DOM storage in Chromium and
   Firefox; elsewhere the JS sweep and the one-hour image ceiling bound what
