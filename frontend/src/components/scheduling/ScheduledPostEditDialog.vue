@@ -18,8 +18,8 @@ import { useNow } from '../../composables/useNow';
 import { isOverdue } from '../../lib/editHold';
 import { formatScheduleLabel, schedulePresets, type CustomMoment } from '../../lib/scheduledTime';
 import type { ScheduledPost } from '../../types/api';
-import AttachmentChipList from '../attachments/AttachmentChipList.vue';
 import AttachmentDropOverlay from '../attachments/AttachmentDropOverlay.vue';
+import ComposerAttachments from '../attachments/ComposerAttachments.vue';
 import MessageEditor from '../composer/MessageEditor.vue';
 import { useCardTypeahead, useChannelTypeahead } from '../composer/replyTarget';
 import Modal from '../Modal.vue';
@@ -106,15 +106,11 @@ function onRemove(localId: string): void {
   }
 }
 
-const { isDraggingFile, events: dropzoneEvents } = useFileDropzone((incoming) =>
-  addFilesUpToCap(incoming, (m) => (errorMsg.value = m)),
-);
-const fileInputRef = ref<HTMLInputElement | null>(null);
-function onFileInput(e: Event): void {
-  const input = e.target as HTMLInputElement;
-  addFilesUpToCap(Array.from(input.files ?? []), (m) => (errorMsg.value = m));
-  input.value = '';
+function addFiles(incoming: File[]): void {
+  addFilesUpToCap(incoming, (m) => (errorMsg.value = m));
 }
+const { isDraggingFile, events: dropzoneEvents } = useFileDropzone(addFiles);
+const attachmentsRef = ref<{ open: () => void } | null>(null);
 
 // A card row stores no channel of its own; its card resolves the candidates.
 const { mentions, channels } = props.post.card_id
@@ -214,37 +210,20 @@ function discard(): void {
         :channels="channels"
         accessible-label="Bericht"
         reload-warning="Sla andere wijzigingen eerst op, want de pagina kan daarbij herladen."
-        :on-attach="() => fileInputRef?.click()"
+        :on-attach="() => attachmentsRef?.open()"
         @change="content = $event"
         @submit="save"
       >
         <template #between>
-          <input
-            ref="fileInputRef"
-            type="file"
-            multiple
-            hidden
-            @change="onFileInput"
-          >
-          <AttachmentChipList
+          <ComposerAttachments
+            ref="attachmentsRef"
             :files="files"
+            :status="attachmentStatus"
+            :error="errorMsg"
+            @add="addFiles"
             @remove="onRemove"
             @retry="retry"
           />
-          <p
-            :class="attachmentStatus ? $style.status : 'visually-hidden'"
-            role="status"
-            aria-live="polite"
-          >
-            {{ attachmentStatus }}
-          </p>
-          <p
-            v-if="errorMsg"
-            :class="$style.error"
-            role="alert"
-          >
-            {{ errorMsg }}
-          </p>
         </template>
       </MessageEditor>
     </nldd-container>
@@ -271,16 +250,5 @@ function discard(): void {
 /* AttachmentDropOverlay covers its nearest positioned ancestor. */
 .fields {
   position: relative;
-}
-
-.status {
-  margin: 0;
-  font-size: var(--primitives-font-size-80);
-  color: var(--semantics-content-secondary-color);
-}
-
-.error {
-  margin: 0;
-  color: var(--semantics-content-critical-color);
 }
 </style>
