@@ -5,7 +5,7 @@ import { describe, it, expect, vi } from 'vitest';
 vi.mock('../components/cards/CategoryPanes.vue', () => ({
   default: {
     name: 'CategoryPanes',
-    props: ['title', 'icon', 'config', 'category', 'cards', 'completedTotal'],
+    props: ['title', 'config', 'category', 'cards'],
     template: '<div><slot name="toolbar" /><slot /></div>',
   },
 }));
@@ -72,26 +72,21 @@ vi.mock('../components/cards/CardDetailsModal.vue', () => ({
   default: { name: 'CardDetailsModal', props: ['card'], emits: ['close'], template: '<div />' },
 }));
 
-vi.mock('../components/cards/cardListConfig', () => ({
-  readingListCardListConfig: {},
-  sectionBySlug: (_: unknown, slug?: string) => slug && { slug },
-}));
-
 import ReadingList from './ReadingList.vue';
 
 describe('ReadingList', () => {
-  it('shows the category in the address, or all of them', async () => {
+  it('shows the category in the address, or the first one', async () => {
     const wrapper = mount(ReadingList);
     const panes = wrapper.findComponent({ name: 'CategoryPanes' });
     const list = wrapper.findComponent({ name: 'CardListView' });
-    expect(panes.props()).toMatchObject({ title: 'Leeslijst', category: undefined, cards: [] });
-    expect(list.props('category')).toBeUndefined();
+    expect(panes.props()).toMatchObject({ title: 'Leeslijst', category: { slug: 'nog-te-lezen' }, cards: [] });
+    expect(list.props('category')).toMatchObject({ slug: 'nog-te-lezen' });
     expect(closeCard).not.toHaveBeenCalled();
 
     route.params = { category: 'gelezen' };
     await wrapper.vm.$nextTick();
-    expect(panes.props('category')).toEqual({ slug: 'gelezen' });
-    expect(list.props('category')).toEqual({ slug: 'gelezen' });
+    expect(panes.props('category')).toMatchObject({ slug: 'gelezen' });
+    expect(list.props('category')).toMatchObject({ slug: 'gelezen' });
     expect(closeCard).toHaveBeenCalledOnce();
   });
 });

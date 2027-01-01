@@ -5,7 +5,8 @@ import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../components/cards/CategoryPanes.vue', () => ({
   default: {
     name: 'CategoryPanes',
-    props: ['title', 'icon', 'config', 'category', 'cards', 'completedTotal'],
+    props: ['title', 'config', 'category', 'cards', 'completedTotal', 'hintActive'],
+    emits: ['hintClose'],
     template: '<div><slot name="toolbar" /><slot /></div>',
   },
 }));
@@ -62,8 +63,8 @@ vi.mock('../components/RetentionIntroBanner.vue', () => ({
 vi.mock('../components/cards/CardListView.vue', () => ({
   default: {
     name: 'CardListView',
-    props: ['cards', 'contextCards', 'content', 'config', 'category', 'sectionHintActive', 'actionsHintActive', 'rowHintActive'],
-    emits: ['openCard', 'sectionHintClose', 'actionsHintClose', 'rowHintClose'],
+    props: ['cards', 'contextCards', 'content', 'config', 'category', 'actionsHintActive', 'rowHintActive'],
+    emits: ['openCard', 'actionsHintClose', 'rowHintClose'],
     template: '<div />',
   },
 }));
@@ -77,11 +78,6 @@ vi.mock('../components/cards/CardDetailsModal.vue', () => ({
     emits: ['close'],
     template: '<div />',
   },
-}));
-
-vi.mock('../components/cards/cardListConfig', () => ({
-  nogTeDoenCardListConfig: {},
-  sectionBySlug: (_: unknown, slug?: string) => slug && { slug },
 }));
 
 import * as hooks from '../api/hooks';
@@ -171,17 +167,20 @@ describe('NogTeDoen tour state-machine', () => {
     } as unknown as ReturnType<typeof selectedCardComposable.useSelectedCard>);
   });
 
-  it('walks the steps: section -> actions -> row', async () => {
+  const panesOf = (wrapper: ReturnType<typeof mount>) => wrapper.getComponent({ name: 'CategoryPanes' });
+
+  it('walks the steps: category -> actions -> row', async () => {
     const wrapper = mount(NogTeDoen);
+    const panes = panesOf(wrapper);
     const list = wrapper.findComponent({ name: 'CardListView' });
-    // The tour starts at the section step; there is no menu step anymore.
-    expect(list.props('sectionHintActive')).toBe(true);            // step 2
-    list.vm.$emit('sectionHintClose', 'dismissed');
+    expect(panes.props('hintActive')).toBe(true);
+    panes.vm.$emit('hintClose', 'dismissed');
     await wrapper.vm.$nextTick();
-    expect(list.props('actionsHintActive')).toBe(true);            // step 3
+    expect(panes.props('hintActive')).toBe(false);
+    expect(list.props('actionsHintActive')).toBe(true);
     list.vm.$emit('actionsHintClose', 'dismissed');
     await wrapper.vm.$nextTick();
-    expect(list.props('rowHintActive')).toBe(true);                // step 4
+    expect(list.props('rowHintActive')).toBe(true);
   });
 
   // A hint outside a running tour still emits close; acting on it would
@@ -206,12 +205,12 @@ describe('NogTeDoen tour state-machine', () => {
   it('follows the user into a card and back out', async () => {
     const wrapper = mount(NogTeDoen);
     const list = wrapper.findComponent({ name: 'CardListView' });
-    expect(list.props('sectionHintActive')).toBe(true);
+    expect(panesOf(wrapper).props('hintActive')).toBe(true);
 
     // Opening a card moves the tour to the in-card steps, so no list hint is up.
     selectedCard.value = makeCard({ id: 'mine' });
     await wrapper.vm.$nextTick();
-    expect(list.props('sectionHintActive')).toBe(false);
+    expect(panesOf(wrapper).props('hintActive')).toBe(false);
     expect(list.props('actionsHintActive')).toBe(false);
     expect(list.props('rowHintActive')).toBe(false);
 
@@ -237,28 +236,29 @@ describe('NogTeDoen tour state-machine', () => {
     pending().value = true;
     const wrapper = mount(NogTeDoen);
     const list = wrapper.findComponent({ name: 'CardListView' });
-    expect(list.props('sectionHintActive')).toBe(false);
+    expect(panesOf(wrapper).props('hintActive')).toBe(false);
     // The demo card stays out of the list too, so nothing reshuffles on start.
     expect(list.props('cards')).toHaveLength(1);
 
     pending().value = false;
     await wrapper.vm.$nextTick();
-    expect(list.props('sectionHintActive')).toBe(true);
+    expect(panesOf(wrapper).props('hintActive')).toBe(true);
     expect(list.props('cards')).toHaveLength(2);
   });
 
-  it('waits while the page shows one category, and goes on after that', async () => {
+  it('waits while the page shows another category, and goes on after that', async () => {
     const wrapper = mount(NogTeDoen);
     const list = wrapper.findComponent({ name: 'CardListView' });
     route.params = { category: 'backlog' };
     await wrapper.vm.$nextTick();
-    expect(list.props()).toMatchObject({ category: { slug: 'backlog' }, sectionHintActive: false });
+    expect(list.props('category')).toMatchObject({ slug: 'backlog' });
+    expect(panesOf(wrapper).props('hintActive')).toBe(false);
     expect(list.props('cards')).toHaveLength(1);
     expect(wrapper.findComponent({ name: 'SkipTourButton' }).exists()).toBe(false);
 
     route.params = { category: '' };
     await wrapper.vm.$nextTick();
-    expect(list.props('sectionHintActive')).toBe(true);
+    expect(panesOf(wrapper).props('hintActive')).toBe(true);
   });
 
   it('closes the card on the way to another category, and goes on before that card', async () => {
@@ -278,7 +278,7 @@ describe('NogTeDoen tour state-machine', () => {
 
   it('gives the panel what it counts', () => {
     const panes = mount(NogTeDoen).findComponent({ name: 'CategoryPanes' });
-    expect(panes.props()).toMatchObject({ title: 'Nog te doen', category: undefined, completedTotal: 0 });
+    expect(panes.props()).toMatchObject({ title: 'Nog te doen', category: { slug: 'doe-nu' }, completedTotal: 0 });
     // Without the card of the tour, which no category shows.
     expect(panes.props('cards')).toHaveLength(1);
   });

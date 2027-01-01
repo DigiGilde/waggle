@@ -242,7 +242,7 @@ test('"/" goes to the search over all channels, and leaves no list filter open e
   await page.keyboard.press('g');
   await page.keyboard.press('t');
   await expect(page).toHaveURL(/\/nog-te-doen$/);
-  await expect(title(page, 'Nog te doen')).toBeVisible();
+  await expect(title(page, 'Doe nu')).toBeVisible();
   await expect(page.locator('input:focus')).toHaveCount(0);
 });
 

@@ -2,13 +2,6 @@ import { expect, test } from './fixtures/stack';
 import { ensureCardContentStub } from './fixtures/cardContent';
 import { login } from './fixtures/login';
 
-/**
- * ReadingListView hides all section headers when the list is "completely empty"
- * (no cards on any track + no active search). To exercise the per-section
- * smoke-checks below we first seed a single reading-list card via the import
- * endpoint, which is enough to flip isCompletelyEmpty to false and render
- * all three section headers.
- */
 async function seedReadingListCard(page: import('@playwright/test').Page) {
   const now = new Date().toISOString();
   const bundle = {
@@ -67,27 +60,6 @@ test.describe('ReadingList drag-reorder', () => {
     await seedReadingListCard(page);
   });
 
-  test('Nog te lezen sectie heeft sortable items (smoke)', async ({ page }) => {
-    await page.goto('/leeslijst');
-
-    // De sectie-header moet er zijn (zelfs leeg).
-    await expect(page.getByRole('button', { name: /Nog te lezen/i })).toBeVisible();
-  });
-
-  test('Gelezen-sectie is niet sortable (smoke)', async ({ page }) => {
-    await page.goto('/leeslijst');
-
-    await expect(page.getByRole('button', { name: /^Gelezen/i })).toBeVisible();
-  });
-
-  test('Bubble up-sectie is altijd-zichtbaar (smoke)', async ({ page }) => {
-    await page.goto('/leeslijst');
-
-    await expect(
-      page.getByRole('button', { name: /Bubble up in de toekomst/i }),
-    ).toBeVisible();
-  });
-
   test('leeslijst-kaart heeft role=article + data-card-id + tabindex=0', async ({ page }) => {
     await page.goto('/leeslijst');
 
@@ -102,7 +74,7 @@ test.describe('ReadingList drag-reorder', () => {
   test('"Markeer als gelezen" wisselt naar "Naar nog te lezen" na klik', async ({ page }) => {
     await page.goto('/leeslijst');
 
-    const card = page.locator('nldd-card[data-card-id]').first();
+    const card = page.locator('nldd-card[data-card-id]').filter({ hasText: 'reading list seed' });
     await expect(card).toBeVisible({ timeout: 5000 });
 
     // Before marking as read: button shows "Markeer als gelezen".
@@ -110,10 +82,9 @@ test.describe('ReadingList drag-reorder', () => {
     await expect(markReadBtn).toBeVisible();
     await markReadBtn.click();
 
-    // After marking as read the card moves to the Gelezen section. Open it
-    // by clicking the section header and then check the button label changed.
-    const gelazenHeader = page.getByRole('button', { name: /^Gelezen/i });
-    await gelazenHeader.click();
+    // It goes to "Gelezen", where the button leads back.
+    await expect(card).toHaveCount(0);
+    await page.goto('/leeslijst/gelezen');
     await expect(
       page.locator('nldd-card[data-card-id]').getByRole('button', { name: 'Naar nog te lezen' }).first(),
     ).toBeVisible({ timeout: 5000 });

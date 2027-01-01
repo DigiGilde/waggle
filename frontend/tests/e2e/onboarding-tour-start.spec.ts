@@ -31,11 +31,11 @@ async function seedTodoCard(page: Page) {
           source: 'mattermost',
           source_id: `e2e-tour-src-${tag}`,
           track: 'todo',
-          started_at: null,
+          started_at: now,
           completed_at: null,
           position: 100,
           bubble_up_at: null,
-          viewed_at: null,
+          viewed_at: now,
           source_data: {
             post_id: `e2e-tour-post-${tag}`,
             channel_id: 'ch1',
@@ -156,7 +156,7 @@ test.describe('Onboarding-rondleiding', () => {
     const closeCallout = page
       .locator('nldd-just-in-time-education[active] [role="dialog"] button[aria-label="Verberg"]')
       .first();
-    await expect(page.locator('nldd-just-in-time-education[active]')).toContainText('Secties');
+    await expect(page.locator('nldd-just-in-time-education[active]')).toContainText('Categorieën');
     await closeCallout.click();
     await expect(page.locator('nldd-just-in-time-education[active]')).toContainText(
       'Snelle acties',
@@ -211,7 +211,7 @@ test.describe('Onboarding-rondleiding', () => {
     await page.goto('/nog-te-doen');
 
     const step = page.locator('nldd-just-in-time-education[active]');
-    await expect(step).toContainText('Secties', { timeout: 15_000 });
+    await expect(step).toContainText('Categorieën', { timeout: 15_000 });
 
     const card = page.locator('[data-card-id]').filter({ hasText: 'tour seed' }).first();
     await card.hover();
@@ -224,7 +224,7 @@ test.describe('Onboarding-rondleiding', () => {
     // The click lands beside the step, which stays, below the popover and without
     // pulling focus out of it.
     await page.waitForTimeout(500);
-    await expect(step).toContainText('Secties');
+    await expect(step).toContainText('Categorieën');
     expect(await picker.evaluate((el) => el.contains(document.activeElement))).toBe(true);
     await expect
       .poll(() =>
@@ -238,7 +238,7 @@ test.describe('Onboarding-rondleiding', () => {
 
     await page.keyboard.press('Escape');
     await expect(picker).toHaveCount(0);
-    await expect(step).toContainText('Secties');
+    await expect(step).toContainText('Categorieën');
 
     await markSeen(page, ['hint.inbox-tour.v1']);
   });
