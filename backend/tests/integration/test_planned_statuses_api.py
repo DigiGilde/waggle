@@ -299,7 +299,7 @@ async def test_change_a_running_one(api, account, mm) -> None:
     assert mm.status == MMCustomStatus("palm_tree", "Langer weg")
 
 
-async def test_change_a_running_one_without_an_answer(api, account, mm) -> None:
+async def test_change_a_running_one_without_an_answer(api, session, account, mm) -> None:
     item = await _planned(api, account, None, at(0))
 
     async def down() -> None:
@@ -308,9 +308,13 @@ async def test_change_a_running_one_without_an_answer(api, account, mm) -> None:
     mm.before_set = down
     start = datetime.fromisoformat(item["starts_at"])
     r = await api.put(f"{URL}/{item['id']}", json=_body(start, at(0), text="Langer weg"))
-    body = r.json()
-    assert (r.status_code, body["state"], body["waiting_for"]) == (200, "scheduled", "retry")
-    assert await _states(api) == [("Langer weg", "scheduled")]
+    assert (r.status_code, r.json()["detail"]) == (502, service.UNANSWERED_DETAIL)
+    assert await _states(api) == [("Vakantie", "active")]
+    # So its end still recognises what shows.
+    row = (await session.execute(select(PlannedStatus))).scalar_one()
+    row.ends_at = utcnow()
+    await service.settle_due(session, account.id)
+    assert mm.status is None
 
 
 async def test_change_a_running_one_into_one_that_is_refused(api, account, mm) -> None:
@@ -540,3 +544,21 @@ async def test_dry_run_plans_but_does_not_write(api, account, mm, monkeypatch) -
     assert (await api.delete(f"/api/custom-status/{account.id}")).status_code == 503
     assert (await _create(api, account, at(20))).status_code == 201
     assert len(mm.set_calls) == calls
+
+
+async def test_servers_too_slow_to_check_plan_nothing(
+    api, session, account, mm, monkeypatch
+) -> None:
+    other = await add_account(session, account.user_id, "https://b.example.com")
+    monkeypatch.setattr(service, "REQUEST_SECONDS", 0.05)
+    assert_room = service.assert_room
+
+    async def slow(*args, **kwargs) -> None:
+        await asyncio.sleep(0.1)
+        await assert_room(*args, **kwargs)
+
+    monkeypatch.setattr(service, "assert_room", slow)
+    r = await api.post(URL, json=_body(account_ids=[str(account.id), str(other.id)]))
+    assert (r.status_code, r.json()["detail"]) == (409, service.SLOW_DETAIL)
+    await session.rollback()
+    assert (mm.set_calls, await _states(api)) == ([], [])

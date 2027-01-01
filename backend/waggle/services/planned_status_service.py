@@ -56,7 +56,9 @@ FALLBACK_EMOJI = "speech_balloon"
 _STATUSES_DISABLED = 501
 
 MISSED_DETAIL = "Deze status is niet gezet: het lukte niet voordat de periode voorbij was."
-OPEN_ENDED_MISSED_DETAIL = "Deze status is niet gezet: het lukte een week lang niet."
+OPEN_ENDED_MISSED_DETAIL = (
+    "Deze status is niet gezet. Waggle heeft het een week geprobeerd en is gestopt."
+)
 DISABLED_DETAIL = "Statussen staan uit op deze Mattermost-server."
 REFUSED_DETAIL = "Mattermost weigerde deze status."
 EMOJI_DETAIL = "Deze emoji bestaat niet op deze Mattermost-server. Kies een andere."
@@ -67,6 +69,13 @@ REPLACED_DETAIL = (
     "Je hebt deze status intussen in Mattermost veranderd. Waggle heeft daarom niets aangepast."
 )
 STARTED_DETAIL = "Deze status is net aangezet. Je vindt hem nu bij je huidige status."
+SLOW_DETAIL = (
+    "Er is niets ingesteld, omdat Mattermost te traag reageert."
+    " Probeer het zo opnieuw of kies minder servers."
+)
+UNANSWERED_DETAIL = (
+    "Dit is niet gelukt, omdat Mattermost geen goed antwoord geeft. Probeer het zo opnieuw."
+)
 TOO_MANY_DETAIL = f"Je kunt per server hooguit {MAX_PER_ACCOUNT} statussen plannen."
 
 
@@ -303,12 +312,6 @@ def _back_off(row: PlannedStatus) -> None:
     row.next_attempt_at = utcnow() + timedelta(minutes=backoff)
 
 
-def retry_later(row: PlannedStatus) -> None:
-    """Hand `row` to the runner, for a set of which the outcome is unknown."""
-    row.state = PlannedStatusState.SCHEDULED
-    _back_off(row)
-
-
 async def end(session: AsyncSession, account: ConnectedAccount, row: PlannedStatus) -> None:
     """Clear `row` in Mattermost, unless the user set something else since.
 
@@ -408,6 +411,8 @@ __all__ = [
     "FALLBACK_EMOJI",
     "MAX_PER_ACCOUNT",
     "REQUEST_SECONDS",
+    "SLOW_DETAIL",
+    "UNANSWERED_DETAIL",
     "StatusConflictError",
     "apply",
     "assert_room",
@@ -421,7 +426,6 @@ __all__ = [
     "periods_clash",
     "permanent_detail",
     "put_status",
-    "retry_later",
     "settle_due",
     "take_back",
 ]

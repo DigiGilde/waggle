@@ -2050,8 +2050,9 @@ export interface paths {
          *     did not answer (in time) and Waggle keeps trying, or `failed`.
          *
          *     404 on an account that is not yours, 409 when the period overlaps another
-         *     planned status on that server, 503 for a status that starts now while the
-         *     server runs with `WAGGLE_DRY_RUN=1`. Rate limit: 60/minute.
+         *     planned status on that server or the servers answer too slowly, 503 for a
+         *     status that starts now while the server runs with `WAGGLE_DRY_RUN=1`. Rate
+         *     limit: 60/minute.
          */
         post: operations["create_planned_statuses_api_planned_statuses_post"];
         delete?: never;
@@ -2075,7 +2076,7 @@ export interface paths {
          *     A failed one is planned again. For one that is running, send `starts_at` as
          *     it was: the change goes to Mattermost at once, unless the user has set
          *     something else there since, which answers 409 and leaves that alone. When
-         *     Mattermost does not answer, it comes back as `scheduled` and Waggle keeps trying.
+         *     Mattermost does not answer: 502, and the status stays as it was.
          *
          *     Further as for planning one. Rate limit: 60/minute.
          */
