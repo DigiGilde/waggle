@@ -2,6 +2,8 @@ import emojibaseShortcodes from 'emojibase-data/en/shortcodes/emojibase.json' wi
 import shortcodes from 'emojibase-data/en/shortcodes/github.json' with { type: 'json' };
 import iamcalShortcodes from 'emojibase-data/en/shortcodes/iamcal.json' with { type: 'json' };
 
+import { searchDutchEmoji } from './dutchEmoji';
+
 const nameToEmoji = new Map<string, string>();
 const emojiToName = new Map<string, string>();
 
@@ -170,11 +172,24 @@ export function searchEmojiByShortcode(query: string, limit = 10): EmojiEntry[] 
   return [...prefix, ...substring].slice(0, limit);
 }
 
-/** A row of {@link searchEmojiWithCustom}: a unicode emoji or a server's custom one. */
-export type EmojiMatch = { kind: 'unicode'; entry: EmojiEntry } | { kind: 'custom'; name: string };
+/** A row of {@link searchEmojiWithCustom}: a unicode emoji or a server's custom one.
+ *  `dutch` is the Dutch word it was found by, when that is why it is here. */
+export type EmojiMatch =
+  | { kind: 'unicode'; entry: EmojiEntry; dutch?: string }
+  | { kind: 'custom'; name: string };
+
+const entryByShortcode = new Map(allEntries.map((entry) => [entry.shortcode, entry]));
+
+// Common words such as "hand" are a keyword of dozens of emoji, which would bury
+// the names that merely contain the query, a server's own emoji among them.
+const MAX_DUTCH_BEFORE_SUBSTRINGS = 5;
 
 function matchKey(m: EmojiMatch): string {
   return m.kind === 'unicode' ? m.entry.shortcode : m.name;
+}
+
+function uniqueKey(m: EmojiMatch): string {
+  return `${m.kind}:${matchKey(m)}`;
 }
 
 function mergeSorted(a: EmojiMatch[], b: EmojiMatch[]): EmojiMatch[] {
@@ -191,7 +206,8 @@ function mergeSorted(a: EmojiMatch[], b: EmojiMatch[]): EmojiMatch[] {
  * {@link searchEmojiByShortcode} with `customNames` ranked in: prefix matches
  * first, then substring matches, each group alphabetical across both kinds.
  * A custom name equal to a unicode shortcode is a different emoji; both stay,
- * the unicode one first.
+ * the unicode one first. Dutch names and keywords come in between: the best whole
+ * words before the substring matches, the rest after them.
  */
 export function searchEmojiWithCustom(
   query: string,
@@ -213,8 +229,20 @@ export function searchEmojiWithCustom(
     if (n.startsWith(q)) customPrefix.push({ kind: 'custom', name });
     else if (n.includes(q)) customSubstring.push({ kind: 'custom', name });
   }
-  return [
-    ...mergeSorted(unicodePrefix, customPrefix),
-    ...mergeSorted(unicodeSubstring, customSubstring),
-  ].slice(0, limit);
+  const prefix = mergeSorted(unicodePrefix, customPrefix);
+  const inPrefix = new Set(prefix.map(uniqueKey));
+  const dutchWhole: EmojiMatch[] = [];
+  const dutchRest: EmojiMatch[] = [];
+  for (const { shortcode, word, exact } of searchDutchEmoji(query)) {
+    const entry = entryByShortcode.get(shortcode);
+    if (!entry) continue;
+    const match: EmojiMatch = { kind: 'unicode', entry, dutch: word };
+    if (inPrefix.has(uniqueKey(match))) continue;
+    (exact && dutchWhole.length < MAX_DUTCH_BEFORE_SUBSTRINGS ? dutchWhole : dutchRest).push(match);
+  }
+  const substring = mergeSorted(unicodeSubstring, customSubstring);
+  const seen = new Set<string>();
+  return [...prefix, ...dutchWhole, ...substring, ...dutchRest]
+    .filter((m) => !seen.has(uniqueKey(m)) && seen.add(uniqueKey(m)))
+    .slice(0, limit);
 }

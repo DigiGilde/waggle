@@ -21,6 +21,8 @@ import {
   type EmojiEntry,
   type EmojiMatch,
 } from '../../lib/emojiLookup';
+import { loadDutchEmoji } from '../../lib/dutchEmoji';
+import { POPULAR_EMOJI } from '../../lib/popularEmoji';
 import styles from './EmojiPicker.module.css';
 
 const props = defineProps<{
@@ -54,24 +56,6 @@ interface EmojiCategory {
   emojis: EmojiEntry[];
 }
 
-// Build categorised lists from getAllEmojiEntries using popular shortcodes
-const CATEGORY_SHORTCUTS: Array<{ label: string; prefixes: string[] }> = [
-  {
-    label: 'Smileys',
-    prefixes: [
-      'smile', 'grin', 'joy', 'wink', 'blush', 'slightly_smiling_face',
-      'heart_eyes', 'kissing', 'thinking', 'neutral_face', 'expressionless',
-      'confounded', 'sweat', 'sob', 'rage', 'sunglasses', 'nerd',
-      'rolling_on_the_floor_laughing', 'partying', 'hugs', 'saluting_face',
-      '+1', '-1', 'clap', 'raised_hands', 'wave', 'pray', 'ok_hand',
-      'thumbsup', 'thumbsdown', 'tada', 'rocket', 'fire', 'sparkles',
-      'star', 'heart', 'broken_heart', 'white_check_mark', 'x',
-      'warning', 'question', 'exclamation', 'bulb', 'eyes', 'see_no_evil',
-      'muscle', 'point_right', 'point_left', 'point_up', 'point_down',
-    ],
-  },
-];
-
 const allEntries = getAllEmojiEntries();
 
 // Quick lookup: shortcode -> EmojiEntry
@@ -88,13 +72,11 @@ const categories = computed<EmojiCategory[]>(() => {
   // Build "popular" category
   const popular: EmojiEntry[] = [];
   const seen = new Set<string>();
-  for (const { prefixes } of CATEGORY_SHORTCUTS) {
-    for (const prefix of prefixes) {
-      const entry = entryByShortcode.get(prefix);
-      if (entry && !seen.has(entry.shortcode)) {
-        seen.add(entry.shortcode);
-        popular.push(entry);
-      }
+  for (const shortcode of POPULAR_EMOJI) {
+    const entry = entryByShortcode.get(shortcode);
+    if (entry && !seen.has(entry.shortcode)) {
+      seen.add(entry.shortcode);
+      popular.push(entry);
     }
   }
   return [{ label: 'Populair', emojis: popular }];
@@ -137,6 +119,7 @@ function onKey(e: KeyboardEvent) {
 }
 
 onMounted(() => {
+  void loadDutchEmoji();
   document.addEventListener('mousedown', onDocClick);
   searchFieldRef.value?.focus();
 });
@@ -177,7 +160,7 @@ onUnmounted(() => {
             v-if="hit.kind === 'unicode'"
             type="button"
             :class="styles.emojiBtn"
-            :aria-label="hit.entry.shortcode"
+            :aria-label="hit.dutch ? `${hit.dutch}, ${hit.entry.shortcode}` : hit.entry.shortcode"
             role="option"
             @click="handleSelect(hit.entry)"
           >{{ hit.entry.emoji }}</button>

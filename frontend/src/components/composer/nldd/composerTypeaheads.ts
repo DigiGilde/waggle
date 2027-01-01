@@ -15,7 +15,7 @@ import { addRecent, loadRecents } from './emojiRecents';
 const NAME_CHAR = '[\\p{L}\\p{M}\\p{N}_.+-]';
 export const MENTION_QUERY = `${NAME_CHAR}*(?: ${NAME_CHAR}+)?`;
 // Lower case only: an open list after kaomoji like `:D` would turn Enter into a pick.
-export const EMOJI_QUERY = '[a-z0-9_+-]*';
+export const EMOJI_QUERY = '[\\p{Ll}\\p{M}0-9_+-]*';
 const MAX_INITIAL = 25;
 const MAX_EMOJI = 100;
 
@@ -104,10 +104,10 @@ export function channelCandidate(channel: ChannelCandidate): TypeaheadCandidate 
   );
 }
 
-export function emojiCandidate(entry: EmojiEntry): TypeaheadCandidate {
+export function emojiCandidate(entry: EmojiEntry, dutch?: string): TypeaheadCandidate {
   return offer(
     // The element prefixes the trigger, so this reads `:smile:`.
-    { id: entry.shortcode, text: `${entry.shortcode}:`, symbol: entry.emoji },
+    { id: entry.shortcode, text: `${entry.shortcode}:`, symbol: entry.emoji, supportingText: dutch },
     { insert: `${entry.emoji} `, record: () => addRecent(entry.shortcode) },
   );
 }
@@ -135,7 +135,7 @@ export function emojiStarterSet(withCustom = false): TypeaheadCandidate[] {
     }
     return withCustom ? [customEmojiCandidate(name)] : [];
   });
-  const rest = all.filter((e) => !seen.has(e.shortcode)).map(emojiCandidate);
+  const rest = all.filter((e) => !seen.has(e.shortcode)).map((e) => emojiCandidate(e));
   return [...recents, ...rest].slice(0, MAX_INITIAL);
 }
 
@@ -148,7 +148,7 @@ export function composerTypeaheads(options: ComposerTypeaheadOptions): Typeahead
       source: (query) => {
         if (!query) return emojiStarterSet(!!customEmoji);
         return searchEmojiWithCustom(query, customEmoji?.() ?? [], MAX_EMOJI).map((m) =>
-          m.kind === 'unicode' ? emojiCandidate(m.entry) : customEmojiCandidate(m.name),
+          m.kind === 'unicode' ? emojiCandidate(m.entry, m.dutch) : customEmojiCandidate(m.name),
         );
       },
       emptyText: () => null,
