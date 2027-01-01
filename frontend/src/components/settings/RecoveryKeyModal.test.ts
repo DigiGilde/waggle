@@ -73,8 +73,6 @@ describe('RecoveryKeyModal', () => {
         onCancel: vi.fn(),
       },
     });
-    // Dispatch on the host that carries the handler: events do not reliably
-    // bubble through an nldd-* ancestor in happy-dom.
     const checkbox = wrapper.find('nldd-checkbox-field');
     checkbox.element.dispatchEvent(
       new CustomEvent('change', { detail: { checked: true, value: '' }, bubbles: true }),

@@ -63,8 +63,6 @@ describe('MentionProfilePopover', () => {
     expect(avatar?.getAttribute('initials')).toBe('RB');
   });
 
-  // The handler sits on nldd-button itself, so the click is dispatched there
-  // (see the happy-dom bubbling note below).
   it('opens a new message to the person and closes itself', () => {
     const w = mountPop(mk({ userId: 'u-rb', displayName: 'Robbert Bos', avatarVersion: 3 }), 'acc-1');
     const write = document.querySelector('[data-testid="mention-write-message"]') as HTMLElement;
@@ -113,14 +111,8 @@ describe('MentionProfilePopover', () => {
   // The mention popover is a self-contained dialog; a click inside it must not
   // reach the modal backdrop (which would close the surrounding modal). That
   // guarantee is @click.stop on the nldd-popover root, so the click is
-  // dispatched there.
-  //
-  // It used to be dispatched on the close button and left to bubble. That is
-  // the truer user action, but it fails intermittently: happy-dom 20.11.1
-  // sometimes skips a custom element's own listeners while bubbling up from a
-  // light-DOM descendant. Measured over 10 cold-cache runs, 2 failed with the
-  // listener demonstrably attached (a click dispatched directly on the popover
-  // still fired it) and nldd-popover demonstrably an ancestor of the button.
+  // dispatched there: from the close button, Vue can skip the root's listener
+  // when mount and click share a millisecond (see CLAUDE.md).
   it('a click on the popover does not reach an ancestor backdrop', () => {
     const backdrop = document.createElement('div');
     const onBackdrop = vi.fn();

@@ -160,8 +160,6 @@ describe('ReactorPopover', () => {
     it('emits the chosen emoji on tab-change', () => {
       const w = mountPop([sam], 'acc-1', { groups, selected: 'tada' });
       const item = document.querySelector('nldd-tab-bar-item[data-emoji="partyparrot"]');
-      // Dispatched on the bar itself: events from a light-DOM child of an nldd-*
-      // element do not reliably bubble in happy-dom (see CLAUDE.md).
       document.querySelector('nldd-tab-bar')!.dispatchEvent(new CustomEvent('tab-change', { detail: { item } }));
       expect(w.emitted('select')).toEqual([['partyparrot']]);
     });

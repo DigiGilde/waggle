@@ -1,9 +1,9 @@
 # Waggle - project instructions for Claude
 
-Waggle is a Mattermost-centric "personal command centre" that bundles saved
-Mattermost messages into a Focus view + reading list. The public v1 is
-**Mattermost-only** - the GitHub integration was removed until we test it
-again.
+Waggle is a Mattermost-centric "personal command centre": the Postvak with
+unread messages, and saved messages as cards in "Nog te doen" and "Leeslijst".
+The public v1 is **Mattermost-only** - the GitHub integration was removed until
+we test it again.
 
 Frontend = Vue 3.5 (Composition API + `<script setup>`) + Vite + TypeScript +
 TanStack Vue Query + the NLDD design system (Lit web components).
@@ -14,12 +14,12 @@ via `compose.dev.yaml` for local development and testing.
 ## Language conventions
 
 The split is **the product surface vs. everything around it**. The UI is Dutch;
-every written artefact about the code is English, so the repo reads for
-contributors who do not speak Dutch.
+what is written about the code is English, so the repo reads for contributors
+who do not speak Dutch. Pull requests are the exception: those are Dutch.
 
 **English:**
 
-- Commit messages, branch names, PR titles and descriptions.
+- Commit messages and branch names.
 - Code comments (already the rule; see below).
 - Claude instructions: this file and everything under `.claude/skills/**`.
 - `README.md`, `CHANGELOG.md`, `docs/**`, `CONTRIBUTING.md`, `SECURITY.md` and
@@ -27,6 +27,7 @@ contributors who do not speak Dutch.
 
 **Dutch:**
 
+- PR titles and descriptions.
 - All UI strings, and the route paths that mirror them (`/leeslijst`,
   `/instellingen`, ...).
 - When English prose quotes a UI string ("Doe nu", "Zet op takenlijst"), keep it
@@ -61,37 +62,40 @@ auth and no `set-password` command.
 
 ### Working with NLDD
 
-**Search NLDD before you write a single line of CSS for a new UI element.** A
-banner, a bar, a pill, a list row: look it up in the skill's `reference.md`
-first, and only hand-build what NLDD has no component for. The beta bar was
-first built as a styled `<p>` while `nldd-status-bar` already did exactly that.
+The `nldd-design-system` skills hold the components, the patterns, the design
+guidelines and the upgrade steps. Load `nldd-design-build` before you build or
+change UI, and search it before you write a line of CSS: the beta bar was first
+built as a styled `<p>` while `nldd-status-bar` already did exactly that. Run
+`npx nldd lint src` in `frontend/` when you are done.
 
-Invoke the `nldd-design` skill before building UI. It carries the component reference,
-the changelog and the design guidelines, all generated from the design system
-itself. What follows here is only what the skill cannot know: Waggle's own
-conventions, and the traps we hit in this codebase.
+This file holds only what the skills cannot know. Do not copy from them here: a
+copy goes stale silently.
+
+**Where Waggle differs from the skills:**
+
+- **Components are imported one by one** in `main.ts`, not through the main
+  entry (WDR-0017). One without its import draws nothing.
+- **The font is `system-ui`**, not RijksSans and not the `open-font` the skills
+  suggest instead. See "The font-family override" below.
+- **A Mattermost message takes our own prose CSS**, not `nldd-rich-text`
+  (WDR-0012).
+- **A dialog with a form keeps "Annuleren" beside its main button.** The
+  guidelines and a lint hint want it further away.
+- **Older code has more CSS of its own than NLDD allows**, such as a class on an
+  NLDD component or `.body nldd-card > *` for padding. Do not take it as an
+  example: use attributes, and `nldd-container` for padding and gaps.
+
+**An upgrade arrives as a pull request from the design system.** Dependabot's
+cooldown does not cover it, so merge it three days after the release at the
+earliest. Look at "Nog te doen", Instellingen in its error state and an open
+menu.
 
 ### Collapsible headers / sections
 
-Consistent across the app: use `<nldd-icon icon="chevron-right-small">`
-(closed) and `<nldd-icon icon="chevron-down-small">` (open) before the label
-text. Examples:
-
-- `SortableSection.vue` - Focus and ReadingList sections with collapse + drag.
-- `AccountPanel.vue` - "Hoe kom ik aan een Mattermost-token?"
-
-Do **not** use native `<details>`/`<summary>` or custom triangles (`>`/`v`):
-- `<button>` + `:aria-expanded` + state toggle
-- `<nldd-icon icon="chevron-right-small" size="16">` closed,
-  `<nldd-icon icon="chevron-down-small" size="16">` open. The `size` is not
-  decoration: leave it off and the caret fills the button (see "Icon sizes")
-- The caret typically gets `color: var(--semantics-content-secondary-color)`
-
-### Emoji vs icons
-
-All UI icons are `<nldd-icon>` (the NLDD icon set; no Lucide - that is not a
-dependency). No more emoji for semantic UI indicators (🚧/💤/📖). Exception:
-purely decorative use in button labels is fine (e.g. "📋 Zet op takenlijst").
+A `<button>` with `:aria-expanded` and a caret before the label:
+`chevron-right-small` closed, `chevron-down-small` open, both with `size="16"`.
+`SortableSection.vue` and `AccountPanel.vue` are the examples. No native
+`<details>`/`<summary>`, no hand-drawn triangles.
 
 ### Card icons come from one mapping
 
@@ -105,81 +109,29 @@ there must not be able to drift apart.
 als gelezen" are verbs and keep a check-mark, while the *state* they lead to is
 an archive box - one flat map would promise "archive this" on the button.
 
-Verify a new name against the NLDD icon registry
-(`@nldd/design-system/dist/components/content/icon/icon-registry.js`). The `icon`
-field is typed `string` and `<nldd-icon>` fails silently on an unknown name, so a
-typo compiles and then renders an empty box. Registry-verified and in use:
-`paper-plane`, `file-text`, `file-text-pencil`, `trash`.
-
-### Icon sizes are NLDD's pixel scale, not t-shirt sizes
-
-`<nldd-icon>` has a real `size` prop since 0.8.70, and it takes **pixel strings**:
-`16 | 20 | 24 | 28 | 32 | 40 | 44 | 48 | 56 | 64 | 80 | 96`. There is deliberately
-nothing below 16 - the scale is spacer-aligned.
-
-**An icon next to text always needs an explicit `size`.** Without one it falls
-back to `width: 100%` of its parent: measured on the section-header chevron, a
-sizeless icon renders **300x300** in a 114px button. The default suits an icon
-that owns a sized box of its own, not one sitting in a flex row beside a label.
-
-Pick the step below the surrounding text, not the one above: `size="16"` next to
-18px content, because the scale has no 18 and an icon reads best around cap
-height rather than line height.
-
-`size="sm"` and friends are **not** valid. They used to work only because
-`base.css` carried a `nldd-icon[size="sm"] { width: 14px }` shim; that shim is
-gone. `nldd-icon-button`/`nldd-button` are unaffected - those keep their own
-`xs | sm | md | lg` scale.
-
-### `nldd-activity-indicator` is a placeholder, not an icon
-
-`size` sets the diameter of the circle; the **host** is
-`display: flex; width: 100%; height: 100%; flex-grow: 1` and centres the circle
-inside it. So in a flex row next to a label it eats every pixel of free space:
-measured in the card modal, a `size="20"` indicator rendered **689px wide** in an
-880px row, pushing "Omliggende berichten laden..." to the far right over two
-lines. In an `inline-flex` chip the same element measures 52x**0** - an invisible
-spinner that still widens the chip.
-
-**A spinner with a label next to it is `show-text` + `text`, not a flex row you
-build yourself.** The component then draws the circle with the label under it,
-centred, as its own `role="status"` live region - which is why `Inbox.vue`,
-`ReadingList.vue` and `OverzichtShell.vue` need no wrapper and no CSS. The label
-wraps at 240px (`--_activity-indicator-max-width`), so keep the string short if you want one line.
-
-Only when the label cannot come from the component (it sits in a chip, a button,
-a table cell) does it need a box of its own: `flex: none` plus an explicit
-`width`/`height`, as in `SaveStatus.vue`. There, add `timing="instant"` too - the
-default holds the circle back 1000ms, which reads as a stutter beside text that
-is already on screen.
-
-A test asserting on the loading copy has to read the `text` attribute: the label
-lives in the component, not in the DOM text (`loadingText()` in
-`ChannelContextView.test.ts`).
+A wrong name draws nothing and the `icon` field is typed `string`, so a new map of
+icons goes into `iconNames.test.ts`. Every icon that means something is an
+`<nldd-icon>`, never an emoji.
 
 ### Template types catch invalid attribute values
 
-`src/nldd-types.d.ts` imports `@nldd/design-system/vue`, NLDD's generated Vue
-template types. An invalid `appearance`, `color`, `size` or `icon` value now
-fails `npm run typecheck` instead of rendering silently wrong. A renamed
-attribute does not: 0.8.93 to 0.8.99 turned `name` into `icon` on `nldd-icon`,
-`variant` into `appearance` on the buttons and `label` into `accessible-label`
-on `nldd-toolbar`, and typecheck stayed green on every leftover.
-`src/nlddAttributes.test.ts` holds every attribute on an `nldd-*` element
-against NLDD's `custom-elements.json`; an attribute NLDD reads without
-declaring it goes in its allowlist, with the reason.
+`src/nldd-types.d.ts` imports NLDD's generated Vue template types, so an invalid
+`appearance`, `color`, `size` or `icon` value fails `npm run typecheck`. A
+renamed attribute does not: `src/nlddAttributes.test.ts` catches those, by
+holding every attribute on an `nldd-*` element against NLDD's
+`custom-elements.json`. An attribute NLDD reads without declaring it goes in its
+allowlist, with the reason.
 
 Two consequences when writing templates:
 - **Numeric props need a binding.** `nldd-title` takes `heading-level: 1..6`, so
-  write `:heading-level="4"`, not `heading-level="4"` (which passes the string
-  `"4"`). Its `size` is a string since 0.22: `size="display-4"`. A title takes
-  its size from its level, so `size` only goes where the look differs from it.
+  write `:heading-level="4"`, not `heading-level="4"`. Its `size` is a string
+  (`size="display-4"`) and only goes where the look differs from the level.
 - **Do not annotate a helper's return as `string`** when it feeds an NLDD prop -
   let TypeScript infer the literal union, or the value stops type-checking.
 
-Note the check only runs under `vue-tsc`: plain `npx tsc --noEmit` does not look
-inside `.vue` templates and will report success regardless. Use
-`npm run typecheck` (or `npm run build`, which runs it first).
+The check only runs under `vue-tsc` (`npm run typecheck`, and `npm run build`
+runs it first). Plain `npx tsc --noEmit` skips `.vue` templates and passes
+anything.
 
 ### Markdown rendering
 
@@ -190,27 +142,11 @@ Mattermost message, and `:interactive-mentions="false"` when it sits inside a
 button (a preview that opens its card). A template ref on it is the component;
 `refElement()` (`lib/refElement.ts`) gets the element.
 
-Underneath it is `renderSafeMarkdown()` from `frontend/src/lib/markdown.ts`. It combines:
-- `node-emoji` for shortcodes (`:see_no_evil:` → 🙈)
-- `marked` for markdown → HTML
-- `DOMPurify` for sanitization
-- an `afterSanitizeAttributes` hook that sets `target="_blank"` + `rel="noopener"` on every `<a>`
-
 ### Typography - no em dash
 
 Use an **ASCII hyphen `-`** in all generated text (UI strings, PR descriptions,
 code comments, commit messages, issue bodies), never an em dash `—` or en dash
 `–`. This applies to Dutch UI text and English code comments alike.
-
-### Labels and headers: normal case, no uppercase
-
-UI labels and section headers use normal (sentence/title) case, never
-`text-transform: uppercase`. This covers form-field labels (e.g. the compose
-fields Server/Aan/Bericht) and section headers (e.g. "Antwoord in thread",
-"Notities"). It keeps the app uniform - section headers used to be uppercase
-while form fields were normal, which read as inconsistent. The only intentional
-uppercase is avatar initials (two letters in a circle): that is data, not a
-label.
 
 ### Code comments: short, English, only when needed
 
@@ -221,10 +157,8 @@ comment is needed? Leave it out.
 
 ### Typography: Waggle has no type scale of its own
 
-**Decided 2026-07-25 (#181). Sizes and line-heights come from NLDD.** The
-`--text-*` and `--line-height-*` tokens are gone. Do not reintroduce a Waggle
-scale, in tokens or as literals - a second scale drifts from the first, and this
-one did: it agreed with NLDD's on two of its seven steps and diverged above 18px.
+**Sizes and line-heights come from NLDD (#181).** Do not reintroduce a Waggle
+scale, in tokens or as literals: a second scale drifts from the first.
 
 Three tiers, each one a choice NLDD already makes:
 
@@ -246,6 +180,8 @@ and a settings panel or a card is content.
 
 **Meta is for text that labels other text**: timestamps, counts, channel and
 author names, file sub-labels. Not for anything the user reads as a sentence.
+The same goes for `--semantics-content-secondary-color`: a greyed-out warning is
+the bug this rule prevents.
 
 Headings still use raw size primitives in a few places; `nldd-title` is the
 intended home for them.
@@ -253,56 +189,36 @@ intended home for them.
 #### The page frame is NLDD's: no font, colour or background of our own
 
 `App.vue` puts `nldd-shell` around the router view, and every route renders an
-`nldd-page` in it (`PageShell.vue`, or the route itself). That pair sets the
-background, the minimum height, the landmarks, and through
-`html:has(nldd-shell) body` in NLDD's `document-reset.css` the document font
-(18px / 1.5) and content colour. Without the shell the app falls back to Times
-at 16px; `document-typography.spec.ts` guards that. Do not add a `body` rule or
-a page background.
+`nldd-page` in it (`PageShell.vue`, or the route itself). Font, colour and
+background all inherit from there, so do not restate them: no `body` rule, no
+page background, no `color` on ordinary text. `document-typography.spec.ts`
+guards this.
+
+**A dialog is the one exception.** `nldd-window` and `nldd-modal-dialog` hold a
+native `<dialog>`, whose UA `color: CanvasText` beats the inherited colour, so
+`nldd-window > *, nldd-modal-dialog > *` in `base.css` restates it. That rule
+looks deletable and is not.
 
 The status bars sit above the shell, not in an `nldd-bar-split-view`: that
 component pins its bars while the document scrolls, and ours scroll away.
 
-Inline code takes NLDD's own size, `--semantics-code-inline-font-size` (0.85em,
-what `rich-text.css` uses too). Monospace faces carry a larger x-height and a
-wider advance at the same nominal size, so at 1em they read as bigger than the
-prose around them. `em`, not px, so it tracks whatever it sits in.
-
 #### The font-family override is a licence control, not a style choice
 
-`tokens.css` sets the root of the family chain by hand:
-
-```css
---primitives-font-family-sans-serif: system-ui, sans-serif;
-```
-
-NLDD's own value is `RijksSans, 'NLDD Inter', system-ui, sans-serif`. Waggle may not use
-RijksSans (NOTICES.md in the design system restricts it to Rijksoverheid
-publications and work commissioned by it). Two independent layers keep it out,
-and both are needed:
+`tokens.css` sets `--primitives-font-family-sans-serif: system-ui, sans-serif`,
+because NLDD's own value starts with RijksSans and Waggle may not use or ship it
+(WDR-0008). Two independent layers keep it out, and both are needed:
 
 - **This token override** covers `vite dev`, where the build plugin does not run.
-- **`fontTuningPlugin`** (`vite.config.ts`) strips the `@font-face` rules and
-  deletes the woff2 assets from the bundle, which is what stops us
-  *redistributing* the files in the container image. It runs in `generateBundle`,
-  a build-only hook, and errors if a RijksSans face survives the strip.
+- **`fontTuningPlugin`** (`vite.config.ts`) strips the `@font-face` rules and the
+  woff2 files from the bundle, and errors if a RijksSans face survives.
 
-Do not "simplify" this by deleting the override: the stack then starts with
-RijksSans again and dev renders in it. Switching to
-`@nldd/design-system/styles/system-font` (an alias of `styles/open-font`) is no
-gain either: it leaves RijksSans out, but bundles Inter, about 276 kB of fonts
-the `system-ui` stack never uses.
-
-Until 0.8.74 this was written as `var(--primitives-font-family-sans-serif-fallback)`.
-0.8.75 removed every `-fallback` token, which silently collapsed the whole chain
-(see the NLDD-bump note below).
+Do not delete the override. `@nldd/design-system/styles/open-font` is no gain
+either: it bundles Inter, about 276 kB the `system-ui` stack never uses.
 
 ### Keyboard navigation
 
-Composables in `frontend/src/composables/`:
-- `useSlashFocus(ref)` - global `/` shortcut to the search bar
-- `useCardKeyboardNav({ containerRef, getGroups })` - arrow keys within a
-  section, Tab straight to the next section (not the next card)
+Document-wide shortcuts live in `lib/shortcuts.ts`, which also fills the help
+dialog. Inside a card list `useCardKeyboardNav` handles the arrow keys and Tab.
 
 Cards get `data-card-id` + `tabindex="0"` + `role="article"`, also when Enter or
 a click opens them: never `role="button"`, which flattens the links and buttons
@@ -310,114 +226,20 @@ inside a card. The section or list around such cards takes
 `aria-describedby="card-open-hint"` (the hidden "Enter opent een kaart" in
 `App.vue`), once per section rather than on every card.
 
-### NLDD components (preferred over custom CSS)
-
-**Look the API up, do not memorise it here.** The `nldd-design` skill ships
-`reference.md` with every element's attributes, slots and events, generated from
-the components themselves. A copy in this file goes stale silently: NLDD renamed
-`nldd-tag`'s `variant` to `color` and removed a button variant within 0.8.x, and
-an invalid value renders wrong without a warning. Check `reference.md`, or the
-`.d.ts` in `node_modules/@nldd/design-system/dist/components/`.
-
-Prefer a component over hand-written CSS. Things this replaced in Waggle, as a
-sense of what is worth reaching for: `nldd-avatar` for initials discs,
-`nldd-title` for headings, `nldd-tag` for status pills, `nldd-button-group` for
-button rows, `nldd-banner` for banners (its `accent` variant supplies its own
-icon - do not set `icon` on it), and `nldd-list` + `nldd-list-item` for a page
-that lists cards - the built-in empty state beats a hand-rolled `<ul>`.
-
-Two things the skill does not cover, because they are about our code:
-
-- **The content colour inherits; do not restate it.** NLDD's content colour is
-  `var(--semantics-content-color)`, `oklch(0.348 0.02 257.4)`, and it is not pure
-  black. But you do not need a colour rule to get it: `nldd-shell` puts it on
-  `body` and every element inherits. Measured on a `<p>` whose only rule is
-  `margin: 0` - it resolves to the token, not to `rgb(0,0,0)`.
-
-  **A dialog is the one exception.** `nldd-window` and `nldd-modal-dialog` hold
-  a native `<dialog>`, whose UA `color: CanvasText` beats the inherited token,
-  so `nldd-window > *, nldd-modal-dialog > *` in `base.css` restates it. That
-  rule looks deletable and is not. The font is unaffected. Both are asserted in
-  `document-typography.spec.ts`.
-
-  Reach for `--semantics-content-secondary-color` only for text that labels other
-  text: timestamps, counts, channel and author names, file sub-labels. Not for a
-  sentence the user reads. A greyed-out warning is the bug this rule exists to
-  prevent.
-- **`<h2 slot="header">` on a child of an NLDD component is valid** - they are
-  Lit web components, not Vue ones. Vue's `vue/no-deprecated-slot-attribute` is
-  disabled for `nldd-*` parents in `eslint.config.js`.
-
-Layout helpers in custom CSS where NLDD has no primitive:
-- "padding + flex column + gap inside a card" → a single rule
-  `.body nldd-card > *` in the page (e.g. `Settings.vue`) rather than a
-  `.panel` class per panel. It selects the slotted child of every card.
-
 ## Mattermost authentication
 
-Two token routes: personal access tokens (a MM admin has to enable these) or the
-`MMAUTHTOKEN` session cookie (always works, expires on logout). The backend
-encrypts and stores it as a Bearer token; see the README for user-facing
-instructions.
+Two token routes: a personal access token (a Mattermost admin has to enable
+these) or the `MMAUTHTOKEN` session cookie (always works, expires on logout).
 
-### Testing with multiple users locally
+### Logging in locally
 
-The dev Keycloak (`compose.dev.yaml`, realm `waggle-dev`) has two pre-seeded
-users: `sam@example.com` and `noor@example.com`, both with password `welkom123`.
-For multi-user flows: open a browser profile or incognito tab per user so the
+`WAGGLE_DEV_SYNTHETIC_AUTH=1` gives a dev-login button. For a real login, or
+several users side by side, use the dev Keycloak from `compose.dev.yaml`: its
+users are in the README. Give each user a browser profile of their own, so the
 SSO cookies stay separate.
-
-Adding a third user is possible via `containers/compose-dev-keycloak.json`
-(followed by `podman compose -f compose.dev.yaml down -v && up -d` to reset) or
-via the Keycloak admin console on `:8082/admin` (admin/admin).
-
-## Frontend structure
-
-```
-frontend/src/
-├── App.vue                  # Mounts RouterView + MmStatusBanner
-├── routes/                  # Top-level pages (Focus, ReadingList, Settings, Login)
-├── components/
-│   ├── MmStatusBanner.vue   # App-wide token-status warning on Focus + ReadingList
-│   ├── cards/               # Card rendering, modal, thread view, helpers
-│   ├── attachments/         # AttachmentPreview, DraftBadge
-│   ├── composer/            # MessageEditor, ReplyComposer, EmojiPicker, ReactionBar
-│   │   └── nldd/            # The nldd-text-editor subclass + its CodeMirror extensions
-│   ├── focus/               # Focus-view-specific parts
-│   ├── scheduling/          # SchedulePopover, QueuedSection, ScheduledStripModal
-│   ├── sections/            # SortableSection, ProblemsSection
-│   ├── notifications/       # useNotifications (raises nldd-notification)
-│   ├── topnav/              # TopNav
-│   ├── settings/            # AccountPanel, SyncPanel, PreferencesPanel, ExportPanel, ImportPanel, RecoveryKeyModal
-│   └── nldd/                # Shared NLDD wrappers
-├── api/                     # TanStack Vue Query hooks + fetch client
-├── lib/                     # Framework-agnostic logic (markdown, cardIcons, focusSections, mmLinks, ...)
-├── composables/             # Reactive helpers (useSlashFocus, useCardKeyboardNav, ...)
-├── stores/                  # Module-level ref state (focusSections.ts, theme.ts)
-└── types/api.ts             # Shared type defs (Card, ThreadMessage, etc.)
-```
-
-## Backend structure
-
-Python 3.15 + FastAPI + SQLAlchemy-async + Alembic. Schema via Alembic revisions
-in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
-`upgrade head` in the FastAPI lifespan and bootstraps the synthetic dev user when
-`WAGGLE_DEV_SYNTHETIC_AUTH=1`.
-
-- `waggle/api/` - FastAPI routers
-- `waggle/integrations/mattermost.py` - MM client
-- `waggle/services/` - sync_service, card_service, account_service, settings_service,
-  outgoing_post_service, outgoing_files, cleanup_runner, scheduled_runner,
-  planned_status_service, planned_status_runner
-- `waggle/models/` - SQLAlchemy models
-- `waggle/schemas/` - Pydantic request/response schemas (account, card, outgoing_post, settings)
-- `backend/devtools/dev_seed.py` - dev-only seed, DELIBERATELY outside the
-  `waggle` package (it does not ship in the prod image; app code never imports it)
 
 ## Git and PR conventions
 
-- **Language**: commit messages, branch names, PR titles/descriptions and the
-  CHANGELOG are in English (see "Language conventions" above).
 - **The default branch is `beta`**, for as long as the product is in beta. There
   is no `main`: branch from `beta` and open every PR against it.
 - **Merging**: with a merge commit, or a squash when the PR's commits do not
@@ -426,8 +248,8 @@ in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
   (`feat:`, `fix:`, etc.). No semver automation, and the changelog is built from
   fragments, not from PR titles - a prefix adds nothing and misleads when one PR
   bundles several kinds of change.
-  - Yes: `Security hardening - review N1-N4 + downloadable attachments`
-  - No: `feat: security hardening …`
+  - Yes: `Open een kanaal of gesprek in Waggle`
+  - No: `feat: kanaalpagina`
 - **Commit messages**: conventional prefixes are allowed but not required. One
   commit per logical change.
 - **A changelog fragment, not an edit to CHANGELOG.md**: a PR that changes the
@@ -436,9 +258,7 @@ in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
   deps, infra). The file holds only the text, no leading `- `. Never write in
   `CHANGELOG.md` yourself: `changelog-check.sh` fails text above the newest
   version, and a misnamed fragment. Docs-only PRs (a WDR, the README, this
-  file) get no fragment. `git log` remains the source of truth for
-  fine-grained history; the CHANGELOG is the readable summary. Format and
-  kinds: `changelog.d/README.md`.
+  file) get no fragment. Format and kinds: `changelog.d/README.md`.
 - **A feature users should hear about also gets an in-app note**, in Dutch, as
   `changelog.d/<slug>.note.md`: the "Waggle is bijgewerkt" banner. A
   `#### heading` per feature and a short paragraph on what the user can do now,
@@ -462,26 +282,16 @@ in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
 
 ## Changelog & releases
 
-- `CHANGELOG.md` uses version headers `## [vYYYY.M.D]`, newest first, with
-  reference links at the bottom to the release pages, plus an `[unreleased]`
-  comparison from the newest version to `beta`; the next release goes in above
-  the newest one. Keep that format - the release scripts and workflow match on
-  it exactly, and `changelog-check.sh` fails a stale comparison.
-- On a CalVer tag push, the `release` job in
-  `.github/workflows/release-and-deploy.yaml` automatically creates a GitHub
-  release with the notes from the matching `## [<tag>]` section; the step **fails
-  if that section is missing or empty** (and thereby blocks the deploy). The
-  release scripts live in `scripts/release/` (CI-only helpers stay in
-  `.github/scripts/`) and are tested in CI via the `release-scripts` job. Token =
-  `github.token`, no manual token.
+- The release scripts and workflow match on the exact format of `CHANGELOG.md`:
+  the `## [vYYYY.M.D]` headers, the reference links at the bottom and the
+  `[unreleased]` comparison. Do not reformat it.
 - **A new script under `scripts/` or `.github/scripts/` comes with its tests
   in the same PR**, run from the `release-scripts` job. Offline: a fake
   command on `PATH` stands in for the network
-  (`test-scan-release-images.sh`), and stdlib Python gets a `test_<name>.py` that `unittest discover` picks up. A
-  script that runs only from a cron job breaks silently otherwise.
-- A release is a PR from `release-prepare.sh`; the `release-tag` workflow (with
-  `release-decide.sh`) tags it on merge, `release-tag.sh` by hand. The steps
-  and their guards are in `docs/deployment.md`.
+  (`test-scan-release-images.sh`), and stdlib Python gets a `test_<name>.py`
+  that `unittest discover` picks up. A script that runs only from a cron job
+  breaks silently otherwise.
+- How a release runs, step by step, is in `docs/deployment.md`.
 
 ## Decision records
 
@@ -494,23 +304,16 @@ do we deviate from X". A superseded record gets a successor, never an edit.
 `docs/wdr/README.md` also lists decisions that deserve a record but do not have
 one yet.
 
-## Historical context
+## Core rules
 
-Architectural decisions and review context live in PR descriptions and commit
-messages - `git log` is the source of truth. Core rules that survived from
-reviews:
+The reasoning behind a change is in its PR and commit message. Rules that hold
+everywhere:
 
 - **Source-side completion**: the source decides what "done" means. An external
-  MM unsave -> card auto-completed; card-to-completed -> automatic MM unsave
-  (with retry/backoff in `sync_service._run_cleanup_queue`).
-- **Multi-tenant data layer**: every tenant table (`cards`, `connected_accounts`,
-  `settings`, `sync_logs`, `outgoing_posts`, `audit_events`) has a `user_id` FK;
-  queries always go through `Depends(require_user)` so cross-user leaks are not
-  possible.
-- **OIDC login via Keycloak**: server-side code flow with PKCE + confidential
-  client (see `integrations/oidc.py` and `services/auth_service.py`). Refresh
-  tokens are encrypted at rest in `oidc_sessions` (HKDF domain
-  `waggle-oidc-refresh-v1`).
+  Mattermost unsave completes the card, and completing a card unsaves the post in
+  Mattermost (with retry and backoff in `cleanup_runner.py`).
+- **Multi-tenant data layer**: every tenant table has a `user_id` FK, and queries
+  always go through `Depends(require_user)`, so cross-user leaks are not possible.
 
 ## Security primitives (mandatory patterns)
 
@@ -522,30 +325,15 @@ of token or signing use case): use a **new versioned string**
 (`waggle-<domain>-v1`), never reuse an existing one. This prevents a compromise
 of one key from exposing another domain.
 
-Existing domains - the list in `backend/waggle/crypto.py`'s module docstring is
-the one to keep in sync:
-- `waggle-fernet-v1` - token encryption at rest (Mattermost tokens)
-- `waggle-cookie-v1` - signed session cookie (itsdangerous)
-- `waggle-oidc-refresh-v1` - OIDC refresh/access/id tokens at rest
-- `waggle-oidc-state-v1` - SessionMiddleware secret for the PKCE-state cookie
-- `waggle-parkedfile-v1` - parked outgoing attachments at rest
-- `waggle-plannedstatus-v1` - text of planned Mattermost statuses at rest
-- `waggle-iphash-v1` - HMAC for the pseudonymous origin marker (`ip_hash`)
-- `waggle-cachekey-v1` - HMAC scope for the per-account channel-label cache
-
-### Cookie security is environment-dependent
-
-`cookie.Secure=False` in dev so login works over HTTP (no HTTPS needed on
-localhost). In production (`WAGGLE_ENVIRONMENT=production`) Secure becomes true
-automatically. `HttpOnly` and `SameSite=Lax` are always on.
+The existing domains are in the module docstring of `backend/waggle/crypto.py`.
+Add a new one there too.
 
 ### CSRF via Origin-header validation
 
-All mutating verbs (POST/PUT/PATCH/DELETE) check `Origin` against
-`WAGGLE_ALLOWED_ORIGINS`. See `backend/waggle/api/middleware.py`. Fetch calls in
-the frontend set `Origin` automatically; CSRF via `<form>` or `<img>` sends a
-different one. When adding API endpoints: the middleware picks up new routes on
-its own - no extra setup.
+Every mutating verb checks `Origin` against `WAGGLE_ALLOWED_ORIGINS`
+(`backend/waggle/api/middleware.py`). New routes are covered on their own. A
+preview on another port or host needs its origin in that list, or every
+POST/PATCH is refused.
 
 ### Rate limiting: per user, IP as fallback
 
@@ -569,22 +357,12 @@ Never route test data through a dev branch in a prod endpoint. Two allowed
 routes:
 
 - **Test-boundary stubbing**: Playwright `page.route(...)` or FastAPI
-  `dependency_overrides` for unit/e2e tests that need no real data. Examples:
-  `tests/e2e/mention-autocomplete.spec.ts`,
-  `tests/e2e/long-message-thread-scroll.spec.ts`.
-- **Dev seed outside the request path**: `just dev-seed` calls
-  `uv run python -m devtools.dev_seed` (`backend/devtools/dev_seed.py`,
-  deliberately outside the `waggle` package so it does not ship in the prod
-  image). It wipes and reseeds only the synthetic dev user; it refuses to run
-  when `WAGGLE_ENVIRONMENT=production` or against a non-local database URL. Run
-  it against a throwaway DB (its own `WAGGLE_DATA_DIR`) rather than your real
-  `backend/data/`, even though it only touches synthetic-user rows.
-
-The dev-login button on `Login.vue` is consistent with this: it appears only when
-`GET /api/config` returns `dev_login_available: true` (derived from
-`settings.dev_synthetic_auth`, default `false` in prod). The backend endpoint -
-`POST /api/auth/login` - returns 404 when the flag is off, so the button is an
-inert affordance in production.
+  `dependency_overrides`, for tests that need no real data.
+- **Dev seed outside the request path**: `just dev-seed` runs
+  `backend/devtools/dev_seed.py`, deliberately outside the `waggle` package so it
+  does not ship in the prod image. Never import it from app code. It wipes and
+  reseeds the synthetic dev user, so point `WAGGLE_DATABASE_URL` at a throwaway
+  database.
 
 ## Mattermost API gotchas
 
@@ -596,9 +374,8 @@ inert affordance in production.
   root + all replies.
 - **User display names**: `POST /users/ids` takes a list of IDs and returns a
   dict. Use it for thread authors.
-- **Unsave (cleanup)**: `POST /users/{user_id}/preferences/delete`. Retry with
-  exponential backoff (2^attempts minutes, capped at 240) and at most 8 attempts.
-  See `sync_service._run_cleanup_queue`.
+- **Unsave (cleanup)**: `POST /users/{user_id}/preferences/delete`, retried by
+  `cleanup_runner.py`.
 - **A custom status ends on the server's clock, but only clients hide it.** Set
   one with `expires_at` and Mattermost drops it on time without Waggle, yet
   `props.customStatus` on `GET /users/me` keeps the expired one: compare
@@ -610,7 +387,7 @@ inert affordance in production.
   GitHub's (`mattermostEmojiName()`). Measured on 12.2.1.
 - **Permalink -> app URL**: replace `https://host/team/pl/post_id` with
   `mattermost://host/team/pl/post_id` to open the desktop app. Helpers
-  `toMmUrl()` + `mmLinkScheme()` in `frontend/src/lib/mmLinks.ts`.
+  `toMmUrl()` + `mmSchemeFor()` in `frontend/src/lib/mmLinks.ts`.
 - **A channel-wide mention does not count in a muted channel.** `@all`,
   `@channel` and `@here` land in the same mention map as a personal one and go
   through one `IncrementMentionCount`, so by default they do raise
@@ -656,7 +433,8 @@ inert affordance in production.
   open when the row loads: following resets the thread's cursor to now, so
   nothing in it is unread and it would otherwise look unchanged. Read history
   the reader pages back into stays folded, or every thread they once answered
-  in would open. The follow click itself opens nothing - that is the fold
+  in would open. The channel page draws the same block (`MessageThread.vue`) and
+  keeps every thread folded until the reader opens it. The follow click itself opens nothing - that is the fold
   button's job. In UI copy the thing you follow is "antwoorden" ("Antwoorden
   volgen"), not "draadje" or "bericht": what you follow is the replies, and
   the message itself does not change. Verified against
@@ -665,29 +443,19 @@ inert affordance in production.
 
 ## OIDC gotchas
 
-- **Backchannel logout**: `POST /api/auth/backchannel-logout` (form-encoded, no
-  Origin check - it is a server-to-server Keycloak call). Validates a
-  `logout_token` JWT and deletes the matching `OidcSession` immediately, without
-  waiting for the next frontend poll. Implementation:
-  - Validation via `validate_logout_token()` in
-    `backend/waggle/integrations/oidc.py` (its own rules vs. id_token: the
-    `events` claim is required, `nonce` is forbidden, `iat` at most 2 minutes
-    old, `jti` required for replay protection).
-  - CSRF bypass configured in `CSRF_EXEMPT_PATHS` in `middleware.py`.
-  - In-memory `jti` cache (`_seen_jtis` in `auth.py`) with a 5-minute TTL
-    (TODO: DB-backed for multi-replica deploys).
-  - The `keycloak_sid` column on `OidcSession` stores the Keycloak session ID for
-    an exact session match on logout.
+- **Backchannel logout**: `POST /api/auth/backchannel-logout` is a
+  server-to-server call from Keycloak, so it is exempt from the Origin check
+  (`CSRF_EXEMPT_PATHS`). `validate_logout_token()` has rules of its own next to
+  the id_token: the `events` claim and `jti` are required, `nonce` is forbidden.
+  Replay protection is in the database (`oidc_jti_service.py`), so it holds
+  across replicas.
 
 ## Schema evolution (Alembic)
 
-Adding a new column or table:
-1. Put the field on the SQLAlchemy model in `backend/waggle/models/`
-2. `cd backend && uv run alembic revision --autogenerate -m "short description"`
-3. Open the generated revision in `alembic/versions/<hash>_<slug>.py`, review
-   what autogen produced (and adjust where needed - e.g. data migrations)
-4. Commit both the model change and the revision
-5. On the next app start, `_ensure_schema()` applies `upgrade head` automatically
+Adding a new column or table: change the model in `backend/waggle/models/`, run
+`uv run alembic revision --autogenerate -m "short description"` in `backend/`,
+review what it generated, and commit both together. `_ensure_schema()` applies
+`upgrade head` on the next app start.
 
 DB conventions:
 - `DateTime(timezone=True)` for all datetimes
@@ -717,17 +485,11 @@ DB conventions:
   `POST /api/mm/cards/content`. Do not add display or content fields back to
   the stored snapshot - that is the outbox display-snapshot's job only.
 - **A JSON column is `JSON` here, not `JSONB`.** Waggle reads every JSON column
-  whole and parses it in Python; nothing filters or indexes on JSON contents in
-  SQL. `json` wins on exactly that pattern. Measured on 50k rows of a
-  `cards.source_data`-shaped payload: whole-column SELECT 15-17 ms (`json`) vs
-  87-90 ms (`jsonb`), INSERT of all 50k 136 ms vs 172 ms, same 39 MB on disk.
-  `jsonb` only wins where Postgres itself does the work: `WHERE doc->>'author'
-  = ...` is 6.5 ms vs 18 ms. Reach for `jsonb` when you add such a query, not
-  before. Two more things `json` gives you: it stores the document as written
-  (`jsonb` drops duplicate object keys and does not preserve key order or
-  whitespace, so the cast back is lossy), and it can hold a NUL escape inside a
-  string, which `jsonb` refuses - one Mattermost message containing it would
-  otherwise be a permanent write failure.
+  whole and parses it in Python, and on that pattern `jsonb` is about five times
+  slower to read (measured on 50k rows). It also refuses a NUL escape inside a
+  string, so one Mattermost message containing it would be a permanent write
+  failure. Reach for `jsonb` only when you add a query that filters on JSON
+  contents in SQL.
 - **A closed value list goes through `enum_column()`** (`models/base.py`), with a
   `StrEnum` next to the model as its only home. Both keyword arguments are
   mandatory and neither is cosmetic. Without `values_callable` SQLAlchemy
@@ -761,13 +523,6 @@ DB conventions:
   enum column with no CHECK blocks reads only, which is the worst combination -
   one stray row makes the record unloadable while nothing stopped it going in.
 
-Running the tests locally:
-```bash
-podman compose -f compose.dev.yaml up -d postgres
-WAGGLE_DATABASE_URL=postgresql+asyncpg://waggle:waggle@localhost:5432/waggle \
-  uv run pytest
-```
-
 ## API and schema conventions
 
 - **A datetime crossing an edge carries a timezone.** `UtcDatetime` in
@@ -795,46 +550,20 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
 
 ## Testing
 
-- `cd frontend && npm run typecheck && npm run build` (`npm run typecheck` is
-  `vue-tsc`; plain `npx tsc --noEmit` skips `.vue` templates and passes anything)
-- `cd backend && uv run pytest -x -q` - needs Postgres running
-  (`podman compose -f compose.dev.yaml up -d postgres`); there is no fallback
-  database
-- `just test` does both via the Justfile
-- `just coverage` for backend (term/html/xml) + frontend
-  (text/html/lcov/json-summary). Reports in `backend/htmlcov/` and
+- The commands are under "Quick start". There is no fallback database: the
+  backend tests need Postgres.
+- `just coverage` writes its reports to `backend/htmlcov/` and
   `frontend/coverage/`.
-- CI: `.github/workflows/ci.yml` runs tsc+build+pytest on every PR and push
-  to `beta`, one `backend-test` job on Postgres with `-n auto`
 
 ## Gotchas (session learnings)
 
-- **NLDD retires tokens inside 0.8.x patch releases, and a dead `var()` is
-  silent.** A `var()` pointing at a custom property nobody defines is invalid at
-  computed-value time: the whole declaration is dropped, no warning anywhere.
-  0.8.75 removed all four `--primitives-font-family-*-fallback` tokens and put
-  the app on Times at 16px app-wide; typecheck, eslint, vitest, the build and
-  the Playwright e2e suite all stayed green. `--shadow-md` and `--color-focus`
-  went the same way earlier. `src/styles/nlddTokens.test.ts` now fails on a
-  `var()` that has neither a definition nor a fallback, and on a property we
-  set (`--_avatar-*`, `--_box-*`) that NLDD no longer defines - run it before believing
-  an NLDD bump is clean, and never conclude a bump is safe from CI alone.
-- **A design-system bump needs eyes, not only gates.** Names surviving does not
-  mean values did. 0.8.71 flipped `--components-card-box-shadow` from level-1 to
-  `none` and `--components-card-corner-radius` from 0px to 10px; 0.8.75 moved the
-  banner frame off `:host` into a shadow wrapper, which broke a compensating rule
-  in `RetentionIntroBanner`. None of that is detectable by a name check. Build it,
-  serve it, and look at Focus, Instellingen in its error state, and an open menu.
-- **`nldd-icon` takes `--context-content-color`, not the `color` around it**
-  (0.23). A `color` rule on the icon itself still wins, but one on an ancestor no
-  longer reaches it, silently: the icon turns the page's content colour. Where
-  our CSS colours a button or row that holds an icon, set
-  `--context-content-color` to the same value beside the `color`, as NLDD does.
-
 - **CSS modules spec order**: an `@media` rule *before* a generic `.foo` rule in
-  the same stylesheet loses on source order at equal specificity. Fix: higher
-  specificity (`.parent .foo`) inside the media query. Example: `.modal .body` in
-  `CardDetailsModal.vue`.
+  the same stylesheet loses on source order at equal specificity. Put it after,
+  or use higher specificity inside the media query.
+- **A loading text is an attribute**: a test reads `text` on
+  `nldd-activity-indicator`, because the label is not in the DOM text.
+- **`<h2 slot="header">` inside an `nldd-*` element is valid**: it is the web
+  component's slot, not Vue's old syntax. `eslint.config.js` allows it.
 - **NLDD web components in Vitest**: `<nldd-radio-button-field>` and friends are
   Lit elements that do not boot in happy-dom. Test by dispatching a
   `CustomEvent('change', { detail: { value/checked, ... } })` straight at the host
@@ -847,25 +576,17 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
   element that carries the handler. When the path itself is what you test, mount
   with `vi.useFakeTimers({ toFake: ['Date'] })` and move the clock on before
   dispatching.
-- **A misspelled prop *name* is silent; a wrong prop *value* is not.** Measured:
-  `rows="5"` where a number is wanted is `TS2322`, while `:notes-mark="true"` on
-  a component that declares `notesMarks` produces no diagnostic at all. The
-  difference is `strictTemplates`, which is off - and turning it on yields 142
-  errors today, nearly all `data-testid`, `slot`, `on*` and `id` rejected by
-  NLDD's generated Vue types, so it is a project, not a flag. Until then: a
-  *required* prop is checked (omitting it is `TS2345`), so make a prop required
-  when forgetting it is the failure you fear. Bundling two props that are only
-  useful together into one object gets you the same protection for the pair -
-  a missing key in an object literal is `TS2741`.
-- **`aria-*` never binds to a prop under vue-tsc.** It is in the compiler's
-  `htmlAttributes` list, so it is emitted raw and absorbed by the trailing index
-  signature. At runtime Vue still camelizes it onto the prop, so `aria-label`
-  *works* - it just type-checks identically whether you pass it or not, which is
-  how the reply composer shipped with no accessible name. Name such a prop after
-  the component's own attribute (`accessibleLabel`) instead.
-- **Vue's dev warnings do not surface in this vitest setup.** A probe component
-  mounted with a required prop missing prints no "Missing required prop". A
-  green run is therefore no evidence that props are being passed correctly;
+- **A misspelled prop *name* is silent, a wrong prop *value* is not.** Passing
+  `:notes-mark` to a component that declares `notesMarks` gives no diagnostic,
+  because `strictTemplates` is off (turning it on rejects `data-testid`, `slot`
+  and `on*` on every `nldd-*` element). A *required* prop is checked, so make a
+  prop required when forgetting it is the failure you fear, and bundle two props
+  that are only useful together into one object.
+- **`aria-*` never binds to a prop under vue-tsc.** `aria-label` on a component
+  type-checks identically whether you pass it or not. Name such a prop after the
+  component's own attribute (`accessibleLabel`) instead.
+- **Vue's dev warnings do not surface in this vitest setup**, not even "Missing
+  required prop". A green run is no evidence that props are passed correctly.
   `npm run typecheck` is.
 - **Props vs attributes on an `nldd-*` element**: Vue sets a *property* when the
   custom element defines one and falls back to `setAttribute` when it does not.
@@ -897,28 +618,10 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
 - **Keep the element in a `shallowRef`**: it is a web component, not reactive
   data, and a Vue proxy around it hands CodeMirror new identities for its own
   state objects.
-- **Restarting the preview backend**: the `:8090` preview runs without
-  `--reload`. On backend code changes, kill and restart it explicitly, or you
-  will get `{"error":"not found"}` on new endpoints.
-- **Preview port taken by another worktree**: uvicorn then fails to bind and
-  exits quietly, while `curl` still returns 200 - from that other server, serving
-  a build without your changes. You screenshot someone else's branch and conclude
-  your code is broken. Compare the bundle hash in the served `index.html` against
-  your own `dist/`; that is the only check that catches it. Full recipe in the
-  `run-waggle` skill.
-- **Frontend bundle cache**: after `npm run build` the browser caches the old
-  `index.html` with the old bundle hashes. Hard-refresh (Ctrl/Cmd+Shift+R) or
-  DevTools -> Network -> "Disable cache" to actually see the new build.
-- **Testing login locally**: start the preview with
-  `WAGGLE_DEV_SYNTHETIC_AUTH=1` and use the dev-login button, or run the dev
-  Keycloak from `compose.dev.yaml` and log in as `sam@example.com` /
-  `noor@example.com` (password `welkom123`).
-- **A sticky element under a scroll container's padding**: a `top: 0` sticky lets
-  a sliver through when the scroll container has `padding-top`. Move the padding
-  to the inner list element (see `ThreadView`).
-- **E2E tests use port 18190**, configurable via `WAGGLE_E2E_PORT`. Not 8090 -
-  that conflicts with preview/dev. See `frontend/playwright.config.ts` +
-  `tests/e2e/fixtures/start-stack.sh`.
+- **A preview can show the wrong build**: another worktree may own the port, the
+  backend runs without `--reload`, and the browser caches the old bundle. The
+  `run-waggle` skill has the recipe and the one check that catches it.
+- **E2E tests use port 18190**, configurable via `WAGGLE_E2E_PORT`.
 
 ## Open items
 

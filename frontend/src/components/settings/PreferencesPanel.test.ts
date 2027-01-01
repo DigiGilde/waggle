@@ -175,8 +175,7 @@ describe('PreferencesPanel', () => {
     const box = wrapper.find('nldd-checkbox-field[label="Sneltoetsen met lettertoetsen"]');
     expect(box.exists()).toBe(true);
 
-    // NLDD elements are stubs in vitest: dispatch the CustomEvent at the host
-    // carrying the handler (events do not reliably bubble through nldd-*).
+    // NLDD elements are stubs in vitest, so the CustomEvent is dispatched by hand.
     box.element.dispatchEvent(new CustomEvent('change', { detail: { checked: false } }));
 
     expect(onChange).toHaveBeenCalledWith({ shortcuts_enabled: false });

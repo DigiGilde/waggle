@@ -88,8 +88,7 @@ describe('Hint', () => {
     );
 
     // Read the event's own propagation flag rather than a listener above the
-    // host: an event does not reliably bubble through an nldd-* element in
-    // happy-dom.
+    // host: Vue can skip one attached in the same millisecond (see CLAUDE.md).
     const calloutClick = new MouseEvent('click', { bubbles: true });
     wrapper.find('nldd-just-in-time-education').element.dispatchEvent(calloutClick);
     expect(calloutClick.cancelBubble).toBe(true);

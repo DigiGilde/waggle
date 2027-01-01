@@ -31,8 +31,6 @@ function deliver(wrapper: ReturnType<typeof mount>, value: string): void {
   const item = wrapper.find(`nldd-menu-item[value="${value}"]`).element;
   const event = new CustomEvent('select', { bubbles: true });
   Object.defineProperty(event, 'target', { value: item });
-  // Dispatched on the element that carries the handler: events do not reliably
-  // bubble through an nldd-* ancestor in happy-dom.
   wrapper.find('nldd-menu').element.dispatchEvent(event);
 }
 
