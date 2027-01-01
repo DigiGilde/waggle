@@ -494,40 +494,6 @@ function openScheduleFromShortcut(): void {
   justify-content: flex-end;
 }
 
-.attachBtn,
-.sendBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--primitives-space-4);
-  padding: 0.25rem 0.75rem;
-  border: 1px solid transparent;
-  border-radius: var(--primitives-corner-radius-xs);
-  background: transparent;
-  font-size: 0.9rem;
-  color: var(--semantics-content-secondary-color);
-}
-
-.attachBtn:hover:not(:disabled) {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  color: var(--semantics-content-color);
-}
-
-.sendBtn {
-  background: var(--semantics-links-color);
-  color: var(--color-primary-fg);
-  border-color: var(--semantics-links-color);
-}
-
-.sendBtn:hover:not(:disabled) {
-  background: var(--semantics-links-is-hovered-color);
-}
-
-.sendBtn:disabled,
-.attachBtn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
 .preview {
   padding: 0.5rem 0.75rem;
   word-wrap: break-word;

@@ -727,11 +727,6 @@ function onModalOpen(): void {
   max-width: 32rem;
 }
 
-.footer {
-  display: flex;
-  justify-content: flex-end;
-}
-
 .notice {
   color: var(--semantics-content-secondary-color);
 }
