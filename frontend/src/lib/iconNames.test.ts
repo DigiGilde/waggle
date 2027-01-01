@@ -18,6 +18,7 @@ import {
   OUTBOX_SECTION_ICON,
   OVERVIEW_ICON,
   PANEL_ICON,
+  SIDE_PANEL_ICON,
   STAGE_ICON,
   TRACK_ICON,
 } from './cardIcons';
@@ -108,6 +109,7 @@ describe('icon names resolve in the NLDD registry', () => {
     ['CHANNEL_KIND_ICON', CHANNEL_KIND_ICON],
     ['OUTBOX_SECTION_ICON', OUTBOX_SECTION_ICON],
     ['PANEL_ICON', PANEL_ICON],
+    ['SIDE_PANEL_ICON', SIDE_PANEL_ICON],
     ['ATTACHMENT_ICON', ATTACHMENT_ICON],
     ['TOOLBAR_ICONS', TOOLBAR_ICONS],
   ])('%s maps every concept to a real icon', (label, map) => {

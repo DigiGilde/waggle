@@ -21,12 +21,19 @@ const props = defineProps<{
   /** Whether there is more than one server to tell apart. */
   namesServer: boolean;
   isPage: boolean;
+  /** In a PanelSheet. */
+  inSheet?: boolean;
   isOpened: boolean;
-  parent?: { text: string; to: RouteLocationRaw };
+  parent?: { text: string; to?: RouteLocationRaw };
   canHide: boolean;
   hiddenPanels: PanelId[];
 }>();
-const emit = defineEmits<{ retry: [] }>();
+const emit = defineEmits<{
+  retry: [];
+  back: [];
+  /** Just before it goes to a channel. */
+  pick: [];
+}>();
 const limit = defineModel<number>('limit', { required: true });
 
 const router = useRouter();
@@ -37,6 +44,7 @@ const { shown, showMore } = useMoreRows(channels, limit, list);
 function onClick(e: MouseEvent, t: AccountTarget) {
   if (!isPlainClick(e)) return;
   e.preventDefault();
+  emit('pick');
   // Going to where the reader is would take that page to its top.
   if (t !== props.openChannel) void router.push(channelRoute(t));
 }
@@ -70,12 +78,13 @@ watch(() => props.openChannel?.channel_id, bringIntoView);
     panel="channels"
     :title="group?.label ?? 'Kanalen'"
     :supporting-text="namesServer ? group?.accountLabel : undefined"
-    place="secondary-sidebar"
+    :place="inSheet ? 'sheet' : 'secondary-sidebar'"
     :is-page="isPage"
     :is-opened="isOpened"
     :parent="parent"
     :can-hide="canHide"
     :hidden-panels="hiddenPanels"
+    @back="emit('back')"
   >
     <nldd-activity-indicator
       v-if="state === 'loading'"

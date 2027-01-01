@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 
 import type { Card, CardList, ChannelPostsResponse, ThreadMessage } from '../../src/types/api';
+import { menu, sheet } from './fixtures/page';
 import { expect, test } from './fixtures/stack';
 import { ensureCardContentStub } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
@@ -213,13 +214,25 @@ for (const route of ROUTES) {
   });
 }
 
-// Wide, every route above has the menu beside it. On a phone it is a page.
-test('/menu on a phone is clean on axe-core\'s full ruleset', async ({ page }) => {
+// Wide, every route above has its panels beside it. On a phone they come over the page.
+test('a page on a phone, with each panel over it, is clean on axe-core\'s full ruleset', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page);
   await page.addInitScript({ path: 'node_modules/axe-core/axe.min.js' });
-  await page.goto('/menu');
-  await expect(page.getByRole('link', { name: 'Leeslijst' })).toBeVisible();
+  await stubTargets(page);
+  await page.goto('/kanalen/a1/ch-1');
+  const show = page.getByRole('button', { name: 'Kanalen tonen' });
+  await expect(show).toBeVisible();
+  expect(await axeViolations(page)).toEqual([]);
+
+  await show.click();
+  await expect(sheet(page).getByRole('link', { name: /algemeen/ })).toBeVisible();
+  expect(await axeViolations(page)).toEqual([]);
+  await sheet(page).getByRole('button', { name: 'Teams', exact: true }).click();
+  await expect(sheet(page).getByRole('searchbox')).toBeVisible();
+  expect(await axeViolations(page)).toEqual([]);
+  await sheet(page).getByRole('button', { name: 'Menu', exact: true }).click();
+  await expect(menu(page).getByRole('link', { name: 'Leeslijst' })).toBeVisible();
   expect(await axeViolations(page)).toEqual([]);
 });
 

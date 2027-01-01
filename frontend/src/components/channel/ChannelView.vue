@@ -5,7 +5,6 @@
 -->
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
-import type { RouteLocationRaw } from 'vue-router';
 
 import { useChannelHistory } from '../../api/channels';
 import { ApiError } from '../../api/client';
@@ -25,10 +24,10 @@ import ChannelMessages from './ChannelMessages.vue';
 const props = defineProps<{
   accountId: string;
   channelId: string;
-  /** Where its back button leads. Not there where that is in view. */
-  parent?: { text: string; to: RouteLocationRaw };
   /** The hidden panels to bring back from here. */
   hiddenPanels: PanelId[];
+  /** See PageShell. */
+  sheetPanel?: PanelId;
 }>();
 
 const history = useChannelHistory(props.accountId, props.channelId);
@@ -126,8 +125,8 @@ function onScheduled(): void {
 <template>
   <PageShell
     :title="title"
-    :parent="parent"
     :hidden-panels="hiddenPanels"
+    :sheet-panel="sheetPanel"
   >
     <nldd-title
       size="display-3"

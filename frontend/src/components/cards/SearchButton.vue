@@ -3,6 +3,7 @@
 import { nextTick, useTemplateRef, watch } from 'vue';
 
 import { shortcutFor } from '../../lib/shortcuts';
+import { isPhone } from '../../stores/menuPanel';
 import { useSearchOverlay } from '../../stores/searchOverlay';
 
 const overlay = useSearchOverlay();
@@ -18,11 +19,24 @@ watch(overlay.isOpen, async (open) => {
 
 <template>
   <nldd-icon-button
+    v-if="isPhone"
     ref="button"
     appearance="neutral-transparent"
     icon="magnifier"
     text="Zoeken"
-    :shortcut="shortcutFor('search') || undefined"
     @click="overlay.open"
   />
+  <nldd-tooltip
+    v-else
+    :shortcut="shortcutFor('search') || undefined"
+  >
+    <nldd-button
+      ref="button"
+      appearance="neutral-transparent"
+      start-icon="magnifier"
+      text="Zoeken"
+      :accessible-label="['Zoeken', shortcutFor('search')].filter(Boolean).join(' ')"
+      @click="overlay.open"
+    />
+  </nldd-tooltip>
 </template>

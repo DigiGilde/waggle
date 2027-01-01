@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import { login } from './fixtures/login';
 import {
@@ -8,6 +8,7 @@ import {
   scrollPageTo,
   scrollPageToEnd,
   scrollTop,
+  sheet,
 } from './fixtures/page';
 import { expect, test } from './fixtures/stack';
 
@@ -128,14 +129,20 @@ test.describe('beside the page', () => {
     await login(page);
     await page.setViewportSize({ width: 969, height: 800 });
     await expect(menu(page).getByRole('link', { name: 'Nog te doen' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Menu', exact: true })).toHaveCount(0);
+    await expect(show(page)).toHaveCount(0);
 
     await menu(page).getByRole('link', { name: 'Notities' }).focus();
     await page.setViewportSize({ width: 968, height: 800 });
     await expect(menu(page).getByRole('link', { name: 'Nog te doen' })).toBeHidden();
     await expect(title(page, 'Nog te doen')).toBeVisible();
     await expect(title(page, 'Nog te doen')).toBeFocused();
-    await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeVisible();
+
+    await page.goto('/notities');
+    await show(page).click();
+    await expect(menu(page).getByRole('link', { name: 'Notities' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu(page)).toHaveCount(0);
+    await expect(show(page)).toBeFocused();
   });
 
   test('the search row stays against the bar of the page, and gives its focus back', async ({ page }) => {
@@ -161,46 +168,112 @@ test.describe('beside the page', () => {
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test('is a page of its own, one step above every other page', async ({ page }) => {
+
+  /** Again and again: it slides in, and does not scroll before that is done. */
+  async function wheelTo(page: Page, item: Locator): Promise<void> {
+    await page.mouse.move(195, 300);
+    await expect(async () => {
+      await page.mouse.wheel(0, 900);
+      await expect(item).toBeInViewport({ timeout: 200 });
+    }).toPass();
+  }
+
+  test('comes over the page, and leads to another one', async ({ page }) => {
     await login(page);
-    await page.getByRole('button', { name: 'Menu', exact: true }).tap();
-    await expect(page).toHaveURL(/\/menu$/);
-    await expect(title(page, 'Menu')).toBeFocused();
-    await expect(page).toHaveTitle('Menu - Waggle');
+    await page.goto('/meelezen');
+    await show(page).tap();
+    await expect(menu(page).getByRole('link', { name: 'Meelezen' })).toHaveAttribute('aria-current', 'page');
+    await expect(page).toHaveURL(/\/meelezen$/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
     await menu(page).getByRole('link', { name: 'Notities' }).tap();
     await expect(page).toHaveURL(/\/notities$/);
-    await expect(title(page, 'Notities')).toBeVisible();
-    await expect(menu(page)).toBeHidden();
-
-    await page.getByRole('button', { name: 'Menu', exact: true }).tap();
-    await expect(page).toHaveURL(/\/menu$/);
-    // A step back, not a new page: one more leads to where the reader began.
+    await expect(title(page, 'Notities')).toBeFocused();
+    await expect(menu(page)).toHaveCount(0);
+    // The menu itself is no step on the way back.
     await page.goBack();
-    await expect(title(page, 'Nog te doen')).toBeVisible();
+    await expect(title(page, 'Meelezen')).toBeVisible();
   });
 
-  test('gives way to the page it was opened from when the screen turns wide enough', async ({ page }) => {
+  test('the button for it is in one place, whatever else a page has in its bar', async ({ page }) => {
     await login(page);
-    await page.getByRole('button', { name: 'Menu', exact: true }).tap();
-    await expect(title(page, 'Menu')).toBeAttached();
-    await page.setViewportSize({ width: 1100, height: 700 });
-    await expect(title(page, 'Nog te doen')).toBeVisible();
+    const places: string[] = [];
+    for (const path of ['/', '/nog-te-doen', '/leeslijst', '/notities', '/kanalen', '/instellingen']) {
+      await page.goto(path);
+      const { x, y, width } = (await show(page).boundingBox())!;
+      expect(x + width).toBeGreaterThan(370);
+      places.push(`${Math.round(x)},${Math.round(y)}`);
+    }
+    expect(new Set(places).size).toBe(1);
+  });
+
+  test('is a step back from the panel of a page, which has a new message at hand', async ({ page }) => {
+    await login(page);
+    await page.getByRole('button', { name: 'Categorieën tonen' }).tap();
+    await sheet(page).getByRole('button', { name: 'Menu', exact: true }).tap();
+    await expect(menu(page)).toBeFocused();
     await expect(menu(page).getByRole('link', { name: 'Nog te doen' })).toHaveAttribute('aria-current', 'page');
+    await menu(page).getByRole('button', { name: 'Sluit' }).tap();
+    await expect(sheet(page)).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Categorieën tonen' }).tap();
+    await sheet(page).getByRole('button', { name: 'Nieuw bericht' }).tap();
+    await expect(page.getByRole('dialog', { name: 'Nieuw bericht' })).toBeVisible();
+    await expect(sheet(page)).toHaveCount(0);
   });
 
-  test('opens Postvak instead when it was not opened from a page', async ({ page }) => {
+  test('holds the page still, which the back button then returns to', async ({ page }) => {
+    await makeLong(page);
     await login(page);
-    await page.goto('/menu');
-    await expect(title(page, 'Menu')).toBeAttached();
-    await page.setViewportSize({ width: 1100, height: 700 });
-    await expect(page).toHaveURL(/\/$/);
-    await expect(title(page, 'Postvak')).toBeVisible();
-    await expect(menu(page).getByRole('link', { name: 'Postvak', exact: true })).toBeVisible();
+    await page.goto('/notities');
+    await show(page).tap();
+    await menu(page).getByRole('link', { name: 'Meelezen' }).tap();
+    await expect(title(page, 'Meelezen')).toBeVisible();
+    await expect(menu(page)).toHaveCount(0);
+    await scrollPageTo(page, 600);
+
+    await show(page).tap();
+    await expect(menu(page).getByRole('link', { name: 'Notities' })).toBeVisible();
+    // On the menu, past its end, and on the strip of page above it.
+    await wheelTo(page, menu(page).getByText('Uitloggen'));
+    for (const y of [500, 20]) {
+      await page.mouse.move(195, y);
+      for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 900);
+    }
+    expect(await scrollTop(page)).toBe(600);
+
+    await page.goBack();
+    await expect(menu(page)).toHaveCount(0);
+    await expect(page).toHaveURL(/\/meelezen$/);
+    expect(await scrollTop(page)).toBe(600);
+    await page.mouse.wheel(0, 300);
+    await expect.poll(() => scrollTop(page)).toBeGreaterThan(600);
   });
 
-  test('the page scrolls with the document, and a long one still comes back', async ({ page }) => {
+  test('can be scrolled to its end on a low screen', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 500 });
+    await login(page);
+    await page.goto('/notities');
+    await show(page).tap();
+    const last = menu(page).getByText('Uitloggen');
+    await expect(last).not.toBeInViewport();
+    await wheelTo(page, last);
+  });
+
+  test('stands beside the page once the screen turns wide enough', async ({ page }) => {
+    await login(page);
+    await makeLong(page);
+    await page.goto('/notities');
+    await show(page).tap();
+    await expect(menu(page).getByRole('link', { name: 'Leeslijst' })).toBeVisible();
+    await page.setViewportSize({ width: 1100, height: 700 });
+    await expect(hide(page)).toBeVisible();
+    await expect(sheet(page)).toHaveCount(0);
+    await scrollPageTo(page, 300);
+    expect(await scrollTop(page)).toBe(300);
+  });
+
+  test('the page scrolls with the document', async ({ page }) => {
     await login(page);
     await makeLong(page);
     await page.goto('/leeslijst');
@@ -208,12 +281,9 @@ test.describe('on a phone', () => {
     expect(await scrollMax(page)).toBeGreaterThan(1000);
     await scrollPageTo(page, 600);
     expect(await page.evaluate(() => window.scrollY)).toBe(600);
-    // The bar now has the title, with an icon for the way back.
     await expect(page.locator('nldd-top-title-bar').getByText('Leeslijst', { exact: true })).toBeInViewport();
 
-    await page.getByRole('button', { name: 'Menu', exact: true }).tap();
-    await expect(title(page, 'Menu')).toBeAttached();
-    await page.goBack();
+    await page.reload();
     await expect(title(page, 'Leeslijst')).toBeAttached();
     await expect.poll(() => scrollTop(page)).toBe(600);
   });

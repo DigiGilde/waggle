@@ -1,16 +1,17 @@
-<!-- The menu, in the panel left of every page. On a narrow screen it is a page of its own. -->
+<!-- The menu, in the panel left of every page. On a narrow screen it comes over the page. -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
-import { useLogout } from '../../api/hooks';
+import { useAccounts, useLogout } from '../../api/hooks';
 import { useSendProblems } from '../../composables/useSendProblems';
 import { useStatusSummary } from '../../composables/useStatusSummary';
 import { ACTION_ICON, OVERVIEW_ICON, TRACK_ICON } from '../../lib/cardIcons';
-import { PAGE_TITLE_ID } from '../../lib/pageFocus';
 import { isPlainClick } from '../../lib/plainClick';
-import { menuBesidePage, menuHidden } from '../../stores/menuPanel';
 import { useComposer } from '../../stores/composer';
+import { menuHidden } from '../../stores/menuPanel';
+import { closeSheet, showInSheet } from '../../stores/panelSheet';
+import type { PanelId } from '../../stores/hiddenPanels';
 import { useShortcutHelp } from '../../stores/shortcutHelp';
 import HidePanelButton from '../panels/HidePanelButton.vue';
 import WaggleBrand from './WaggleBrand.vue';
@@ -24,8 +25,15 @@ interface MenuItem {
   value?: string;
   /** Route names it stands for, the first of which it opens. */
   routes?: string[];
+  /** The panel it goes on to where the menu is in a sheet. */
+  next?: PanelId;
   action?: () => void;
 }
+
+const props = defineProps<{
+  /** Over the page instead of beside it. */
+  inSheet?: boolean;
+}>();
 
 const route = useRoute();
 const router = useRouter();
@@ -33,12 +41,15 @@ const composer = useComposer();
 const shortcutHelp = useShortcutHelp();
 const logout = useLogout();
 
-const isPage = computed(() => route.name === 'menu');
+const accounts = useAccounts();
+/** Without one there are no teams, and the page of Kanalen says so. */
+const hasServer = computed(
+  () => accounts.data.value?.accounts.some((a) => a.provider === 'mattermost' && a.connected) ?? true,
+);
+
 const { count: sendProblems } = useSendProblems();
 // Read live from every server, so not while the menu is out of view.
-const status = useStatusSummary(
-  computed(() => (menuBesidePage.value ? !menuHidden.value : isPage.value)),
-);
+const status = useStatusSummary(computed(() => props.inSheet || !menuHidden.value));
 
 const groups = computed<{ label: string; heading?: string; items: MenuItem[] }[]>(() => [
   {
@@ -54,7 +65,12 @@ const groups = computed<{ label: string; heading?: string; items: MenuItem[] }[]
     label: 'Overzichten',
     heading: 'Overzichten',
     items: [
-      { text: 'Kanalen', icon: OVERVIEW_ICON.channels, routes: ['channels', 'channel-team', 'channel'] },
+      {
+        text: 'Kanalen',
+        icon: OVERVIEW_ICON.channels,
+        routes: ['channels', 'channel-team', 'channel'],
+        next: hasServer.value ? 'teams' : undefined,
+      },
       { text: 'Concepten', icon: OVERVIEW_ICON.drafts, routes: ['drafts'] },
       {
         text: 'Uitgaande post',
@@ -87,26 +103,45 @@ function isCurrent(item: MenuItem): boolean {
   return !!item.routes?.includes(String(route.name));
 }
 
+function act(action: () => void): void {
+  if (props.inSheet) closeSheet(action);
+  else action();
+}
+
 // A plain click stays inside the SPA. A modified one (new tab) keeps the native link.
 function onClick(e: MouseEvent, item: MenuItem): void {
   if (item.action) {
-    item.action();
+    act(item.action);
     return;
   }
   if (!isPlainClick(e)) return;
   e.preventDefault();
+  if (props.inSheet && item.next) {
+    void showInSheet(item.next);
+    return;
+  }
+  closeSheet();
   void router.push({ name: item.routes![0] });
 }
 </script>
 
 <template>
   <nldd-page
-    slot="primary-sidebar"
+    :slot="inSheet ? undefined : 'primary-sidebar'"
+    :tabindex="inSheet ? -1 : undefined"
     accessible-label="Menu"
-    :landmarks="isPage && !menuBesidePage ? 'page' : 'auto'"
+    landmarks="auto"
     sticky-header
   >
+    <nldd-top-title-bar
+      v-if="inSheet"
+      slot="header"
+      text="Menu"
+      :heading-level="2"
+      dismiss-text="Sluit"
+    />
     <nldd-container
+      v-else
       slot="header"
       layout="row"
       vertical-alignment="center"
@@ -115,17 +150,10 @@ function onClick(e: MouseEvent, item: MenuItem): void {
       padding-right="6"
     >
       <nldd-container horizontal-alignment="left">
-        <h1
-          v-if="isPage && !menuBesidePage"
-          :id="PAGE_TITLE_ID"
-          class="visually-hidden"
-        >
-          Menu
-        </h1>
         <WaggleBrand />
       </nldd-container>
       <HidePanelButton
-        v-if="menuBesidePage && !menuHidden"
+        v-if="!menuHidden"
         panel="menu"
       />
     </nldd-container>
@@ -147,7 +175,7 @@ function onClick(e: MouseEvent, item: MenuItem): void {
           text="Nieuw bericht"
           :start-icon="ACTION_ICON.compose"
           data-testid="menu-compose"
-          @click="composer.open()"
+          @click="act(() => composer.open())"
         />
         <nldd-title
           v-if="group.heading"
@@ -190,6 +218,12 @@ function onClick(e: MouseEvent, item: MenuItem): void {
             >
               <p><span :class="$style.value">{{ item.value }}</span></p>
             </nldd-text-cell>
+            <nldd-icon-cell
+              v-if="inSheet && item.next"
+              size="20"
+              color="secondary"
+              icon="chevron-right"
+            />
           </nldd-list-item>
         </nldd-list>
       </nldd-container>

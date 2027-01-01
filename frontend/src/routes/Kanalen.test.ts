@@ -9,12 +9,12 @@ const { useAllTargets } = vi.hoisted(() => ({ useAllTargets: vi.fn() }));
 vi.mock('../api/mmCompose', () => ({ useAllTargets }));
 vi.mock('../components/PageBanners.vue', () => ({ default: { name: 'PageBanners', template: '<i />' } }));
 vi.mock('../components/PageShell.vue', () => ({
-  default: { name: 'PageShell', props: ['title', 'parent'], template: '<div slot="main"><slot /></div>' },
+  default: { name: 'PageShell', props: ['title', 'parent', 'sheetPanel'], template: '<div slot="main"><slot /></div>' },
 }));
 vi.mock('../components/channel/ChannelView.vue', () => ({
   default: {
     name: 'ChannelView',
-    props: ['accountId', 'channelId', 'parent', 'hiddenPanels'],
+    props: ['accountId', 'channelId', 'hiddenPanels', 'sheetPanel'],
     template: '<div slot="main">{{ channelId }}</div>',
   },
 }));
@@ -117,7 +117,7 @@ describe('Kanalen', () => {
 
     await go(CHANNEL);
     expect(panes(page)).toEqual(['teams', 'channels', 'main']);
-    expect(channel(page)).toEqual({ accountId: 'a1', channelId: 'random', parent: undefined, hiddenPanels: [] });
+    expect(channel(page)).toEqual({ accountId: 'a1', channelId: 'random', hiddenPanels: [], sheetPanel: undefined });
     expect(page.findAll('[current]').map((row) => row.get('nldd-text-cell').attributes('text')))
       .toEqual(['Digitale Overheid', 'random']);
     expect(page.find('[heading-level="1"]').exists()).toBe(false);
@@ -165,7 +165,6 @@ describe('Kanalen', () => {
       await pane(page, 'secondary-sidebar').get('[data-panel-button="channels"]').trigger('click');
       expect(panes(page)).toEqual(['main']);
       expect(channel(page).hiddenPanels).toEqual(['teams', 'channels']);
-      expect(channel(page).parent).toBeUndefined();
     });
 
     it('is possible once something was picked in it', async () => {
@@ -213,33 +212,26 @@ describe('Kanalen', () => {
   describe('on a narrow screen', () => {
     beforeEach(() => setSideBySide(false));
 
-    it('shows one at a time, each with a way back', async () => {
+    it('has each as a page, which opens what stands before it on a wide one', async () => {
       const page = await mountPage(TEAMS);
       expect(panes(page)).toEqual(['main']);
-      expect(shell(page)).toEqual({ title: 'Kanalen', parent: undefined });
+      expect(shell(page)).toEqual({ title: 'Kanalen', parent: undefined, sheetPanel: undefined });
 
       await go(TEAM);
       expect(panes(page)).toEqual(['main']);
-      expect(shell(page)).toEqual({ title: 'Digitale Overheid', parent: { text: 'Kanalen', to: { name: 'channels' } } });
+      expect(shell(page)).toEqual({
+        title: 'Digitale Overheid',
+        parent: { text: 'Kanalen', to: { name: 'channels' } },
+        sheetPanel: 'teams',
+      });
 
       await go(CHANNEL);
       expect(panes(page)).toEqual(['main']);
-      expect(channel(page).parent).toEqual({
-        text: 'Digitale Overheid', to: { name: 'channel-team', params: { accountId: 'a1', team: 't1' } },
-      });
+      expect(channel(page).sheetPanel).toBe('channels');
     });
 
-    it('leads a match back to the search', async () => {
-      const page = await mountPage(TEAMS);
-      // As the browser's own history keeps it.
-      await router.push({ path: CHANNEL, state: { back: TEAMS } });
-      await flushPromises();
-      expect(channel(page).parent).toEqual({ text: 'Kanalen', to: { name: 'channels' } });
-    });
-
-    it('leads a channel that is in no team back to all of them', async () => {
-      const page = await mountPage('/kanalen/a1/gearchiveerd');
-      expect(channel(page).parent).toEqual({ text: 'Kanalen', to: { name: 'channels' } });
+    it('opens the teams from a channel that is in none of them', async () => {
+      expect(channel(await mountPage('/kanalen/a1/gearchiveerd')).sheetPanel).toBe('teams');
     });
 
     it('hides nothing', async () => {

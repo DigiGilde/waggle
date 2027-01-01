@@ -1,12 +1,14 @@
-import { onMounted, onBeforeUnmount } from 'vue';
+import { onBeforeUnmount, onMounted, toValue, watch, type MaybeRefOrGetter } from 'vue';
 
 /**
  * Body-scroll-lock for modal/overlay components.
  *
  * Locks document.body scroll while at least one overlay using this composable
- * is mounted, and restores the page exactly on unmount. A module-level
- * ref-counter handles nested overlays (e.g. CardDetailsModal + ImageLightbox):
- * the lock engages on the first mount and only lifts when the last unmounts.
+ * is mounted, and restores the page exactly on unmount. One that stays mounted
+ * while it is closed passes `isOpen`, and locks for as long as that holds.
+ * A module-level ref-counter handles nested overlays (e.g. CardDetailsModal +
+ * ImageLightbox): the lock engages on the first mount and only lifts when the
+ * last unmounts.
  *
  * Registering the hooks at the top level (not inside onMounted) ensures Vue
  * always sees the cleanup hook regardless of async setup timing.
@@ -44,7 +46,15 @@ function unlock() {
   }
 }
 
-export function useScrollLock() {
-  onMounted(lock);
-  onBeforeUnmount(unlock);
+export function useScrollLock(isOpen: MaybeRefOrGetter<boolean> = true) {
+  let isLocking = false;
+  function follow(open: boolean) {
+    if (open === isLocking) return;
+    isLocking = open;
+    if (open) lock();
+    else unlock();
+  }
+  onMounted(() => follow(toValue(isOpen)));
+  watch(() => toValue(isOpen), follow);
+  onBeforeUnmount(() => follow(false));
 }

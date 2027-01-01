@@ -14,18 +14,26 @@ vi.mock('./SendProblemsBanner.vue', () => ({
 }));
 
 import { hidePanel, type PanelId } from '../stores/hiddenPanels';
-import { setSideBySide } from '../stores/menuPanel';
+import { isPhone, setSideBySide } from '../stores/menuPanel';
+import { isSheetOpen, sheetPanel } from '../stores/panelSheet';
+import WaggleBrand from './menu/WaggleBrand.vue';
 import PageShell from './PageShell.vue';
 
 interface Options {
   parent?: { text: string; to: { name: string } };
   hiddenPanels?: PanelId[];
+  sheetPanel?: PanelId;
   toolbar?: string;
 }
 
 function mountShell(options: Options = {}) {
   return mount(PageShell, {
-    props: { title: 'Notities', parent: options.parent, hiddenPanels: options.hiddenPanels },
+    props: {
+      title: 'Notities',
+      parent: options.parent,
+      hiddenPanels: options.hiddenPanels,
+      sheetPanel: options.sheetPanel,
+    },
     slots: {
       default: '<h1 id="page-title">Notities</h1><p class="content">Inhoud</p>',
       ...(options.toolbar && { toolbar: options.toolbar }),
@@ -35,9 +43,8 @@ function mountShell(options: Options = {}) {
   });
 }
 
-/** One button for all of them. */
 const shownPanels = (w: ReturnType<typeof mountShell>) =>
-  w.find('[slot="header"] [data-panel-button]').attributes('data-panel-button')?.split(' ');
+  w.findAll('[slot="header"] [data-panel-button]').map((b) => b.attributes('data-panel-button'));
 const noPanels = (w: ReturnType<typeof mountShell>) => !w.find('[data-panel-button]').exists();
 
 describe('PageShell', () => {
@@ -45,6 +52,8 @@ describe('PageShell', () => {
     stepUp.mockReset();
     hidePanel('menu', false);
     setSideBySide(true);
+    isPhone.value = false;
+    isSheetOpen.value = false;
   });
   afterEach(() => {
     document.body.innerHTML = '';
@@ -64,27 +73,13 @@ describe('PageShell', () => {
   });
 
   // Dispatched on the bar itself: it carries the listener.
-  it('goes back to the menu, which a wide screen shows beside it', () => {
-    const bar = mountShell().get('nldd-top-title-bar');
-    expect(bar.attributes('back-text')).toBe('Menu');
-    // NLDD then hides the button.
-    expect(bar.attributes('back-in-pane')).toBeUndefined();
-    bar.element.dispatchEvent(new CustomEvent('back'));
-    expect(stepUp).toHaveBeenCalledExactlyOnceWith({ name: 'menu' });
-  });
-
-  // NLDD goes by the nearest split view, which on Kanalen is not the one with the menu.
-  it('always has the way to the menu where that is not beside it', () => {
-    setSideBySide(false);
-    expect(mountShell().get('nldd-top-title-bar').attributes('back-in-pane')).toBeDefined();
-  });
-
   it('goes back to the page it was opened from, on every screen', () => {
     const bar = mountShell({ parent: { text: 'Kanalen', to: { name: 'channels' } } }).get('nldd-top-title-bar');
     expect(bar.attributes('back-text')).toBe('Kanalen');
     expect(bar.attributes('back-in-pane')).toBeDefined();
     bar.element.dispatchEvent(new CustomEvent('back'));
     expect(stepUp).toHaveBeenCalledExactlyOnceWith({ name: 'channels' });
+    expect(mountShell().get('nldd-top-title-bar').attributes('back-text')).toBeUndefined();
   });
 
   it('offers the menu again while that is hidden', async () => {
@@ -99,6 +94,45 @@ describe('PageShell', () => {
     hidePanel('menu', true);
     expect(noPanels(mountShell({ hiddenPanels: [] }))).toBe(true);
     expect(shownPanels(mountShell({ hiddenPanels: ['menu', 'teams'] }))).toEqual(['menu', 'teams']);
+  });
+
+  it('has the name of the app only where there is no room for the menu, which has it', async () => {
+    const w = mountShell();
+    const hasBrand = () => w.findComponent(WaggleBrand).exists();
+    expect(hasBrand()).toBe(false);
+    hidePanel('menu', true);
+    await w.vm.$nextTick();
+    expect(hasBrand()).toBe(false);
+    setSideBySide(false);
+    await w.vm.$nextTick();
+    expect(w.get('[slot="header"] > :first-child').findComponent(WaggleBrand).exists()).toBe(true);
+  });
+
+  it.each(['menu', 'categories'])('opens the panel of %s over it where there is no room beside it', async (panel) => {
+    setSideBySide(false);
+    expect(shownPanels(mountShell())).toEqual(['menu']);
+    const w = mountShell({ sheetPanel: 'categories' });
+    expect(shownPanels(w)).toEqual(['menu', 'categories']);
+    await w.get(`[data-panel-button="${panel}"]`).trigger('click');
+    expect(isSheetOpen.value).toBe(true);
+    expect(sheetPanel.value).toBe(panel);
+  });
+
+  it('can have room for the menu and not for the panel of the page', () => {
+    expect(shownPanels(mountShell({ sheetPanel: 'categories' }))).toEqual(['categories']);
+  });
+
+  it.each([
+    ['', {}, ['Menu tonen']],
+    [' with a panel', { sheetPanel: 'categories' }, ['Categorieën tonen', 'Menu tonen']],
+    [' with a step back to the page that has the panel', { sheetPanel: 'categories', parent: { text: 'Doe nu', to: { name: 'x' } } }, ['Menu tonen']],
+  ] as const)('has the menu in the corner on a phone, on a page%s', (_, options, buttons) => {
+    setSideBySide(false);
+    isPhone.value = true;
+    const w = mountShell({ ...options, toolbar: '<button text="Zoeken" />' });
+    expect(w.findAll('[data-panel-button]')).toHaveLength(buttons.length);
+    const end = w.get('nldd-top-title-bar > [slot="toolbar"]');
+    expect(end.findAll('button, nldd-icon-button').map((b) => b.attributes('text'))).toEqual(['Zoeken', ...buttons]);
   });
 
   it('puts the buttons of a page in the bar', () => {

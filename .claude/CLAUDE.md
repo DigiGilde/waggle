@@ -219,6 +219,14 @@ and NLDD hides both sidebars at once, never one. The choice to hide a panel is i
 that shows cards needs 721px beside its panels: the narrow layout of a card
 follows the width of the window (`max-width: 700px`), not that of the pane.
 
+**A panel without room comes over the page**, in the one `PanelSheet.vue` of
+`MenuLayout.vue`. `stores/panelSheet.ts` says which one shows. NLDD lets the
+page behind an `nldd-sheet` scroll, and the split view's own sidebar sheet
+cannot scroll itself, so do not use either one bare. A page has a button for the
+menu and one for the panel right before it, which `sheetPanel` of `PageShell.vue`
+names. That panel leads back to the others. A panel that needs what the page knows goes
+in from that page, with a Teleport to `sheetHost` (`CategoryPanes.vue`).
+
 #### The font-family override is a licence control, not a style choice
 
 `tokens.css` sets `--primitives-font-family-sans-serif: system-ui, sans-serif`,

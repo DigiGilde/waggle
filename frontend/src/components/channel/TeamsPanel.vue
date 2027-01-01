@@ -29,9 +29,19 @@ const props = defineProps<{
   openGroup?: ChannelGroup;
   openChannel?: AccountTarget;
   isPage: boolean;
+  /** In a PanelSheet, where a team leads to the next panel in it. */
+  inSheet?: boolean;
   isOpened: boolean;
+  /** See SidePanel. */
+  parent?: { text: string };
   canHide: boolean;
   hiddenPanels: PanelId[];
+}>();
+const emit = defineEmits<{
+  team: [group: ChannelGroup];
+  back: [];
+  /** Just before it goes to a channel. */
+  pick: [];
 }>();
 
 // Kept by the page, so they are as they were left when the panel comes back.
@@ -147,6 +157,7 @@ function onSearchKeydown(e: KeyboardEvent) {
 }
 
 function goTo(t: AccountTarget) {
+  emit('pick');
   // Going to where the reader is would take that page to its top.
   if (t !== props.openChannel) void router.push(channelRoute(t));
 }
@@ -160,7 +171,8 @@ function openFirst() {
 function onTeamClick(e: MouseEvent, g: ChannelGroup) {
   if (!isPlainClick(e)) return;
   e.preventDefault();
-  void router.push(teamRoute(g));
+  if (props.inSheet) emit('team', g);
+  else void router.push(teamRoute(g));
 }
 
 function onMatchClick(e: MouseEvent, t: AccountTarget) {
@@ -185,11 +197,13 @@ onMounted(() => {
   <SidePanel
     panel="teams"
     :title="isPage ? 'Kanalen' : 'Teams'"
-    place="primary-sidebar"
+    :place="inSheet ? 'sheet' : 'primary-sidebar'"
     :is-page="isPage"
     :is-opened="isOpened"
+    :parent="parent"
     :can-hide="canHide"
     :hidden-panels="hiddenPanels"
+    @back="emit('back')"
   >
     <!-- Stays mounted: a live region only speaks when its text changes. -->
     <p
@@ -245,6 +259,7 @@ onMounted(() => {
           :key="g.key"
           :href="router.resolve(teamRoute(g)).href"
           :current="g.key === openGroup?.key || undefined"
+          :data-group="g.key"
           @click="onTeamClick($event, g)"
         >
           <nldd-icon-cell size="32">

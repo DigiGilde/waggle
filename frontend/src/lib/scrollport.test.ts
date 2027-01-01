@@ -247,4 +247,13 @@ describe('pageView', () => {
   it('is the whole window without a bar', () => {
     expect(pageView(document.createElement('p'))).toEqual({ top: 0, bottom: window.innerHeight });
   });
+
+  it('ends where its pane does, which can still be on its way in from below', () => {
+    const pane = document.createElement('div');
+    pane.getBoundingClientRect = () => ({ bottom: 1600 }) as DOMRect;
+    const page = Object.assign(document.createElement('nldd-page'), { scrollTarget: pane });
+    const el = document.createElement('p');
+    page.append(el);
+    expect(pageView(el).bottom).toBe(1600);
+  });
 });

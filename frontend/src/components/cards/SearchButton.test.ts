@@ -1,6 +1,7 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { isPhone } from '../../stores/menuPanel';
 import { resetSearchOverlay, useSearchOverlay } from '../../stores/searchOverlay';
 import SearchButton from './SearchButton.vue';
 
@@ -11,17 +12,24 @@ describe('SearchButton', () => {
 
   beforeEach(() => resetSearchOverlay());
   afterEach(() => {
+    isPhone.value = false;
     vi.restoreAllMocks();
     document.body.innerHTML = '';
   });
 
-  it('opens the search row', async () => {
-    await mount(SearchButton).trigger('click');
-    expect(overlay.isOpen.value).toBe(true);
-  });
+  it.each([[false, 'nldd-button'], [true, 'nldd-icon-button']] as const)(
+    'opens the search row (phone: %s)',
+    async (phone, tag) => {
+      isPhone.value = phone;
+      const button = mount(SearchButton).get(tag);
+      expect(button.attributes('text')).toBe('Zoeken');
+      await button.trigger('click');
+      expect(overlay.isOpen.value).toBe(true);
+    },
+  );
 
   it('takes the focus that goes with the row', async () => {
-    const button = mount(SearchButton, { attachTo: document.body }).element as HTMLElement;
+    const button = mount(SearchButton, { attachTo: document.body }).get<HTMLElement>('nldd-button').element;
     const focus = vi.spyOn(button, 'focus');
     overlay.open();
     await flushPromises();
@@ -32,7 +40,7 @@ describe('SearchButton', () => {
   });
 
   it('leaves focus that is elsewhere where it is', async () => {
-    const button = mount(SearchButton, { attachTo: document.body }).element as HTMLElement;
+    const button = mount(SearchButton, { attachTo: document.body }).get<HTMLElement>('nldd-button').element;
     const other = document.body.appendChild(document.createElement('input'));
     const focus = vi.spyOn(button, 'focus');
     overlay.open();
