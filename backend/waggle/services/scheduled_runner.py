@@ -42,11 +42,10 @@ log = structlog.get_logger(__name__)
 # is tick + ~60s.
 SCHEDULED_TICK_SECONDS = 60
 
-# Backoff schedule for transient failures. MAX_ATTEMPTS=5 means 4 retries, so
-# four delays (the fifth attempt fails instead of backing off) - a fifth entry
-# would be dead.
-BACKOFF_MINUTES = (1, 2, 5, 15)
-MAX_ATTEMPTS = 5
+# Backoff schedule for transient failures: one delay per retry after the first
+# attempt.
+BACKOFF_MINUTES = (1, 2, 5, 15, 60)
+MAX_ATTEMPTS = len(BACKOFF_MINUTES) + 1
 
 # Reason shown when a message fails after exhausting the transient-retry backoff:
 # a Dutch, actionable reason (WCAG 3.3.3), while the technical string stays in
@@ -693,7 +692,7 @@ async def _settle_retry(
             op.cancellation_reason = CancellationReason.MM_FAILURE
             op.cancellation_detail = exhausted_detail
         else:
-            backoff = BACKOFF_MINUTES[min(op.sending_attempts - 1, len(BACKOFF_MINUTES) - 1)]
+            backoff = BACKOFF_MINUTES[op.sending_attempts - 1]
             op.state = OutgoingState.SCHEDULED
             op.scheduled_at = utcnow() + timedelta(minutes=backoff)
         op.updated_at = utcnow()
