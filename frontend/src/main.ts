@@ -86,6 +86,7 @@ import { clearMentionCache } from './lib/mentionCache';
 import { clearPersonalLocalStorage, reloadWhenRestoredAfterSweep } from './lib/localTraces';
 import { installDocumentTitle } from './lib/documentTitle';
 import { whenTallEnough } from './lib/restoreScroll';
+import { preloadEditor } from './lib/preloadEditor';
 import { installStaleBundleRecovery } from './lib/staleBundle';
 
 const routes: RouteRecordRaw[] = [
@@ -132,6 +133,7 @@ const queryClient = new QueryClient();
 router.beforeEach(makeAuthGuard(() => void queryClient.invalidateQueries({ queryKey: qk.me })));
 
 installDocumentTitle(router);
+preloadEditor(router, queryClient);
 
 // Initialize theme (reads localStorage / system preference, applies dataset.theme)
 useTheme();

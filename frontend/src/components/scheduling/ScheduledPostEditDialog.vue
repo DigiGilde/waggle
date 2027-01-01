@@ -246,6 +246,7 @@ function discard(): void {
         :mentions="mentions"
         :channels="channels"
         accessible-label="Bericht"
+        reload-warning="Sla andere wijzigingen eerst op, want de pagina kan daarbij herladen."
         :on-attach="() => fileInputRef?.click()"
         @change="content = $event"
         @submit="save"
