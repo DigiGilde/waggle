@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 
 import { useCards, useReadingList } from '../api/hooks';
 import { useCardsContent } from '../api/cardContent';
@@ -10,17 +11,12 @@ import QueuedRow from '../components/scheduling/QueuedRow.vue';
 import { useOpenStoppedPost } from '../composables/useOpenStoppedPost';
 import { useDismissStoppedPost } from '../composables/useDismissStoppedPost';
 import { useResendPost } from '../composables/useResendPost';
-import { useSelectedCard } from '../composables/useSelectedCard';
 import { OUTBOX_SECTION_ICON, OVERVIEW_ICON } from '../lib/cardIcons';
+import { messageRoute } from '../lib/messageRoute';
 import { useSectionCollapseState } from '../stores/sectionCollapseState';
 import type { Card, ScheduledPost } from '../types/api';
 
-// See NogTeDoen.vue: modal is async-loaded so CodeMirror stays out of the
-// eagerly-loaded shared chunk.
-const CardDetailsModal = defineAsyncComponent(
-  () => import('../components/cards/CardDetailsModal.vue'),
-);
-// Async for the same reason: it carries the editor.
+// Async: it carries the editor.
 const ScheduledPostEditDialog = defineAsyncComponent(
   () => import('../components/scheduling/ScheduledPostEditDialog.vue'),
 );
@@ -121,12 +117,12 @@ const sectionState = useSectionCollapseState({
 
 const empty = computed(() => (outbox.data.value?.items ?? []).length === 0);
 
-// The loaded lists cover the common case; useSelectedCard fetches a
-// card it does not hold (e.g. one already outside the completed window).
-const { selected, open: openCard, close: closeCard } = useSelectedCard(() => [
-  ...(cards.data.value?.items ?? []),
-  ...(readingList.data.value?.items ?? []),
-]);
+const route = useRoute();
+const router = useRouter();
+function openCard(id: string): void {
+  // Taking a stopped message back takes a moment, in which the reader can go elsewhere.
+  if (route.name === 'outbox') void router.push(messageRoute('outbox', id));
+}
 const { open: openStopped, isOpening } = useOpenStoppedPost(openCard);
 
 const editing = ref<ScheduledPost | null>(null);
@@ -207,11 +203,6 @@ const editing = ref<ScheduledPost | null>(null);
         </ul>
       </section>
     </OverzichtShell>
-    <CardDetailsModal
-      v-if="selected"
-      :card="selected"
-      :on-close="closeCard"
-    />
     <ScheduledPostEditDialog
       v-if="editing"
       :post="editing"

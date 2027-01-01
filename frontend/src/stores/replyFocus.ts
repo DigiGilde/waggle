@@ -1,8 +1,6 @@
-// One-shot signal so 'r' can ask the card-detail modal to focus its reply
-// editor once it mounts. CardDetailsModal is opened by the route (NogTeDoen,
-// ReadingList, Notities) via useSelectedCard, not by the card row itself, so
-// there is no direct handle to pass a "focus me" instruction through -
-// same reason useComposer.ts carries a module-level ref instead of a prop.
+// One-shot signal so 'r' can ask the page of a card to focus its reply editor
+// once it mounts. That page opens through its address, so the row has no handle
+// to pass a "focus me" instruction through.
 import { ref } from 'vue';
 
 const pendingCardId = ref<string | null>(null);
@@ -13,7 +11,7 @@ export function requestReplyFocus(cardId: string): void {
 }
 
 /**
- * Called by CardDetailsModal on mount. Consumes (clears) the request so a
+ * Called by CardDetails on mount. Consumes (clears) the request so a
  * later plain open of the same card does not refocus the editor. Returns
  * false for every card that isn't the one 'r' was pressed on.
  */

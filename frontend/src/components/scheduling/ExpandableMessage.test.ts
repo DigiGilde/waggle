@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
 
+import { _resetUnfoldedForTests } from '../../stores/unfoldedMessages';
 import ExpandableMessage from './ExpandableMessage.vue';
 
 // happy-dom does no layout: the widths a link cut short by its ellipsis reports
@@ -23,11 +24,12 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  _resetUnfoldedForTests();
 });
 
 function mountWithLink() {
   return mount(ExpandableMessage, {
-    props: { source: 'Zie https://example.org/lang voor de details.' },
+    props: { postId: 'post-1', source: 'Zie https://example.org/lang voor de details.' },
   });
 }
 
@@ -68,5 +70,20 @@ describe('ExpandableMessage link ellipsis', () => {
     await resize();
 
     expect(wrapper.find('nldd-button').exists()).toBe(false);
+  });
+});
+
+describe('ExpandableMessage unfolded', () => {
+  const long = (postId: string) => mount(ExpandableMessage, { props: { postId, source: 'Een regel. '.repeat(100) } });
+  const button = (wrapper: ReturnType<typeof long>) => wrapper.get('nldd-button').attributes('text');
+
+  it('still is when the reader comes back to it, and the others are not', async () => {
+    const wrapper = long('post-1');
+    await wrapper.get('nldd-button').trigger('click');
+    expect(button(wrapper)).toBe('Inklappen');
+    wrapper.unmount();
+
+    expect(button(long('post-1'))).toBe('Inklappen');
+    expect(button(long('post-2'))).toBe('Meer lezen');
   });
 });

@@ -15,8 +15,10 @@ const fieldRef = ref<HTMLElement | null>(null);
 
 watch(
   overlay.openings,
-  async () => {
-    if (!overlay.isOpen.value) return;
+  async (_count, before) => {
+    // Back on a list that was narrowed down already, its message has focus.
+    const isReturning = before === undefined && props.value;
+    if (!overlay.isOpen.value || isReturning) return;
     await nextTick();
     fieldRef.value?.focus();
   },

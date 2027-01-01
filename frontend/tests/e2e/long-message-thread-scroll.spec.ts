@@ -3,17 +3,18 @@
 // on both panels a card opens, since either can hold the long root. The e2e env
 // has no Mattermost account, so /api/mm/thread and /api/mm/context are stubbed
 // (same approach as mention-autocomplete.spec.ts).
-import type { Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from './fixtures/stack';
 import { stubCardContent } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
+import { messagePage, scroller, scrollMax } from './fixtures/page';
 
 /**
  * What #150 pins: nothing inside the panel is sticky, the panel itself does not
- * scroll, and the modal body that does is a readable height.
+ * scroll, and the page that does is a readable height.
  */
-async function expectScrollNotTrapped(dialog: Locator, region: Locator): Promise<void> {
+async function expectScrollNotTrapped(page: Page, region: Locator): Promise<void> {
   await expect(region).toBeVisible();
 
   const stickyCount = await region.evaluate(
@@ -31,18 +32,9 @@ async function expectScrollNotTrapped(dialog: Locator, region: Locator): Promise
   expect(regionOverflow.overflowY).toBe('visible');
   expect(regionOverflow.overflows).toBe(false);
 
-  const bodyMetrics = await dialog.evaluate((root) => {
-    const scroller = Array.from(root.querySelectorAll<HTMLElement>('*')).find(
-      (el) =>
-        el.scrollHeight > el.clientHeight + 4 &&
-        /(auto|scroll)/.test(getComputedStyle(el).overflowY),
-    );
-    return scroller
-      ? { clientHeight: scroller.clientHeight, vh: window.innerHeight }
-      : null;
-  });
-  expect(bodyMetrics).not.toBeNull();
-  expect(bodyMetrics!.clientHeight).toBeGreaterThan(bodyMetrics!.vh * 0.55);
+  expect(await scrollMax(page)).toBeGreaterThan(4);
+  const height = await (await scroller(page)).evaluate((el) => el.clientHeight);
+  expect(height).toBeGreaterThan(page.viewportSize()!.height * 0.55);
 }
 
 test('long root message keeps the thread scrollable and readable', async ({ page }) => {
@@ -53,7 +45,7 @@ test('long root message keeps the thread scrollable and readable', async ({ page
   const now = new Date().toISOString();
   const longRoot = Array.from(
     { length: 80 },
-    (_, i) => `Alinea ${i + 1}: dit is een heel lang hoofdbericht dat de hele modal zou vullen.`,
+    (_, i) => `Alinea ${i + 1}: dit is een heel lang hoofdbericht dat de hele pagina zou vullen.`,
   ).join('\n\n');
 
   await page.route('**/api/mm/thread/*', (route) =>
@@ -112,7 +104,7 @@ test('long root message keeps the thread scrollable and readable', async ({ page
       },
     }),
   );
-  // The card modal opens the channel window, which nests the thread above.
+  // The page of a message opens the channel window, which nests the thread above.
   await page.route('**/api/mm/context/**', (route) =>
     route.fulfill({
       json: {
@@ -220,14 +212,14 @@ test('long root message keeps the thread scrollable and readable', async ({ page
   await expect(card).toBeVisible();
   await card.click();
 
-  const dialog = page.locator('nldd-window');
-  await expect(dialog).toBeVisible();
+  const opened = messagePage(page);
+  await expect(opened).toBeVisible();
 
-  const threadRegion = dialog.locator('[aria-label="Thread-berichten"]');
-  const contextRegion = dialog.locator('[aria-label="Berichten rond het bewaarde bericht"]');
+  const threadRegion = opened.locator('[aria-label="Thread-berichten"]');
+  const contextRegion = opened.locator('[aria-label="Berichten rond het bewaarde bericht"]');
 
-  await dialog.getByRole('button', { name: /toon de thread/i }).click();
-  await expectScrollNotTrapped(dialog, threadRegion);
+  await opened.getByRole('button', { name: /toon de thread/i }).click();
+  await expectScrollNotTrapped(page, threadRegion);
 
   const lastReply = threadRegion.getByText('Tweede reactie in de thread - ook leesbaar.');
   await lastReply.scrollIntoViewIfNeeded();
@@ -235,9 +227,9 @@ test('long root message keeps the thread scrollable and readable', async ({ page
 
   // The channel window holds the same long root, and must not trap it either.
   // Opening it closes the thread panel; the replies arrive folded.
-  await dialog.getByRole('button', { name: /toon eerdere en latere berichten/i }).click();
+  await opened.getByRole('button', { name: /toon eerdere en latere berichten/i }).click();
   await expect(threadRegion).toHaveCount(0);
-  await expectScrollNotTrapped(dialog, contextRegion);
+  await expectScrollNotTrapped(page, contextRegion);
   await contextRegion.getByRole('button', { name: /2 antwoorden/ }).click();
 
   const nestedReply = contextRegion.getByText('Tweede reactie in de thread - ook leesbaar.');

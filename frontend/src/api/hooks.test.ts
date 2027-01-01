@@ -648,9 +648,6 @@ describe('usePostThreads', () => {
 });
 
 describe('useThread - reactive cardId', () => {
-  // CardDetailsModal keeps the same instance while stepping through a section
-  // with j/k, so useThread must refetch when its cardId getter starts returning
-  // a different id rather than staying pinned to the first one.
   let qc: QueryClient;
   const fetchMock = vi.fn();
 

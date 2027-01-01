@@ -80,6 +80,7 @@ import './styles/base.css';
 import './styles/rendered-markdown.css';
 
 import App from './App.vue';
+import { followNavigation } from './stores/navigation';
 import { useTheme } from './stores/theme';
 import { onAuthExpired } from './api/client';
 import { qk } from './api/hooks';
@@ -98,10 +99,16 @@ const routes: RouteRecordRaw[] = [
   { path: '/account-verwijderd', name: 'account-deleted', component: () => import('./routes/AccountVerwijderd.vue'), meta: { title: 'Account verwijderd' } },
   { path: '/welkom', name: 'welkom', component: () => import('./routes/Welkom.vue'), meta: { requiresAuth: true, hasMenu: false, title: 'Welkom' } },
   { path: '/nog-te-doen/:category?', name: 'nog-te-doen', component: () => import('./routes/NogTeDoen.vue'), meta: { requiresAuth: true, title: 'Nog te doen' } },
+  // Static titles: the name of a sender stays out of the browser history.
+  { path: '/nog-te-doen/:category/:cardId', name: 'nog-te-doen-message', component: () => import('./routes/NogTeDoen.vue'), meta: { requiresAuth: true, title: 'Bericht - Nog te doen', parent: 'nog-te-doen' } },
   { path: '/leeslijst/:category?', name: 'reading-list', component: () => import('./routes/ReadingList.vue'), meta: { requiresAuth: true, title: 'Leeslijst' } },
+  { path: '/leeslijst/:category/:cardId', name: 'reading-list-message', component: () => import('./routes/ReadingList.vue'), meta: { requiresAuth: true, title: 'Bericht - Leeslijst', parent: 'reading-list' } },
   { path: '/concept-berichten', name: 'drafts', component: () => import('./routes/ConceptBerichten.vue'), meta: { requiresAuth: true, title: 'Concepten' } },
+  { path: '/concept-berichten/:cardId', name: 'drafts-message', component: () => import('./routes/Bericht.vue'), meta: { requiresAuth: true, title: 'Bericht - Concepten', parent: 'drafts' } },
   { path: '/uitgaande-post', name: 'outbox', component: () => import('./routes/UitgaandePost.vue'), meta: { requiresAuth: true, title: 'Uitgaande post' } },
+  { path: '/uitgaande-post/:cardId', name: 'outbox-message', component: () => import('./routes/Bericht.vue'), meta: { requiresAuth: true, title: 'Bericht - Uitgaande post', parent: 'outbox' } },
   { path: '/notities', name: 'notes', component: () => import('./routes/Notities.vue'), meta: { requiresAuth: true, title: 'Notities' } },
+  { path: '/notities/:cardId', name: 'notes-message', component: () => import('./routes/Bericht.vue'), meta: { requiresAuth: true, title: 'Bericht - Notities', parent: 'notes' } },
   { path: '/status', name: 'status', component: () => import('./routes/Status.vue'), meta: { requiresAuth: true, title: 'Status' } },
   // Legacy /bord URLs redirect to the task list (route was removed).
   { path: '/bord', redirect: '/nog-te-doen' },
@@ -130,6 +137,7 @@ const router = createRouter({
   },
 });
 
+followNavigation(router);
 installStaleBundleRecovery(router);
 
 const queryClient = new QueryClient();

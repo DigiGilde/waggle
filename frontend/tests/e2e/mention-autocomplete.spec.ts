@@ -14,6 +14,7 @@ import os from 'os';
 import path from 'path';
 import { stubCardContent } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
+import { messagePage } from './fixtures/page';
 import { letTypeaheadTakeKeys } from './fixtures/typeahead';
 
 test('@ in reply-composer opens a channel-scoped dropdown and inserts @username', async ({
@@ -123,25 +124,25 @@ test('@ in reply-composer opens a channel-scoped dropdown and inserts @username'
     await expect(card).toBeVisible();
     await card.click();
 
-    const dialog = page.locator('nldd-window');
-    await expect(dialog).toBeVisible();
+    const opened = messagePage(page);
+    await expect(opened).toBeVisible();
 
     // Reply composer is shown by default for MM cards. Focus its editor.
-    const replyEditor = dialog
+    const replyEditor = opened
       .locator('[contenteditable="true"]')
       .filter({ hasNot: page.locator('blockquote') })
       .last();
     await replyEditor.click();
     await page.keyboard.type('hoi @al');
 
-    // The editor's own list, in the top layer so the modal does not clip it.
-    const dropdown = dialog.getByRole('listbox', { name: 'Suggesties' });
+    // The editor's own list, in the top layer so nothing clips it.
+    const dropdown = opened.getByRole('listbox', { name: 'Suggesties' });
     await expect(dropdown).toBeVisible({ timeout: 5_000 });
 
     const options = dropdown.getByRole('option');
     await expect(options).toHaveCount(2);
     // The count reaches a screen reader through the editor's own live region.
-    await expect(dialog.locator('.cm-nldd-typeahead-status')).toHaveText('2 resultaten');
+    await expect(opened.locator('.cm-nldd-typeahead-status')).toHaveText('2 resultaten');
     await expect(options.first()).toContainText('Alice Anderson');
     await expect(options.first().locator('.cm-completionLabel')).toHaveText('@alice');
     await expect(options.first().locator('.cm-completionDetail')).toHaveText('Alice Anderson');
@@ -167,10 +168,10 @@ test('@ in reply-composer opens a channel-scoped dropdown and inserts @username'
     expect(asked).toContain('anne schuth');
 
     // #6: a pointerdown outside the editor + dropdown dismisses it
-    // (without closing the modal).
-    await dialog.getByRole('heading').first().click();
+    // (without leaving the message).
+    await opened.getByRole('heading').first().click();
     await expect(dropdown).toBeHidden();
-    await expect(dialog).toBeVisible();
+    await expect(opened).toBeVisible();
 
     // #7: a bare `@` prefills channel members; the previously picked alice
     // (recorded recent) is ordered ahead of MM's order (which lists bob first).
@@ -194,10 +195,10 @@ test('@ in reply-composer opens a channel-scoped dropdown and inserts @username'
     await expect(dropdown).toBeVisible({ timeout: 5_000 });
     expect(asked).toContain('josé');
 
-    // Escape closes the list and nothing else: the modal stays, the text too.
+    // Escape closes the list and nothing else: the message stays, the text too.
     await page.keyboard.press('Escape');
     await expect(dropdown).toBeHidden();
-    await expect(dialog).toBeVisible();
+    await expect(opened).toBeVisible();
     await expect(replyEditor).toContainText('@josé');
 
     // A display name is shown as text, never parsed as markup.

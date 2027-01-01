@@ -53,8 +53,8 @@ function fitVideo() {
 
 function onKey(e: KeyboardEvent) {
   if (e.key === 'Escape') {
-    // stopImmediatePropagation: prevent the underlying card-detail modal
-    // from also closing on Escape.
+    // stopImmediatePropagation: prevent the message or dialog underneath from
+    // also closing on Escape.
     e.stopImmediatePropagation();
     e.preventDefault();
     props.onClose();
@@ -73,7 +73,7 @@ function onKey(e: KeyboardEvent) {
 }
 
 // Body-scroll-lock: ref-counted, so closing the lightbox keeps the lock
-// while the underlying card-detail modal is still open.
+// while a dialog underneath is still open.
 useScrollLock();
 
 onMounted(() => {
@@ -164,7 +164,7 @@ onUnmounted(() => {
 </template>
 
 <style module>
-/* z-index:200 - above the card-detail modal's own content. */
+/* z-index:200 - above the content of a dialog underneath. */
 .overlay {
   position: fixed;
   inset: 0;

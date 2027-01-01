@@ -203,6 +203,26 @@ describe('ReactionBar', () => {
     wrapper.unmount();
   });
 
+  it('keeps that Escape from what is around it, and no other one', async () => {
+    const wrapper = mountBar(withReactors);
+    const around = vi.fn();
+    document.body.addEventListener('keydown', around);
+    const escape = () => {
+      const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      document.body.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    await wrapper.find('[aria-label="tada 2"]').trigger('mouseenter');
+    await nextTick();
+    expect(escape()).toBe(true);
+    expect(around).not.toHaveBeenCalled();
+    await nextTick();
+    expect(escape()).toBe(false);
+    expect(around).toHaveBeenCalledOnce();
+    document.body.removeEventListener('keydown', around);
+    wrapper.unmount();
+  });
+
   describe('long press on touch', () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());

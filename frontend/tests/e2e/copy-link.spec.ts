@@ -7,6 +7,7 @@ import type { Page } from '@playwright/test';
 
 import { ensureCardContentStub } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
+import { messagePage } from './fixtures/page';
 import { expect, test } from './fixtures/stack';
 
 const LINK = 'https://example.com/t/pl/p1';
@@ -88,11 +89,11 @@ test('copies a web link from a card and from the open card', async ({ page, cont
   await expect(page.getByText('Link gekopieerd')).toBeVisible();
   expect(await clipboard(page)).toBe(LINK);
   // The click stayed on the button: the card did not open.
-  await expect(page.locator('nldd-window')).toHaveCount(0);
+  await expect(messagePage(page)).toHaveCount(0);
 
   await page.evaluate(() => navigator.clipboard.writeText('iets anders'));
   await card.press('Enter');
-  await page.locator('nldd-window').getByRole('button', { name: 'Kopieer link' }).click();
+  await messagePage(page).getByRole('button', { name: 'Kopieer link' }).click();
   await expect.poll(() => clipboard(page)).toBe(LINK);
 });
 
@@ -105,8 +106,8 @@ test('shows the link, selected, when the browser refuses to copy', async ({ page
   const cardId = await seedCard(page);
   await page.goto('/nog-te-doen');
   await page.locator(`nldd-card[data-card-id="${cardId}"]`).press('Enter');
-  const openCard = page.locator('nldd-window').filter({ hasText: 'bericht met link' });
-  await openCard.getByRole('button', { name: 'Kopieer link' }).click();
+  const opened = messagePage(page);
+  await opened.getByRole('button', { name: 'Kopieer link' }).click();
 
   const field = page.getByRole('textbox', { name: 'Link naar Mattermost' });
   await expect(field).toHaveValue(LINK);
@@ -116,16 +117,16 @@ test('shows the link, selected, when the browser refuses to copy', async ({ page
       el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0)),
   ).toBe(LINK);
 
-  // The card's letter keys leave the card under the dialog alone.
-  const dialog = page.locator('nldd-window').filter({ has: page.getByTestId('uncopied-link') });
+  // The card's letter keys leave the message under the dialog alone.
+  const dialog = page.locator('nldd-window');
   await dialog.getByRole('button', { name: 'Sluiten' }).focus();
   await page.keyboard.press('v');
   await field.focus();
 
-  // Escape closes this dialog only, not the card under it.
+  // Escape closes this dialog only, not the message under it.
   await page.keyboard.press('Escape');
   await expect(field).toBeHidden();
-  await expect(openCard.getByText('bericht met link')).toBeVisible();
+  await expect(opened.getByText('bericht met link')).toBeVisible();
   const stored = await page.request.get(`/api/cards/${cardId}`);
   expect((await stored.json()).completed_at).toBeNull();
 });

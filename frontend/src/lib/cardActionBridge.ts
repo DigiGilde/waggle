@@ -1,9 +1,10 @@
 // Registration seam so a keyboard shortcut can run the focused card's own
 // quick action, without recomputing the buckets or the per-list quickActions
 // that decide whether that action's button is even shown - CardRow is the
-// only place that already has both. Same identity-guarded singleton pattern
-// as `activeNav` in useCardKeyboardNav.ts: a stale unregister (e.g. from an
-// unmount race) must never clear a newer registration.
+// only place that already has both. On the page of a message CardDetails takes
+// the seam, for as long as that page is there. Same identity-guarded singleton
+// pattern as `activeNav` in useCardKeyboardNav.ts: a stale unregister (e.g.
+// from an unmount race) must never clear a newer registration.
 
 import type { ShortcutId } from './shortcuts';
 
@@ -21,20 +22,24 @@ export interface CardActionRunner {
   /** Runs the first shown, enabled quick action matching one of `actionKeys`
    * (key present, `show()` true, and `guard` - if any - true). Returns false
    * when none matches - the governing rule is that a key does exactly what
-   * the card's own button does, and nothing when that button isn't there. */
-  run: (actionKeys: readonly CardActionKeySpec[]) => boolean;
+   * the card's own button does, and nothing when that button isn't there.
+   * CardDetails has no quick actions and goes by `name`. */
+  run: (actionKeys: readonly CardActionKeySpec[], name: CardActionName) => boolean;
   /** 'b': opens the card's own bubble-up popover and moves focus into it.
    * Unlike `run`, this never mutates and never advances focus - the popover
    * owns the interaction from here. */
   openBubblePopover: () => boolean;
   /** 'w': moves the card to the other track (todo <-> reading list), the
-   * one shortcut that follows the card-detail modal rather than a row
-   * button - see cardActionBridge's module doc. */
+   * one shortcut that follows the page of the message rather than a row
+   * button. */
   switchTrack: () => boolean;
-  /** 'r': opens the card's own detail modal with the cursor already in the
-   * reply field. Never mutates and never shows a notification - nothing has
-   * changed yet, only where the cursor is. */
+  /** 'r': puts the cursor in the reply field, on the page of the message.
+   * Never mutates and never shows a notification - nothing has changed yet,
+   * only where the cursor is. */
   openForReply: () => boolean;
+  /** 'j'/'k' on the page of a message: goes to the one after or before it. In
+   * a list those keys move focus instead (useCardKeyboardNav). */
+  step?: (delta: 1 | -1) => boolean;
 }
 
 let active: CardActionRunner | null = null;
@@ -110,7 +115,7 @@ export function quickActionShortcut<A extends { key: string }>(
  * action shown right now. */
 export function runAction(name: CardActionName): boolean {
   if (!active) return false;
-  return active.run(ACTION_KEYS[name]);
+  return active.run(ACTION_KEYS[name], name);
 }
 
 /** 'b': see CardActionRunner.openBubblePopover. */
@@ -129,6 +134,11 @@ export function runSwitchTrack(): boolean {
 export function runOpenForReply(): boolean {
   if (!active) return false;
   return active.openForReply();
+}
+
+/** 'j'/'k': see CardActionRunner.step. */
+export function runStep(delta: 1 | -1): boolean {
+  return active?.step?.(delta) ?? false;
 }
 
 export function _resetCardActionBridgeForTests(): void {

@@ -230,19 +230,23 @@ async function keepFocusNear(badge: HTMLElement, order: string[], at: number) {
 }
 
 // WCAG 1.4.13: allow Escape to dismiss a hover-opened popover (badge may not have focus).
+// It is for the popover alone: the page or dialog around it closes on Escape too.
 function onDocKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape') closeNow();
+  if (e.key !== 'Escape') return;
+  e.stopPropagation();
+  e.preventDefault();
+  closeNow();
 }
 
 watch(popoverVisible, (vis) => {
-  if (vis) document.addEventListener('keydown', onDocKeydown);
-  else document.removeEventListener('keydown', onDocKeydown);
+  if (vis) document.addEventListener('keydown', onDocKeydown, true);
+  else document.removeEventListener('keydown', onDocKeydown, true);
 });
 
 onBeforeUnmount(() => {
   cancelClose();
   cancelPress();
-  document.removeEventListener('keydown', onDocKeydown);
+  document.removeEventListener('keydown', onDocKeydown, true);
 });
 
 function apply(emoji: string, mineNext: boolean) {
@@ -349,7 +353,6 @@ function handlePickerSelect(e: { name: string }) {
       @mouseleave="scheduleClose"
       @focus="openFor(r, $event.currentTarget as HTMLElement)"
       @blur="scheduleClose"
-      @keydown.escape="closeNow"
     >
       <img
         v-if="isCustomEmoji(r.emoji) && accountId && !emojiErrors.has(r.emoji)"

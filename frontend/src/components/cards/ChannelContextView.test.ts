@@ -216,15 +216,16 @@ function windowEl(w: ReturnType<typeof mountView>): HTMLElement {
   return w.get('[aria-label="Berichten rond het bewaarde bericht"]').element as HTMLElement;
 }
 
-/** A scrollport happy-dom will report as scrollable; it has no layout of its own. */
-function scrollport(scrollHeight = 2000, clientHeight = 700): HTMLElement {
-  const el = document.createElement('div');
-  el.style.overflowY = 'auto';
-  Object.defineProperty(el, 'scrollHeight', { value: scrollHeight, configurable: true });
-  Object.defineProperty(el, 'clientHeight', { value: clientHeight, configurable: true });
+/** A page that scrolls in a pane of its own. */
+function scrollingPage(): HTMLElement {
+  const el = document.createElement('nldd-page');
+  Object.assign(el, { scrollTarget: el });
+  el.getBoundingClientRect = () => ({ bottom: window.innerHeight }) as DOMRect;
   document.body.appendChild(el);
   return el;
 }
+/** Where a page is once what is at 1000, and 100 high, is in the middle of it. */
+const CENTRED = 1050 - window.innerHeight / 2;
 
 /** Move the saved message down by `drift` px when the next page arrives. */
 function driftAnchor(w: ReturnType<typeof mountView>, from: number, to: number): void {
@@ -318,21 +319,16 @@ describe('ChannelContextView', () => {
     expect(fetchNextPage).toHaveBeenCalled();
   });
 
-  // scrollIntoView scrolls every scrollable ancestor, and overflow:hidden only
-  // stops the user from scrolling: it drags nldd-window's .window along and the
-  // modal header ends up outside the box for good.
-  it('centres the saved message on the scrollport, without scrollIntoView', async () => {
-    const host = scrollport();
-    host.getBoundingClientRect = () => ({ top: 100 }) as DOMRect;
+  // scrollIntoView would also move what is around the page.
+  it('centres the saved message on the page, without scrollIntoView', async () => {
+    const host = scrollingPage();
     const w = mountView(new QueryClient(), host);
     const anchor = w.get('li[data-saved="true"]').element as HTMLElement;
-    anchor.getBoundingClientRect = () => ({ top: 1000, height: 100 }) as DOMRect;
+    anchor.getBoundingClientRect = () => ({ top: 1000, bottom: 1100 }) as DOMRect;
 
     await flushPromises();
 
-    // 1000 - 100 puts the anchor at the scrollport's top edge; half the
-    // remaining 600px of scrollport centres it.
-    expect(host.scrollTop).toBe(600);
+    expect(host.scrollTop).toBe(CENTRED);
     expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
@@ -368,7 +364,7 @@ describe('ChannelContextView', () => {
     expect(loadingText(w)).toContain('Berichten laden');
   });
 
-  // The modal hides its own copy of the message on this signal, so a panel that
+  // The page hides its own copy of the message on this signal, so a panel that
   // says "yes" too early blanks the message the reader came for.
   it('reports that it carries the saved message only once it has rows', () => {
     q.pages = null;
@@ -425,8 +421,8 @@ describe('ChannelContextView', () => {
     expect(w.text()).not.toContain('Geen verbinding');
   });
 
-  // Disabling the focused element blurs it to <body>, out of the modal's tab
-  // order, on every activation.
+  // Disabling the focused element blurs it to <body>, and the reader loses their
+  // place, on every activation.
   it('keeps the load-more button focusable while its page is in flight', async () => {
     q.isFetchingPreviousPage = true;
     const w = mountView();
@@ -438,7 +434,7 @@ describe('ChannelContextView', () => {
   });
 
   it('moves focus into the window when the button it activated disappears', async () => {
-    const host = scrollport();
+    const host = scrollingPage();
     const w = mountView(new QueryClient(), host);
     const btn = buttonWith(w, 'eerdere')!.element as HTMLButtonElement;
     btn.focus();
@@ -456,7 +452,7 @@ describe('ChannelContextView', () => {
   });
 
   it('announces what was loaded, and that the channel start is reached', async () => {
-    const host = scrollport();
+    const host = scrollingPage();
     const w = mountView(new QueryClient(), host);
     fetchPreviousPage.mockImplementation(async () => {
       stub!.data.value = { pages: [page({ messages: [msg({ post_id: 'p-b0', message: 'ouder' })] }), page()] };
@@ -474,7 +470,7 @@ describe('ChannelContextView', () => {
   // offers one last click that returns nothing - and that click is the one that
   // takes the button away.
   it('announces the end of the channel when the last click loads nothing', async () => {
-    const host = scrollport();
+    const host = scrollingPage();
     const w = mountView(new QueryClient(), host);
     fetchPreviousPage.mockImplementation(async () => {
       stub!.data.value = { pages: [page({ messages: [] }), page()] };
@@ -488,7 +484,7 @@ describe('ChannelContextView', () => {
 
   it('announces the same for an empty last page downwards', async () => {
     q.hasNextPage = true;
-    const host = scrollport();
+    const host = scrollingPage();
     const w = mountView(new QueryClient(), host);
     fetchNextPage.mockImplementation(async () => {
       stub!.data.value = { pages: [page(), page({ messages: [] })] };
@@ -500,9 +496,9 @@ describe('ChannelContextView', () => {
   });
 
   // The reading position is set after the first render: centring the anchor
-  // moves the scrollport itself, so a baseline from before mount is not one.
-  it('holds the reading position by the drift it measures on the scrollport', async () => {
-    const host = scrollport();
+  // moves the page itself, so a baseline from before mount is not one.
+  it('holds the reading position by the drift it measures on the page', async () => {
+    const host = scrollingPage();
     const w = mountView(new QueryClient(), host);
     await flushPromises();
     host.scrollTop = 500;
@@ -512,25 +508,6 @@ describe('ChannelContextView', () => {
     await flushPromises();
 
     expect(host.scrollTop).toBe(700);
-  });
-
-  it('compensates on the window itself once the window is the scrollport', async () => {
-    const host = scrollport();
-    const w = mountView(new QueryClient(), host);
-    const win = windowEl(w);
-    win.style.overflowY = 'auto';
-    Object.defineProperty(win, 'scrollHeight', { value: 2000, configurable: true });
-    Object.defineProperty(win, 'clientHeight', { value: 700, configurable: true });
-    await flushPromises();
-    host.scrollTop = 500;
-    win.scrollTop = 100;
-    driftAnchor(w, 100, 300);
-
-    await buttonWith(w, 'eerdere')!.trigger('click');
-    await flushPromises();
-
-    expect(win.scrollTop).toBe(300);
-    expect(host.scrollTop).toBe(500);
   });
 
   // The window is for the channel: the thread is placed in it, not unfolded.
@@ -618,8 +595,7 @@ describe('ChannelContextView', () => {
   // own: the anchor is a new node in a new parent, and it has moved down the
   // list. Centring once, on the window alone, leaves it off centre.
   it('re-centres the saved message when the thread lands after the window', async () => {
-    const host = scrollport();
-    host.getBoundingClientRect = () => ({ top: 100 }) as DOMRect;
+    const host = scrollingPage();
     // On the prototype, filtered by the marker: the anchor element itself is
     // replaced when the thread arrives, which takes an own-property stub with it.
     const realRect = Element.prototype.getBoundingClientRect;
@@ -627,19 +603,19 @@ describe('ChannelContextView', () => {
       this: Element,
     ) {
       if (this instanceof HTMLElement && this.dataset.saved === 'true') {
-        return { top: 1000, height: 100 } as DOMRect;
+        return { top: 1000, bottom: 1100 } as DOMRect;
       }
       return realRect.call(this);
     });
     const w = mountView(new QueryClient(), host, { hasThread: true });
     await flushPromises();
-    expect(host.scrollTop).toBe(600);
+    expect(host.scrollTop).toBe(CENTRED);
 
     host.scrollTop = 0;
     threadStub!.data.value = threadResponse();
     await flushPromises();
 
-    expect(host.scrollTop).toBe(600);
+    expect(host.scrollTop).toBe(CENTRED);
     expect(w.get('li[data-saved="true"]').text()).toContain('akkoord');
   });
 

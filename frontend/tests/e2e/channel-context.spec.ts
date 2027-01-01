@@ -9,6 +9,7 @@ import type { Locator, Page } from '@playwright/test';
 
 import { stubCardContent } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
+import { messagePage } from './fixtures/page';
 import { expect, test } from './fixtures/stack';
 
 const sourceId = 'e2e-src-context-' + process.pid;
@@ -140,21 +141,19 @@ test('een bericht zonder thread toont de omringende berichten en laadt eerdere b
   await expect(card).toBeVisible();
   await card.click();
 
-  // nldd-window's <dialog> lives in its shadow root; slotted content is not a
-  // DOM descendant of it, so scope on the host element (see other e2e specs).
-  const dialog = page.locator('nldd-window');
-  await expect(dialog).toBeVisible();
+  const opened = messagePage(page);
+  await expect(opened).toBeVisible();
   // No thread on this card, so there is no thread to offer.
-  await expect(dialog.getByRole('button', { name: /toon de thread/i })).toHaveCount(0);
+  await expect(opened.getByRole('button', { name: /toon de thread/i })).toHaveCount(0);
 
-  await dialog.getByRole('button', { name: /toon eerdere en latere berichten/i }).click();
-  const region = dialog.locator('[aria-label="Berichten rond het bewaarde bericht"]');
+  await opened.getByRole('button', { name: /toon eerdere en latere berichten/i }).click();
+  const region = opened.locator('[aria-label="Berichten rond het bewaarde bericht"]');
   await expect(region).toBeVisible();
   await expect(region.getByText('akkoord, dan doen we het zo')).toBeVisible();
   // Nothing to fold, so no collapse row and no group rule around the message.
   await expect(region.locator('ol > li:has(> ol)')).toHaveCount(0);
 
-  await dialog.getByRole('button', { name: /toon eerdere berichten/i }).click();
+  await opened.getByRole('button', { name: /toon eerdere berichten/i }).click();
   await expect(region.getByText('zal ik de tokens intrekken?')).toBeVisible();
 });
 
@@ -172,10 +171,9 @@ function bigWindow(savedAt: number, count: number) {
 
 /**
  * scrollIntoView on the saved message scrolls every scrollable ancestor, and
- * overflow:hidden only stops the *user*: it drags nldd-window's .window along
- * and the modal header leaves the box with nothing able to scroll it back.
- * Counting the calls tests that mechanism directly; the header/footer offsets
- * below only catch it once a given viewport makes .window overflow.
+ * overflow:hidden only stops the *user*: it can move what holds the page, with
+ * nothing able to scroll that back. Counting the calls tests that mechanism
+ * directly. The place of the page itself only shows it once that overflows.
  */
 async function watchScrollIntoView(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -193,19 +191,12 @@ function scrollIntoViewCalls(page: Page): Promise<string[]> {
   return page.evaluate(() => (window as unknown as { __sivCalls: string[] }).__sivCalls);
 }
 
-/** The header sits outside the body's scroll region; nothing may move it. */
-async function chrome(dialog: Locator) {
-  return dialog.evaluate((host: HTMLElement) => {
-    const win = (host as HTMLElement & { shadowRoot: ShadowRoot }).shadowRoot.querySelector(
-      '.window',
-    ) as HTMLElement;
-    const header = host.querySelector('header') as HTMLElement;
-    const box = win.getBoundingClientRect();
-    return {
-      windowScrollTop: Math.round(win.scrollTop),
-      headerAbove: Math.round(box.top - header.getBoundingClientRect().top),
-    };
-  });
+/** Where the page sits in the window. Only its content may move. */
+async function place(opened: Locator) {
+  return opened.evaluate((host: HTMLElement) => ({
+    windowScrollTop: window.scrollY,
+    pageTop: Math.round(host.getBoundingClientRect().top),
+  }));
 }
 
 /**
@@ -234,21 +225,17 @@ async function block(group: Locator) {
 }
 
 /**
- * Where the saved message sits in the scrollport that actually holds it, found
- * the way the app finds it. Centred means its middle is at half the height.
+ * Where the saved message sits in what shows of the page, below its bar.
+ * Centred means its middle is at half that height.
  */
-async function savedPlacement(dialog: Locator) {
-  return dialog.evaluate((host: HTMLElement) => {
+async function savedPlacement(opened: Locator) {
+  return opened.evaluate((host: HTMLElement) => {
     const anchor = host.querySelector('li[data-saved="true"]') as HTMLElement;
-    let port: HTMLElement | null = anchor.parentElement;
-    while (port && !['auto', 'scroll'].includes(getComputedStyle(port).overflowY)) {
-      port = port.parentElement;
-    }
     const a = anchor.getBoundingClientRect();
-    const p = (port as HTMLElement).getBoundingClientRect();
+    const top = host.querySelector(':scope > [slot="header"]')!.getBoundingClientRect().bottom;
     return {
-      offCentre: Math.round(Math.abs(a.top + a.height / 2 - p.top - (port as HTMLElement).clientHeight / 2)),
-      fullyVisible: a.top >= p.top && a.bottom <= p.bottom,
+      offCentre: Math.round(Math.abs((a.top + a.bottom - top - window.innerHeight) / 2)),
+      fullyVisible: a.top >= top && a.bottom <= window.innerHeight,
     };
   });
 }
@@ -356,29 +343,31 @@ test('een bericht met thread toont de thread genest in het kanaal, en één pane
   await expect(card).toBeVisible();
   await card.click();
 
-  const dialog = page.locator('nldd-window');
-  await expect(dialog).toBeVisible();
+  const opened = messagePage(page);
+  await expect(opened).toBeVisible();
+
+  const before = await place(opened);
 
   // Both readings are offered, and neither promises the other's messages.
-  const contextBtn = dialog.getByRole('button', { name: /toon eerdere en latere berichten/i });
-  const threadBtn = dialog.getByRole('button', { name: /toon de thread/i });
+  const contextBtn = opened.getByRole('button', { name: /toon eerdere en latere berichten/i });
+  const threadBtn = opened.getByRole('button', { name: /toon de thread/i });
   await expect(contextBtn).toBeVisible();
   await expect(threadBtn).toBeVisible();
 
-  const contextRegion = dialog.locator('[aria-label="Berichten rond het bewaarde bericht"]');
-  const threadRegion = dialog.locator('[aria-label="Thread-berichten"]');
+  const contextRegion = opened.locator('[aria-label="Berichten rond het bewaarde bericht"]');
+  const threadRegion = opened.locator('[aria-label="Thread-berichten"]');
 
   await contextBtn.click();
   await expect(threadRegion).toHaveCount(0);
   await expect(contextRegion).toBeVisible();
   await expect(contextRegion.locator('li[data-saved="true"]')).toBeVisible();
   expect(await scrollIntoViewCalls(page)).toEqual([]);
-  expect(await chrome(dialog)).toEqual({ windowScrollTop: 0, headerAbove: 0 });
+  expect(await place(opened)).toEqual(before);
 
   // The whole point of the window: the message you clicked is what you land on.
   // Measured before anything is expanded - a click of ours scrolls the panel to
   // the button it activates, which is a Playwright move, not the app's.
-  const placed = await savedPlacement(dialog);
+  const placed = await savedPlacement(opened);
   expect(placed.fullyVisible).toBe(true);
   expect(placed.offCentre).toBeLessThanOrEqual(4);
 
@@ -419,15 +408,15 @@ test('een bericht met thread toont de thread genest in het kanaal, en één pane
   await foldRow.click();
   await expect(groupRows).toHaveCount(4);
   await expect(foldRow).toHaveAttribute('aria-expanded', 'true');
-  const opened = await groupRows.evaluateAll((items) =>
+  const unfolded = await groupRows.evaluateAll((items) =>
     items.map((li) => ({
       indented: (li as HTMLElement).dataset.indented === 'true',
       text: (li.textContent ?? '').replace(/\s+/g, ' ').trim(),
     })),
   );
-  expect(opened[0]).toEqual({ indented: false, text: expect.stringContaining('de vraag zelf') });
-  expect(opened[1]).toEqual({ indented: true, text: expect.stringContaining('eerste antwoord') });
-  expect(opened[2]).toEqual({ indented: true, text: expect.stringContaining('tweede antwoord') });
+  expect(unfolded[0]).toEqual({ indented: false, text: expect.stringContaining('de vraag zelf') });
+  expect(unfolded[1]).toEqual({ indented: true, text: expect.stringContaining('eerste antwoord') });
+  expect(unfolded[2]).toEqual({ indented: true, text: expect.stringContaining('tweede antwoord') });
   await expect(groupRows.nth(3).getByRole('button', { name: /2 antwoorden/ })).toBeVisible();
   // The block grew with the group instead of breaking into one box per row.
   expect(await block(group)).toEqual({
@@ -463,16 +452,16 @@ test('een bericht met thread toont de thread genest in het kanaal, en één pane
   expect(threadRows[2]).toContain('tweede antwoord');
   expect(threadRows.join(' ')).not.toContain('kanaalbericht');
   expect(await scrollIntoViewCalls(page)).toEqual([]);
-  expect(await chrome(dialog)).toEqual({ windowScrollTop: 0, headerAbove: 0 });
+  expect(await place(opened)).toEqual(before);
 
   // Closing the thread leaves the message on its own, and the window reopens
   // onto the saved message just as it did the first time.
-  await dialog.getByRole('button', { name: /verberg de thread/i }).click();
+  await opened.getByRole('button', { name: /verberg de thread/i }).click();
   await expect(threadRegion).toHaveCount(0);
-  await expect(dialog.getByText('de vraag zelf')).toBeVisible();
+  await expect(opened.getByText('de vraag zelf')).toBeVisible();
 
   await contextBtn.click();
   await expect(contextRegion.locator('li[data-saved="true"]')).toBeVisible();
   expect(await scrollIntoViewCalls(page)).toEqual([]);
-  expect(await chrome(dialog)).toEqual({ windowScrollTop: 0, headerAbove: 0 });
+  expect(await place(opened)).toEqual(before);
 });

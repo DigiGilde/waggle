@@ -13,7 +13,7 @@ import { expect, test } from './fixtures/stack';
 
 import { ensureCardContentStub } from './fixtures/cardContent';
 import { login } from './fixtures/login';
-import { mainPage } from './fixtures/page';
+import { mainPage, messagePage } from './fixtures/page';
 
 const ACCOUNTS_DELAY_MS = 1500;
 
@@ -171,24 +171,21 @@ test.describe('Onboarding-rondleiding', () => {
     await page.mouse.click(5, 5);
     await page.waitForTimeout(500);
 
-    // Same step, still running, and no card modal opened on top of the page.
+    // Same step, still running, and no message opened.
     await expect(page.locator('nldd-just-in-time-education[active]')).toContainText(
       'Open het gesprek',
     );
     await expect(page.getByRole('button', { name: 'Rondleiding overslaan' })).toBeVisible();
-    expect(await page.locator('nldd-window').count()).toBe(0);
+    expect(await messagePage(page).count()).toBe(0);
 
-    // The callout's own control still moves the tour on, into the card.
+    // The callout's own control still moves the tour on, into the message.
     await closeCallout.click();
-    await expect(page.locator('nldd-window')).toBeVisible();
+    await expect(messagePage(page)).toBeVisible();
     await expect(page.locator('nldd-just-in-time-education[active]')).toContainText(
       'Het gesprek eromheen',
     );
 
-    // And it is on top of that dialog. Both live in the top layer, where the last
-    // promotion wins, so a step lit before showModal() sits under the modal:
-    // visible to every locator, invisible to the user until a Tab re-promotes it.
-    // elementFromPoint is what tells the two apart.
+    // And nothing covers it, which a locator would not notice.
     const topAtCentre = await page.evaluate(() => {
       const host = [...document.querySelectorAll('nldd-just-in-time-education')].find((j) =>
         j.hasAttribute('active'),
@@ -200,6 +197,15 @@ test.describe('Onboarding-rondleiding', () => {
       return el ? el.tagName.toLowerCase() : 'nothing';
     });
     expect(topAtCentre).toBe('nldd-just-in-time-education');
+
+    // Back in the list the tour waits at its step there, and does not open the
+    // message again.
+    await page.getByRole('button', { name: 'Categorieën tonen' }).click();
+    await page.getByRole('link', { name: /^Doe nu/ }).click();
+    await expect(messagePage(page)).toHaveCount(0);
+    await page.waitForTimeout(500);
+    await expect(page.locator('nldd-just-in-time-education[active]')).toContainText('Open het gesprek');
+    expect(await messagePage(page).count()).toBe(0);
 
     await markSeen(page, ['hint.inbox-tour.v1']);
   });

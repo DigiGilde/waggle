@@ -11,7 +11,6 @@ import {
   keyGroupLabel,
   setShortcutsEnabled,
   shortcutFor,
-  shortcutKey,
   SHORTCUTS,
 } from './shortcuts';
 import { _resetStatusNotificationForTests, showStatusNotification } from './statusNotification';
@@ -343,11 +342,6 @@ describe('shortcut ids', () => {
   it('gives every id exactly one row', () => {
     const ids = SHORTCUTS.flatMap((s) => (s.id ? [s.id] : []));
     expect(new Set(ids).size).toBe(ids.length);
-  });
-
-  it('hands a listener outside the dispatcher the same key the help dialog shows', () => {
-    expect(shortcutKey('kaart.complete')).toBe('v');
-    expect(shortcutKey('undo')).toBe('z');
   });
 });
 

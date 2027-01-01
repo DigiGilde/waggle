@@ -51,7 +51,7 @@ export function useMentionPopover(getMap: () => MentionMap): {
 
   // The button's native click already opens the popover; stop the Enter/
   // Space keydown from also bubbling to the card (CardRow @keydown opens
-  // the modal). Do NOT preventDefault - native activation must still fire.
+  // the card). Do NOT preventDefault - native activation must still fire.
   function onKeydown(e: KeyboardEvent) {
     if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
     const el = (e.target as HTMLElement | null)?.closest?.(

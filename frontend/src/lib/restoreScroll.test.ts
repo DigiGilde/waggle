@@ -122,6 +122,55 @@ describe('where a page was left', () => {
   });
 });
 
+describe('the card with focus', () => {
+  const card = (id: string) => `<article data-card-id="${id}" tabindex="0"><button>Openen</button></article>`;
+  afterEach(() => document.body.replaceChildren());
+
+  it('has it again on the way back, also from a button in it', async () => {
+    document.body.innerHTML = card('a') + card('b');
+    document.querySelectorAll('button')[1].focus();
+    const { restoreScroll } = await leaveAndReturn(0);
+    // The list is drawn again.
+    document.body.innerHTML = card('a') + card('b');
+    await restoreScroll(() => true);
+    expect(document.activeElement).toBe(document.querySelector('[data-card-id="b"]'));
+  });
+
+  it('is found by its row where a card has more of them', async () => {
+    const row = (id: string) => `<div data-row-id="${id}" tabindex="-1"><button>Open kaart</button></div>`;
+    document.body.innerHTML = row('a') + row('b');
+    document.querySelectorAll('button')[1].focus();
+    const { restoreScroll } = await leaveAndReturn(0);
+    document.body.innerHTML = row('a') + row('b');
+    await restoreScroll(() => true);
+    expect(document.activeElement).toBe(document.querySelector('[data-row-id="b"]'));
+  });
+
+  it('leaves focus where it is when that card is gone, and when no card had it', async () => {
+    document.body.innerHTML = card('a') + card('b');
+    document.querySelector<HTMLElement>('[data-card-id="b"]')!.focus();
+    const left = await leaveAndReturn(0);
+    document.body.innerHTML = card('a');
+    await left.restoreScroll(() => true);
+    expect(document.activeElement).toBe(document.body);
+
+    await left.open('/a');
+    document.body.innerHTML = card('b');
+    await left.goTo(0, '/');
+    await left.restoreScroll(() => true);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('does not have it while a tour points at it, which would count as that step done', async () => {
+    document.body.innerHTML = card('a');
+    document.querySelector<HTMLElement>('[data-card-id="a"]')!.focus();
+    const { restoreScroll } = await leaveAndReturn(0);
+    document.body.innerHTML = `<nldd-just-in-time-education active>${card('a')}</nldd-just-in-time-education>`;
+    await restoreScroll(() => true);
+    expect(document.activeElement).toBe(document.body);
+  });
+});
+
 describe('the way there', () => {
   let frames: FrameRequestCallback[];
   let current: boolean;

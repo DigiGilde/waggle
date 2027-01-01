@@ -2,10 +2,13 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import { refElement } from '../../lib/refElement';
+import { useUnfolded } from '../../stores/unfoldedMessages';
 import SafeMarkdown from '../SafeMarkdown.vue';
 
 const props = withDefaults(
   defineProps<{
+    /** Of the post it is the text of. */
+    postId: string;
     source: string;
     accountId?: string | null;
     lines?: number;
@@ -16,7 +19,7 @@ const props = withDefaults(
 // The collapsed slice keeps DOMPurify's parse cost bounded; a character cut
 // would split a markdown link.
 const PREVIEW_CHARS = 500;
-const expanded = ref(false);
+const expanded = useUnfolded(() => props.postId);
 const overflows = ref(false);
 const textEl = ref<HTMLElement | null>(null);
 const truncated = computed(() => props.source.length > PREVIEW_CHARS || overflows.value);

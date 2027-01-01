@@ -29,7 +29,7 @@ import {
   type NestedTimeline,
   type TimelineGroup,
 } from '../../lib/nestedTimeline';
-import { centerInScrollport, scrollParent } from '../../lib/scrollport';
+import { centerInScrollport, pageScroller } from '../../lib/scrollport';
 import type { ThreadMessage } from '../../types/api';
 import { cardReactionTarget } from '../composer/reactionTarget';
 import MessageItem from './MessageItem.vue';
@@ -41,7 +41,7 @@ const props = defineProps<{
   channelId?: string;
   permalink?: string | null;
   scheme?: MmScheme;
-  /** Which reading to render. Fixed per instance: the modal mounts one view per panel. */
+  /** Which reading to render. Fixed per instance: a card mounts one view per panel. */
   mode?: 'channel' | 'thread';
   /** Whether the saved post has a thread at all; the card knows, the window does not. */
   hasThread?: boolean;
@@ -102,7 +102,7 @@ const messages = computed<ThreadMessage[]>(() => {
 });
 const currentUser = computed(() => data.value?.pages?.[0]?.current_user ?? null);
 
-// The modal fetches this same query on open, so it is normally a cache hit.
+// CardDetails fetches this same query on mount, so it is normally a cache hit.
 const {
   data: threadData,
   isLoading: threadIsLoading,
@@ -129,15 +129,6 @@ const openedForeign = computed(() =>
   [...expandedIds.value].filter((id) => id !== ownRootId.value),
 );
 const opened = usePostThreads(() => props.cardId, () => openedForeign.value);
-
-// The modal keeps this instance while j/k steps to the next card.
-watch(
-  () => props.cardId,
-  (_id, previous) => {
-    expandedIds.value = new Set();
-    if (enabled.value) queryClient.removeQueries({ queryKey: qk.postThreads(previous) });
-  },
-);
 
 const timeline = computed<NestedTimeline>(() => {
   const options = { expanded: expandedIds.value, threads: opened.value.threads };
@@ -294,12 +285,12 @@ async function loadEarlier(): Promise<void> {
   const hadFocus = document.activeElement === earlierRef.value;
   const hold =
     scrollRef.value?.querySelector('li[data-saved="true"]') ?? scrollRef.value?.querySelector('li');
-  const scroller = scrollParent(scrollRef.value);
+  const scroller = pageScroller(scrollRef.value);
   const top = hold?.getBoundingClientRect().top ?? 0;
   const before = messages.value.length;
   await fetchPreviousPage();
   await nextTick();
-  if (hold && scroller) scroller.scrollTop += hold.getBoundingClientRect().top - top;
+  if (hold) scroller.scrollTop += hold.getBoundingClientRect().top - top;
   afterLoad(before, 'earlier', hadFocus, earlierRef.value);
 }
 
@@ -313,7 +304,7 @@ async function loadLater(): Promise<void> {
 }
 
 // The button unmounts when its direction runs out; without this the browser
-// moves focus to <body>, outside the modal's tab order.
+// moves focus to <body>, and the reader loses their place.
 function afterLoad(
   before: number,
   dir: 'earlier' | 'later',

@@ -215,9 +215,18 @@ page takes `@container page-container`, not `@media`.
 decides which ones show, because `nldd-shell` looks at the outer split view only
 and NLDD hides both sidebars at once, never one. The choice to hide a panel is in
 `stores/hiddenPanels.ts`, and does not count where there is no room for two.
-`components/cards/CategoryPanes.vue` does the same for a page with cards. A page
-that shows cards needs 721px beside its panels: the narrow layout of a card
-follows the width of the window (`max-width: 700px`), not that of the pane.
+`components/cards/CategoryPanes.vue` does the same for a page with cards, with
+`lib/cardPanes.ts`. A page that shows cards needs 721px beside its panels: the
+narrow layout of a card follows the width of the window (`max-width: 700px`),
+not that of the pane. NLDD reads the widths of a split view once, so one whose
+panes change width needs a `:key`.
+
+**A message is a page, not a window**: `routes/Bericht.vue`, under the page it
+was opened from (`/nog-te-doen/backlog/<id>`, `/notities/<id>`). Link to it with
+`messageRoute()` (`lib/messageRoute.ts`), and read `pageOf(route)` for the page
+the reader is on. `lib/restoreScroll.ts` brings them back to the same place, with
+focus on the card (`data-card-id` with a `tabindex`) or the row (`data-row-id`)
+it was on.
 
 **A panel without room comes over the page**, in the one `PanelSheet.vue` of
 `MenuLayout.vue`. `stores/panelSheet.ts` says which one shows. NLDD lets the

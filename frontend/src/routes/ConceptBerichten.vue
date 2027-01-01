@@ -19,21 +19,17 @@ import OwnContentBlock from '../components/overzicht/OwnContentBlock.vue';
 import PageShell from '../components/PageShell.vue';
 import { notificationBus } from '../components/notifications';
 import { serverCrumbFor, type ServerCrumb } from '../composables/useAccountBadge';
-import { useSelectedCard } from '../composables/useSelectedCard';
 import { OVERVIEW_ICON } from '../lib/cardIcons';
 import { discardKeyFor, scheduleDelayedDiscard } from '../lib/delayedDiscard';
 import { channelTargetFromPost } from '../lib/channelLabel';
+import { messageRoute } from '../lib/messageRoute';
 import { mmSchemeFor } from '../lib/mmLinks';
 import { isDraftDiscarding, isDraftPending } from '../lib/pendingDrafts';
 import { formatRelative } from '../lib/timeFormat';
 import { useComposer } from '../stores/composer';
 import type { Card, CardContent, Draft, MattermostSourceData } from '../types/api';
 
-// See NogTeDoen.vue: modal is async-loaded so CodeMirror stays out of the
-// eagerly-loaded shared chunk.
-const CardDetailsModal = defineAsyncComponent(
-  () => import('../components/cards/CardDetailsModal.vue'),
-);
+// Async: it carries the editor.
 const PostvakReplyDialog = defineAsyncComponent(
   () => import('../components/postvak/PostvakReplyDialog.vue'),
 );
@@ -156,11 +152,8 @@ const rows = computed<DraftRow[]>(() =>
   }),
 );
 
-const { selected, open: openCard, close: closeCard } = useSelectedCard(() => [
-  ...(cards.data.value?.items ?? []),
-  ...(readingList.data.value?.items ?? []),
-]);
-
+const route = useRoute();
+const router = useRouter();
 const openReply = ref<PostvakReplyDraft | null>(null);
 
 // A reply draft opens its card, a Postvak reply its thread; the new-message
@@ -168,22 +161,21 @@ const openReply = ref<PostvakReplyDraft | null>(null);
 function openRow(r: DraftRow): void {
   if (r.postvakReply) openReply.value = r.postvakReply;
   else if (r.isNewMessage) composer.open(r.draft.id);
-  else if (r.draft.card_id) openCard(r.draft.card_id);
+  else if (r.draft.card_id) void router.push(messageRoute('drafts', r.draft.card_id));
 }
 
 // A link from outside Waggle opens its concept straight away. `bericht` leaves
 // the URL once handled, so a reload or Back does not open it again.
-const route = useRoute();
-const router = useRouter();
 watch(
   () => ({
     id: route.query.bericht,
     // A cached list may predate the concept: wait for the fetch to settle.
     ready: drafts.isSuccess.value && !drafts.isFetching.value,
   }),
-  ({ id, ready }) => {
+  async ({ id, ready }) => {
     if (typeof id !== 'string' || !ready) return;
-    void router.replace({ query: { ...route.query, bericht: undefined } });
+    // Before it opens: that can be on a page of its own, which back leads here from.
+    await router.replace({ query: { ...route.query, bericht: undefined } });
     const row = rows.value.find((r) => r.draft.id === id);
     if (row) openRow(row);
     else {
@@ -240,6 +232,7 @@ function discardRow(r: DraftRow): void {
       <CardShell
         v-for="r in rows"
         :key="r.key"
+        :data-card-id="r.draft.card_id ?? undefined"
         role="article"
         :aria-label="r.isNewMessage ? 'Concept: nieuw bericht' : r.postvakReply ? `Concept: ${r.targetLabel}` : r.author ? `Concept voor bericht van ${r.author}` : 'Concept'"
         tabindex="0"
@@ -312,11 +305,6 @@ function discardRow(r: DraftRow): void {
         </div>
       </CardShell>
     </OverzichtShell>
-    <CardDetailsModal
-      v-if="selected"
-      :card="selected"
-      :on-close="closeCard"
-    />
     <PostvakReplyDialog
       v-if="openReply"
       :draft="openReply"

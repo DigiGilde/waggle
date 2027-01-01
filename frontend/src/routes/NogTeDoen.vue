@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { computed, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { useQueryClient } from '@tanstack/vue-query';
 
 import { useAccounts, useCards, useMe, useReadingList } from '../api/hooks';
 import { useCardsContent } from '../api/cardContent';
 import { prefetchMentionsForCards } from '../api/mentions';
-import { useSelectedCard } from '../composables/useSelectedCard';
 import { useHint } from '../composables/useHint';
+import { useStepUp } from '../composables/useStepUp';
 import EmptyState from '../components/cards/EmptyState.vue';
 import CardListView from '../components/cards/CardListView.vue';
 import CategoryPanes from '../components/cards/CategoryPanes.vue';
@@ -15,18 +15,18 @@ import RetentionIntroBanner from '../components/RetentionIntroBanner.vue';
 import SearchButton from '../components/cards/SearchButton.vue';
 import SkipTourButton from '../components/hints/SkipTourButton.vue';
 import { nogTeDoenCardListConfig, sectionBySlug } from '../components/cards/cardListConfig';
+import { messageRoute, openMessageId } from '../lib/messageRoute';
 import { ONBOARDING_CARD_ID, buildOnboardingCard } from '../lib/onboardingCard';
-import { mainScroller } from '../lib/scrollport';
-
-// Lazy-load the modal: defers CodeMirror and the rest of the composer stack
-// until the user actually opens a card. Trims about half of the
-// initial-paint JS for both NogTeDoen and ReadingList routes.
-const CardDetailsModal = defineAsyncComponent(
-  () => import('../components/cards/CardDetailsModal.vue'),
-);
 
 const route = useRoute();
+const router = useRouter();
 const category = computed(() => sectionBySlug(nogTeDoenCardListConfig, route.params.category));
+const openId = computed(() => openMessageId(route));
+const query = ref('');
+
+function openMessage(id: string): void {
+  void router.push(messageRoute('nog-te-doen', id, category.value.slug));
+}
 
 const cards = useCards();
 // Reading-list cards aren't sectioned in the focus-view, but their data is
@@ -60,13 +60,8 @@ const mmConnected = computed(() =>
 );
 const hasCards = computed(() => (cards.data.value?.items.length ?? 0) > 0);
 
-const { selected, open: openCard, close: closeCard } = useSelectedCard(() => [
-  ...listCards.value,
-  ...(readingList.data.value?.items ?? []),
-]);
-
 const tour = useHint('hint.inbox-tour.v1');
-// 1=categories, 2=card actions, 3=open card, 4-7 inside the card modal.
+// 1=categories, 2=card actions, 3=open card, 4-7 on the page of the card.
 const LAST_STEP = 7;
 const tourStep = ref(1);
 
@@ -105,44 +100,25 @@ const completedTotal = computed(() => {
   return list.total - activeLoaded;
 });
 
-// Steps 4-7 live inside the card, 1-3 in the list, so the tour has to follow the
-// user across that line: open a card of your own on step 2 and there is nothing
-// left to see, while the skip button says a tour is still running.
-let ending = false;
-watch(selected, (card) => {
-  if (!tourRunning.value || ending) return;
-  if (card && tourStep.value < 4) tourStep.value = 4;
-  else if (!card && tourStep.value >= 4) tourStep.value = 3;
-});
-
-// Back leaves the card too, as it does when it leads to another page. The step
-// before the card is where the tour goes on. At once: the demo card goes from
-// the list with the tour, and an open card that is not in it gets fetched.
-watch(category, () => {
-  closeCard();
-  if (tourStep.value >= 4) tourStep.value = 3;
-}, { flush: 'sync' });
-
-// Completing scrolls you back to the top; skipping leaves the page where it is.
-// Either way the demo card and its modal go away.
-function endTour(scrollUp: boolean) {
-  ending = true;
-  if (selected.value) closeCard();
-  tour.dismiss();
-  if (!scrollUp) return;
-  // Closing a coach-mark hands focus back to its control and the browser scrolls that
-  // into view, so drop the focus first and scroll after.
-  setTimeout(() => {
-    (document.activeElement as HTMLElement | null)?.blur();
-    mainScroller().scrollTo({ top: 0, behavior: 'smooth' });
-  }, 50);
-}
+// Steps 4-7 are on the page of a card, 1-3 in the list, so the tour has to follow
+// the user across that line: open a card of your own on step 2 and there is
+// nothing left to see, while the skip button says a tour is still running. The
+// demo card goes with the tour, also when its page is opened without one.
+const stepUp = useStepUp();
+watch([openId, tourRunning, tour.isKnown], ([id, running, isKnown]) => {
+  if (running) {
+    if (id && tourStep.value < 4) tourStep.value = 4;
+    else if (!id && tourStep.value >= 4) tourStep.value = 3;
+  } else if (id === ONBOARDING_CARD_ID && isKnown && !tour.active.value) {
+    stepUp({ name: 'nog-te-doen' });
+  }
+}, { immediate: true });
 
 function advance() {
-  if (tourStep.value >= LAST_STEP) return endTour(true);
+  if (tourStep.value >= LAST_STEP) return tour.dismiss();
   tourStep.value += 1;
-  // Step 4 lives inside the card, so open it on the tour's behalf.
-  if (tourStep.value === 4) openCard(ONBOARDING_CARD_ID);
+  // Step 4 is on the page of the card, so open it on the tour's behalf.
+  if (tourStep.value === 4) openMessage(ONBOARDING_CARD_ID);
 }
 
 function onStepClose() {
@@ -155,10 +131,15 @@ function onStepClose() {
     title="Nog te doen"
     :config="nogTeDoenCardListConfig"
     :category="category"
-    :cards="cards.data.value?.items"
+    :cards="cards.data.value && listCards"
+    :content="cardContent"
+    :query="query"
+    :open-id="openId"
     :completed-total="completedTotal"
     :hint-active="categoryHintActive"
+    :tour-step="tourRunning ? tourStep : undefined"
     @hint-close="onStepClose"
+    @tour-close="onStepClose"
   >
     <template
       v-if="!cards.isLoading.value && hasCards"
@@ -175,6 +156,7 @@ function onStepClose() {
     <EmptyState v-else-if="!hasCards && !mmConnected" />
     <CardListView
       v-else
+      v-model:query="query"
       :cards="listCards"
       :context-cards="readingList.data.value?.items ?? []"
       :content="cardContent"
@@ -182,21 +164,15 @@ function onStepClose() {
       :category="category"
       :actions-hint-active="actionsHintActive"
       :row-hint-active="rowHintActive"
-      @open-card="openCard"
+      @open-card="openMessage"
       @actions-hint-close="onStepClose"
       @row-hint-close="onStepClose"
     />
-    <CardDetailsModal
-      v-if="selected"
-      :card="selected"
-      :tour-step="tourRunning ? tourStep : undefined"
-      @close="closeCard"
-      @tour-close="onStepClose"
-      @step="openCard"
-    />
-    <SkipTourButton
+    <template
       v-if="tourRunning"
-      @skip="endTour(false)"
-    />
+      #dock
+    >
+      <SkipTourButton @skip="tour.dismiss()" />
+    </template>
   </CategoryPanes>
 </template>

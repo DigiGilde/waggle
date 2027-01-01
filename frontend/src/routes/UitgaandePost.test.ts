@@ -6,21 +6,16 @@ import type { Card, ScheduledPost } from '../types/api';
 
 vi.mock('../composables/useStepUp', () => ({ useStepUp: () => vi.fn() }));
 
-vi.mock('../components/cards/CardDetailsModal.vue', () => ({
-  default: { name: 'CardDetailsModal', props: ['card'], template: '<div />' },
-}));
+const route = { name: 'outbox' };
+const push = vi.fn();
+vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ push }) }));
 
-vi.mock('../composables/useSelectedCard', () => ({
-  useSelectedCard: vi.fn(() => ({
-    selectedId: ref(null),
-    selected: ref(null),
-    open: openCard,
-    close: vi.fn(),
-  })),
-}));
-
+let openCard: (id: string) => void;
 vi.mock('../composables/useOpenStoppedPost', () => ({
-  useOpenStoppedPost: () => ({ open: vi.fn(), isOpening: () => false }),
+  useOpenStoppedPost: (open: typeof openCard) => {
+    openCard = open;
+    return { open: vi.fn(), isOpening: () => false };
+  },
 }));
 vi.mock('../composables/useDismissStoppedPost', () => ({
   useDismissStoppedPost: () => ({ dismiss: vi.fn() }),
@@ -73,7 +68,6 @@ const cardsData = ref<{ items: Card[]; total: number; has_more: boolean }>({
   has_more: false,
 });
 const cancelMutate = vi.fn();
-const openCard = vi.fn();
 
 vi.mock('../api/outgoingPosts', () => ({
   useOutbox: vi.fn(() => ({ data: outboxData, isLoading: ref(false), isError: ref(false) })),
@@ -123,7 +117,8 @@ async function clickEdit(post: ScheduledPost) {
 describe('UitgaandePost edit', () => {
   beforeEach(() => {
     cancelMutate.mockReset();
-    openCard.mockReset();
+    push.mockReset();
+    route.name = 'outbox';
     cardsData.value = { items: [], total: 0, has_more: false };
   });
 
@@ -146,7 +141,7 @@ describe('UitgaandePost edit', () => {
 
     expect(wrapper.findComponent({ name: 'ScheduledPostEditDialog' }).props('post')).toEqual(post);
     expect(cancelMutate).not.toHaveBeenCalled();
-    expect(openCard).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
   });
 
   it('closing the dialog unmounts it', async () => {
@@ -155,5 +150,24 @@ describe('UitgaandePost edit', () => {
     (dialog.props('onClose') as () => void)();
     await flushPromises();
     expect(wrapper.findComponent({ name: 'ScheduledPostEditDialog' }).exists()).toBe(false);
+  });
+});
+
+describe('UitgaandePost message of a stopped post', () => {
+  beforeEach(() => {
+    push.mockReset();
+    route.name = 'outbox';
+    mount(UitgaandePost);
+  });
+
+  it('opens on a page of its own', () => {
+    openCard('card-1');
+    expect(push).toHaveBeenCalledExactlyOnceWith({ name: 'outbox-message', params: { cardId: 'card-1' } });
+  });
+
+  it('does not take the reader back from where they went in the meantime', () => {
+    route.name = 'postvak';
+    openCard('card-1');
+    expect(push).not.toHaveBeenCalled();
   });
 });

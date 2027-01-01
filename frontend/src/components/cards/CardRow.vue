@@ -10,6 +10,7 @@ import {
 import { cardBodyPlaceholder } from '../../lib/cardBodyPlaceholder';
 import { copyMmLink } from '../../stores/copyLink';
 import { requestReplyFocus } from '../../stores/replyFocus';
+import { useUnfolded } from '../../stores/unfoldedMessages';
 import { ACTION_ICON, STAGE_ICON } from '../../lib/cardIcons';
 import {
   useCancelCleanup, useMarkViewed, usePatchCard, useRetryCleanup, useSettings,
@@ -286,8 +287,8 @@ interface TrackSnapshot {
   completed_at: string | null;
 }
 
-// 'w': follows CardActions.vue's moveToReadingList/returnToTodo (the modal's
-// track-switch button), not config.quickActions - it is deliberately always
+// 'w': follows CardActions.vue's moveToReadingList/returnToTodo (the track-switch
+// button on the page of the card), not config.quickActions - it is deliberately always
 // available, unlike the todo view's "Naar leeslijst" quick action (isNew only).
 function switchTrack(): boolean {
   if (isDemo.value) return false;
@@ -319,8 +320,8 @@ function switchTrack(): boolean {
   return true;
 }
 
-// 'r': opens the card's own detail modal, cursor already in the reply field.
-// CardDetailsModal only renders ReplyComposer for card.source === 'mattermost',
+// 'r': opens the page of the card, cursor already in the reply field.
+// CardDetails only renders ReplyComposer for card.source === 'mattermost',
 // hence "not consumed" for other sources. No notification, no focus advance:
 // nothing has changed about the card.
 function openForReply(): boolean {
@@ -383,7 +384,7 @@ function onRowKey(e: KeyboardEvent) {
 // Reading-list body clamp
 // ---------------------------------------------------------------------------
 
-const expanded = ref(false);
+const expanded = useUnfolded(() => props.card.id);
 const clamped = ref(false);
 const bodyElRef = ref<HTMLElement | null>(null);
 

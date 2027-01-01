@@ -10,6 +10,7 @@ export const PANEL_NAME = {
   teams: 'Teams',
   channels: 'Kanalen',
   categories: 'Categorieën',
+  messages: 'Berichten',
 } as const;
 
 export type PanelId = keyof typeof PANEL_NAME;

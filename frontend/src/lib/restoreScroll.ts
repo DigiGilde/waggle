@@ -1,7 +1,8 @@
 /**
  * Back, forward and a reload return to where the reader was. Beside the menu a
  * page scrolls in a pane of its own, which neither the browser nor vue-router
- * keeps a position for.
+ * keeps a position for. Back and forward also return focus to the card it was
+ * on, such as the one that opened the page they lead back from.
  *
  * A route renders ahead of the rows its NLDD lists draw, so the page is too
  * short at first, and a position past its end is clamped to it.
@@ -20,6 +21,11 @@ const READER_INPUT = ['wheel', 'touchmove', 'keydown', 'pointerdown'] as const;
 
 /** Per history entry, under the number vue-router gives it. */
 let places: Record<string, number> = {};
+/**
+ * The same for the card with focus, or the row (`data-row-id`) where one card
+ * can have more of them. Not kept for a reload, which starts at the top.
+ */
+const focusedCards = new Map<string, string>();
 let entry = '';
 
 function currentEntry(): string {
@@ -39,6 +45,9 @@ export function rememberScroll(router: Router): void {
   places = load();
   const note = () => {
     places[entry] = mainScroller().scrollTop;
+    const card = document.activeElement?.closest<HTMLElement>('[data-card-id][tabindex], [data-row-id]');
+    if (card) focusedCards.set(entry, (card.dataset.cardId ?? card.dataset.rowId)!);
+    else focusedCards.delete(entry);
   };
   router.beforeResolve((_to, from) => {
     if (from.matched.length > 0) note();
@@ -60,12 +69,22 @@ function nextFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
 
+/** One that is gone leaves focus to go to the title of the page. */
+function restoreFocus(): void {
+  const id = CSS.escape(focusedCards.get(entry) ?? '');
+  const card = id && document.querySelector<HTMLElement>(`[data-card-id="${id}"][tabindex], [data-row-id="${id}"]`);
+  // A tour counts focus in what it points at as that step done, and would move on.
+  if (!card || card.closest('nldd-just-in-time-education[active]')) return;
+  card.focus({ preventScroll: true });
+}
+
 /**
  * Follows the page to where it was left while it grows, until it is there and
  * has stopped growing, or MAX_FRAMES have passed. It stops once the reader
  * moves the page or goes on to another one (`isCurrent`).
  */
 export async function restoreScroll(isCurrent: () => boolean): Promise<void> {
+  restoreFocus();
   const top = places[entry] ?? 0;
   if (top === 0) {
     mainScroller().scrollTop = 0;

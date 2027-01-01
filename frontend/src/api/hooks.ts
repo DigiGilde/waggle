@@ -29,6 +29,8 @@ import { api } from './client';
 export const qk = {
   me: ['auth', 'me'] as const,
   cards: ['cards'] as const,
+  /** Not under `cards`: what is there are lists. */
+  card: (cardId: string) => ['card', cardId] as const,
   readingList: ['reading-list'] as const,
   accounts: ['accounts'] as const,
   settings: ['settings'] as const,
@@ -200,6 +202,9 @@ export function usePatchCard() {
 
       return { prevCards, prevReading };
     },
+    onSuccess: (updated) => {
+      qc.setQueryData<Card>(qk.card(updated.id), (old) => old && updated);
+    },
     onError: (_err, _args, ctx) => {
       // Restore snapshots on failure. Per-mutation context keeps concurrent
       // patches isolated (TanStack creates a fresh ctx for each mutation).
@@ -303,6 +308,7 @@ export function useUpdateNotes() {
         qc.setQueriesData<CardList | undefined>({ queryKey }, applyNotes);
         if (racing) void qc.invalidateQueries({ queryKey });
       }
+      qc.setQueryData<Card>(qk.card(updated.id), (old) => old && updated);
     },
   });
 }
@@ -414,15 +420,12 @@ export function useMarkHintSeen() {
   });
 }
 
-// cardId/enabled are getters, not plain values: the card-details modal keeps
-// the same component instance while stepping with j/k, so a captured-once id
-// would keep fetching the previous card's thread.
 export function useThread(
   cardId: () => string,
   enabled: () => boolean,
 ): UseQueryReturnType<ThreadResponse, Error> {
   // Thread endpoint is expensive (4 MM API calls). Within 5 min we reuse the
-  // cache so reopening the modal is fast; gcTime: Infinity so data does not
+  // cache so reopening the card is fast. gcTime: Infinity, so data does not
   // disappear while the app is open.
   return useQuery(() => ({
     queryKey: qk.thread(cardId()),

@@ -31,6 +31,8 @@ const props = defineProps<{
   canHide: boolean;
   /** The hidden panels to bring back from here. */
   hiddenPanels: PanelId[];
+  /** The one before it, where that has no room and comes over the page. */
+  sheetPanel?: PanelId;
 }>();
 /** To a parent without an address. */
 const emit = defineEmits<{ back: [] }>();
@@ -88,7 +90,7 @@ function goBack(): void {
       layout="row"
     >
       <nldd-container
-        v-if="before.length > 0"
+        v-if="before.length > 0 || sheetPanel"
         layout="row"
         width="fit-content"
         padding-top="6"
@@ -96,6 +98,7 @@ function goBack(): void {
       >
         <ShowPanelButtons
           :panels="before"
+          :sheets="sheetPanel && [sheetPanel]"
           in-panel
         />
       </nldd-container>

@@ -1,9 +1,9 @@
 <!--
-  Strip rendered above the composer in CardView modal. Shows the
-  posts of THIS card that still have to go out, with inline actions per row.
+  Strip rendered above the composer of a card. Shows the posts of THIS card
+  that still have to go out, with inline actions per row.
 
-  Hidden when no scheduled posts exist (no visual noise). Not a dialog itself -
-  it renders inline inside the CardView modal, so no focus-trap here.
+  Hidden when no scheduled posts exist (no visual noise). Not a dialog:
+  it renders inline, so no focus-trap here.
 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue';
@@ -67,6 +67,7 @@ const editing = ref<ScheduledPost | null>(null);
             />
             <ExpandableMessage
               v-if="p.content.trim()"
+              :post-id="p.id"
               :source="p.content"
               :account-id="p.account_id"
               :lines="1"

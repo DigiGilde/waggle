@@ -28,8 +28,8 @@ export async function showInSheet(panel: PanelId, row?: string): Promise<void> {
 let afterClose: (() => void) | undefined;
 
 /**
- * What opens a window of its own goes in `then`: a window gives focus back to
- * what had it before, which has to be on the page by then and not in the sheet.
+ * What moves focus by itself goes in `then`, such as a window, which gives it
+ * back to what had it before: nothing behind the sheet can have it.
  */
 export function closeSheet(then?: () => void): void {
   afterClose = then;
