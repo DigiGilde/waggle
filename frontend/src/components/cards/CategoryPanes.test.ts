@@ -6,7 +6,7 @@ import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 vi.mock('../PageShell.vue', () => ({
   default: {
     name: 'PageShell',
-    props: ['title', 'parent', 'hiddenPanels'],
+    props: ['title', 'parent', 'hiddenPanels', 'sheetPanel'],
     template: '<div slot="main"><slot name="toolbar" /><slot /></div>',
   },
 }));
@@ -14,7 +14,9 @@ vi.mock('../PageShell.vue', () => ({
 import { installDocumentTitle } from '../../lib/documentTitle';
 import { hidePanel, PANEL_NAME, type PanelId } from '../../stores/hiddenPanels';
 import { setSideBySide } from '../../stores/menuPanel';
+import { isSheetOpen, openSheet, sheetPanel } from '../../stores/panelSheet';
 import type { Card } from '../../types/api';
+import { click, sheet, step, stepBack, TestSheet } from '../panels/testSheet';
 import { nogTeDoenCardListConfig, readingListCardListConfig, sectionBySlug } from './cardListConfig';
 import CategoryPanes from './CategoryPanes.vue';
 
@@ -52,10 +54,12 @@ describe('CategoryPanes', () => {
   beforeEach(() => {
     for (const id of Object.keys(PANEL_NAME) as PanelId[]) hidePanel(id, false);
     setSideBySide(true);
+    isSheetOpen.value = false;
     router = createRouter({
       history: createMemoryHistory(),
       routes: [
         { path: '/nog-te-doen/:category?', name: 'nog-te-doen', component: { template: '<i />' }, meta: { title: 'Nog te doen' } },
+        { path: '/leeslijst/:category?', name: 'reading-list', component: { template: '<i />' } },
         { path: '/', component: { template: '<i />' } },
       ],
     });
@@ -161,15 +165,51 @@ describe('CategoryPanes', () => {
     expect(shell(panes).hiddenPanels).toEqual(['menu', 'categories']);
   });
 
-  it('goes where there is no room beside the page, and leaves a way to all of them', async () => {
-    const panes = await mountPanes({ category: BACKLOG });
-    await measure(BOTH);
-    expect(panel(panes).exists()).toBe(true);
-    await measure(BOTH - 1);
-    expect(panel(panes).exists()).toBe(false);
-    expect(shell(panes)).toMatchObject({ hiddenPanels: [], parent: { text: 'Nog te doen' } });
-    await panes.setProps({ category: undefined });
-    expect(shell(panes).parent).toBeUndefined();
+  describe('without room beside the page', () => {
+    async function openOver(props?: Record<string, unknown>) {
+      mount(TestSheet, { global: { plugins: [router] } });
+      const panes = await mountPanes(props);
+      await measure(BOTH - 1);
+      openSheet('categories');
+      await flushPromises();
+      return panes;
+    }
+
+    it('leaves it to the button of the page', async () => {
+      const panes = await mountPanes({ category: BACKLOG });
+      await measure(BOTH);
+      expect(panel(panes).exists()).toBe(true);
+      expect(shell(panes).sheetPanel).toBeUndefined();
+      await measure(BOTH - 1);
+      expect(panel(panes).exists()).toBe(false);
+      expect(shell(panes)).toMatchObject({ hiddenPanels: [], parent: undefined, sheetPanel: 'categories' });
+    });
+
+    it('comes over the page, and goes for the one that is picked', async () => {
+      await openOver();
+      expect(step().querySelectorAll('nldd-list-item')).toHaveLength(6);
+      expect(step().querySelector('nldd-top-title-bar')!.hasAttribute('back-text')).toBe(false);
+      await click(step().querySelector('nldd-list-item[href="/nog-te-doen/backlog"]')!);
+      expect(isSheetOpen.value).toBe(false);
+      expect(router.currentRoute.value.path).toBe('/nog-te-doen/backlog');
+    });
+
+    it('leads back to the menu where that is not beside the page', async () => {
+      setSideBySide(false);
+      await openOver();
+      expect(step().querySelector('nldd-top-title-bar')!.getAttribute('back-text')).toBe('Menu');
+      await stepBack();
+      expect(sheetPanel.value).toBe('menu');
+      expect(isSheetOpen.value).toBe(true);
+      expect(sheet().querySelector('nldd-list-item')).toBeNull();
+    });
+
+    it('closes once there is room for it beside the page', async () => {
+      const panes = await openOver();
+      await measure(BOTH);
+      expect(isSheetOpen.value).toBe(false);
+      expect(panel(panes).exists()).toBe(true);
+    });
   });
 });
 

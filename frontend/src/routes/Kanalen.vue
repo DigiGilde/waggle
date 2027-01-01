@@ -6,51 +6,26 @@
 -->
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRouter } from 'vue-router';
 
-import { useAllTargets } from '../api/mmCompose';
 import ChannelsPanel from '../components/channel/ChannelsPanel.vue';
 import ChannelView from '../components/channel/ChannelView.vue';
 import TeamsPanel from '../components/channel/TeamsPanel.vue';
+import { useChannelGroups } from '../components/channel/useChannelGroups';
 import { PAGE_SIZE } from '../components/channel/useMoreRows';
 import PageBanners from '../components/PageBanners.vue';
 import { useWidth } from '../composables/useWidth';
-import { groupChannels } from '../lib/channelGroups';
 import { channelPanes } from '../lib/channelPanes';
-import { teamRoute } from '../lib/channelRows';
 import { hidePanel, isPanelHidden, type PanelId } from '../stores/hiddenPanels';
 import { menuBesidePage, widthBesideMenu } from '../stores/menuPanel';
 import { useSearchOverlay } from '../stores/searchOverlay';
 
-const route = useRoute();
 const router = useRouter();
-const targets = useAllTargets();
-
-const picked = computed(() => {
-  if (route.name === 'channel') return 'channel';
-  return route.name === 'channel-team' ? 'team' : 'nothing';
-});
-const accountId = computed(() => String(route.params.accountId));
-const channelId = computed(() => String(route.params.channelId));
-
-const groups = computed(() => groupChannels(targets.value.items, targets.value.accounts));
-const openChannel = computed(() =>
-  picked.value === 'channel'
-    ? targets.value.items.find((t) => t.accountId === accountId.value && t.channel_id === channelId.value)
-    : undefined,
-);
-const openGroup = computed(() => {
-  if (picked.value === 'team') return groups.value.find((g) => g.key === `${accountId.value}:${String(route.params.team)}`);
-  return openChannel.value && groups.value.find((g) => g.items.includes(openChannel.value!));
-});
-const groupState = computed(() => {
-  if (openGroup.value) return 'ready';
-  if (targets.value.isLoading || targets.value.pendingAccountIds.includes(accountId.value)) return 'loading';
-  return targets.value.accountErrors.some((e) => e.accountId === accountId.value) ? 'failed' : 'not-found';
-});
+const { targets, picked, accountId, channelId, groups, openChannel, openGroup, groupState } = useChannelGroups();
 
 const query = ref('');
 const matchLimit = ref(PAGE_SIZE);
+/** How far each team's list was opened. */
 const channelLimits = ref<Record<string, number>>({});
 const channelLimit = computed({
   get: () => channelLimits.value[openGroup.value?.key ?? ''] ?? PAGE_SIZE,
@@ -82,14 +57,11 @@ const channelsParent = computed(() => {
   const canBeSeen = shown.includes('teams') || Object.values(buttons).flat().includes('teams');
   return canBeSeen ? undefined : { text: 'Teams', to: TEAMS };
 });
-const channelParent = computed(() => {
+
+/** What stands beside the channel where there is room. */
+const sheetPanel = computed<PanelId | undefined>(() => {
   if (!isAlone.value) return undefined;
-  // A match in the search leads back to the search. History has no memory of its own that Vue sees change.
-  void route.fullPath;
-  const fromSearch = router.options.history.state.back === router.resolve(TEAMS).href;
-  return openGroup.value && !fromSearch
-    ? { text: openGroup.value.label, to: teamRoute(openGroup.value) }
-    : { text: 'Kanalen', to: TEAMS };
+  return ['ready', 'loading'].includes(groupState.value) ? 'channels' : 'teams';
 });
 
 // "/" opens the list filter elsewhere. Here the search over all channels is the filter.
@@ -154,8 +126,8 @@ watch(
         :key="`${accountId}-${channelId}`"
         :account-id="accountId"
         :channel-id="channelId"
-        :parent="channelParent"
         :hidden-panels="panes.buttons.main"
+        :sheet-panel="sheetPanel"
       />
       <nldd-page
         v-else

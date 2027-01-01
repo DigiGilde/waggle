@@ -6,6 +6,7 @@ import { DISCARD_UNDO_WINDOW_MS, discardKeyFor } from '../lib/delayedDiscard';
 import { _resetPendingDraftsForTests } from '../lib/pendingDrafts';
 import { notificationBus, useNotificationList } from '../components/notifications';
 import { useComposer } from '../stores/composer';
+import { setSideBySide } from '../stores/menuPanel';
 import type { Card, CardContent, Draft } from '../types/api';
 
 const { route, replace } = vi.hoisted(() => ({
@@ -124,6 +125,9 @@ const newMessageDraft = makeDraft({
   content: 'Nieuw-bericht-tekst',
   channel_display_name: 'algemeen',
 });
+
+// The menu is beside it, so the page has no button for that.
+beforeEach(() => setSideBySide(true));
 
 describe('ConceptBerichten discard', () => {
   beforeEach(() => {

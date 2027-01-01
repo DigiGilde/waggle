@@ -11,7 +11,7 @@ import type {
   ThreadPostsResponse,
 } from '../../src/types/api';
 import { login } from './fixtures/login';
-import { mainPage, scrollPageBy, scrollPageTo, scrollTop } from './fixtures/page';
+import { mainPage, scrollPageBy, scrollPageTo, scrollTop, sheet } from './fixtures/page';
 import { expect, test } from './fixtures/stack';
 
 const PAGE_SIZE = 30;
@@ -220,20 +220,28 @@ test.describe('on a phone', () => {
     await expect(post(page, 'm45')).toBeInViewport({ ratio: 1 });
   });
 
-  test('the way back to the list stays in view, also from a link', async ({ page }) => {
+  test('the way to another channel stays in view, and comes over the page', async ({ page }) => {
     await stubChannel(page);
     await page.goto('/kanalen/a1/ch-1');
     await settledTop(post(page, 'm45'));
 
-    const back = page.getByRole('button', { name: 'Digitale Overheid', exact: true });
-    await expect(back).toBeInViewport({ ratio: 1 });
+    const channels = page.getByRole('button', { name: 'Kanalen tonen' });
+    await expect(channels).toBeInViewport({ ratio: 1 });
     await expect(page.locator('nldd-top-title-bar').getByText('algemeen', { exact: true })).toBeInViewport();
     // One heading for a screen reader, whichever of the two is drawn.
     await expect(page.getByRole('heading', { name: 'algemeen', exact: true })).toHaveCount(1);
 
-    await back.tap();
-    await expect(page).toHaveURL(/\/kanalen\/a1\/team\/t1$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Digitale Overheid' })).toBeVisible();
+    const before = await scrollTop(page);
+    await channels.tap();
+    await expect(sheet(page).getByRole('link', { name: /algemeen/ })).toHaveAttribute('aria-current', 'page');
+    // A list that ends before the sheet does, where the page would scroll on.
+    for (const y of [400, 20]) {
+      await page.mouse.move(195, y);
+      for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -900);
+    }
+    await page.keyboard.press('Escape');
+    await expect(sheet(page)).toHaveCount(0);
+    expect(await scrollTop(page)).toBe(before);
   });
 
   test('an attachment passes under the bar', async ({ page }) => {
@@ -245,9 +253,8 @@ test.describe('on a phone', () => {
     const file = post(page, 'm30').locator('nldd-button').filter({ hasText: 'verslag.pdf' });
     await settledTop(post(page, 'm45'));
 
-    // Its middle at the height of the back button.
-    const back = (await page.getByRole('button', { name: 'Digitale Overheid', exact: true }).boundingBox())!;
-    const y = back.y + back.height / 2;
+    const bar = (await page.locator('nldd-top-title-bar').boundingBox())!;
+    const y = bar.y + bar.height / 2;
     await file.evaluate((el, at) => {
       const box = el.getBoundingClientRect();
       window.scrollBy({ top: box.top + box.height / 2 - at, behavior: 'instant' });

@@ -175,28 +175,18 @@ describe('ChannelView', () => {
     expect(document.title).toBe('Kanaal - Waggle');
   });
 
-  describe('the way back', () => {
+  describe('the panels beside it', () => {
     const barOf = (props: Partial<InstanceType<typeof ChannelView>['$props']>) =>
       mount(ChannelView, { props: { accountId: 'a1', channelId: 'c1', hiddenPanels: [], ...props } });
 
-    // Dispatched on the bar itself: it carries the listener.
-    it('leads to what the channel was picked from', () => {
-      const parent = { text: 'Digitale Overheid', to: { name: 'channel-team' } };
-      const bar = barOf({ parent }).get('nldd-top-title-bar');
-      expect(bar.attributes('back-text')).toBe('Digitale Overheid');
-      bar.element.dispatchEvent(new CustomEvent('back'));
-      expect(push).toHaveBeenCalledExactlyOnceWith(parent.to);
-    });
-
-    it('stays there for a channel that could not be loaded', () => {
-      history.error.value = new ApiError(404, 'not_found', 'weg');
-      const bar = barOf({ parent: { text: 'Kanalen', to: { name: 'channels' } } }).get('nldd-top-title-bar');
-      expect(bar.attributes('back-text')).toBe('Kanalen');
-    });
-
     it('has the panels that were hidden', () => {
       const button = barOf({ hiddenPanels: ['teams', 'channels'] }).get('[slot="header"] [data-panel-button]');
-      expect(button.attributes('data-panel-button')).toBe('teams channels');
+      expect(button.attributes('data-panel-button')).toBe('menu teams channels');
+    });
+
+    it('has the one it has no room for', () => {
+      const button = barOf({ sheetPanel: 'channels' }).get('[slot="header"] [data-panel-button]');
+      expect(button.attributes('data-panel-button')).toBe('channels');
     });
   });
 

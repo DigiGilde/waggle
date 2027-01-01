@@ -1,14 +1,17 @@
 <!--
   A panel between the menu and the page, with a list in the default slot. On a
-  narrow screen it is a page of its own.
+  narrow screen it is a page of its own, or comes over the page in a PanelSheet.
 -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { RouteLocationRaw } from 'vue-router';
 
 import { useStepUp } from '../../composables/useStepUp';
+import { ACTION_ICON } from '../../lib/cardIcons';
 import { PAGE_TITLE_ID } from '../../lib/pageFocus';
+import { useComposer } from '../../stores/composer';
 import type { PanelId } from '../../stores/hiddenPanels';
+import { closeSheet } from '../../stores/panelSheet';
 import PageShell from '../PageShell.vue';
 import HidePanelButton from './HidePanelButton.vue';
 import ShowPanelButtons from './ShowPanelButtons.vue';
@@ -17,26 +20,31 @@ const props = defineProps<{
   panel: PanelId;
   title: string;
   supportingText?: string;
-  /** Which of the two places beside a page it takes. */
-  place: 'primary-sidebar' | 'secondary-sidebar';
+  /** Which of the two places beside a page it takes, or that it is in a PanelSheet. */
+  place: 'primary-sidebar' | 'secondary-sidebar' | 'sheet';
   /** Whether it has the screen to itself. */
   isPage: boolean;
   /** Whether it holds what the address stands for, so that its title is the h1. */
   isOpened: boolean;
   /** The one before it, while that is out of view for lack of room. */
-  parent?: { text: string; to: RouteLocationRaw };
+  parent?: { text: string; to?: RouteLocationRaw };
   canHide: boolean;
   /** The hidden panels to bring back from here. */
   hiddenPanels: PanelId[];
 }>();
+/** To a parent without an address. */
+const emit = defineEmits<{ back: [] }>();
 
+const inSheet = computed(() => props.place === 'sheet');
 // Focus goes here when the panel is opened: the title in the bar cannot have it,
 // and from outside the page the keys that scroll do nothing.
 const openedAs = computed(() => (props.isOpened ? { 'id': PAGE_TITLE_ID, 'role': 'group', 'aria-label': props.title } : {}));
 
+const composer = useComposer();
 const stepUp = useStepUp();
 function goBack(): void {
-  if (props.parent) stepUp(props.parent.to);
+  if (props.parent?.to) stepUp(props.parent.to);
+  else emit('back');
 }
 </script>
 
@@ -44,7 +52,8 @@ function goBack(): void {
   <PageShell
     v-if="isPage"
     :title="title"
-    :parent="parent"
+    :parent="parent?.to ? { text: parent.text, to: parent.to } : undefined"
+    :sheet-panel="panel === 'channels' ? 'teams' : undefined"
   >
     <nldd-title
       size="display-3"
@@ -66,8 +75,9 @@ function goBack(): void {
   </PageShell>
   <nldd-page
     v-else
-    :slot="place"
+    :slot="inSheet ? undefined : place"
     :accessible-label="title"
+    :tabindex="inSheet ? -1 : undefined"
     sticky-header
   >
     <nldd-container
@@ -89,10 +99,19 @@ function goBack(): void {
           :heading-level="isOpened ? 1 : 2"
           :back-text="parent?.text"
           :back-in-pane="parent !== undefined || undefined"
+          :dismiss-text="inSheet ? 'Sluit' : undefined"
           @back="goBack"
         >
+          <nldd-icon-button
+            v-if="inSheet"
+            slot="toolbar"
+            appearance="neutral-transparent"
+            :icon="ACTION_ICON.compose"
+            text="Nieuw bericht"
+            @click="closeSheet(() => composer.open())"
+          />
           <HidePanelButton
-            v-if="canHide"
+            v-else-if="canHide"
             slot="toolbar"
             :panel="panel"
           />

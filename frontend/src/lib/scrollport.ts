@@ -64,7 +64,10 @@ export function mainScroller(): Element {
 /** Where in the window the page of `el` shows, below its bar. */
 export function pageView(el: Element): { top: number; bottom: number } {
   const bar = el.closest('nldd-page')?.querySelector(':scope > [slot="header"]');
-  return { top: bar?.getBoundingClientRect().bottom ?? 0, bottom: window.innerHeight };
+  const scroller = pageScroller(el);
+  // In a sheet that is still on its way in, both edges are below the window.
+  const bottom = scroller === document.documentElement ? window.innerHeight : scroller.getBoundingClientRect().bottom;
+  return { top: bar?.getBoundingClientRect().bottom ?? 0, bottom };
 }
 
 /** How many frames a held position is re-asserted: web components inside the

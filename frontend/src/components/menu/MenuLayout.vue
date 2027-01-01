@@ -1,14 +1,17 @@
 <!--
   The menu, with a page beside it in the default slot: an nldd-page with
-  slot="main". Without room for both the page shows, or the menu while the page
-  is `empty` (routes/Menu.vue).
+  slot="main". Without room for both the menu comes over the page.
 -->
 <script setup lang="ts">
 import { onScopeDispose, useTemplateRef, watch } from 'vue';
 
 import { useSideBySide } from '../../composables/useSideBySide';
 import { focusTitle, PAGE_TITLE_ID } from '../../lib/pageFocus';
+import { PANEL_NAME } from '../../stores/hiddenPanels';
 import { menuHidden, setSideBySide } from '../../stores/menuPanel';
+import { isSheetOpen, onSheetClosed, sheetPanel } from '../../stores/panelSheet';
+import ChannelPanels from '../channel/ChannelPanels.vue';
+import PanelSheet from '../panels/PanelSheet.vue';
 import DevUserSwitcher from './DevUserSwitcher.vue';
 import MenuPanel from './MenuPanel.vue';
 
@@ -41,16 +44,28 @@ function focusContent(): void {
       text="Direct naar de inhoud"
       @click="focusContent"
     />
-    <!-- As a sheet the menu is out of view, and out of the tab order. -->
+    <!-- As a sheet, never opened, the hidden menu is out of view and out of the tab order. -->
     <nldd-navigation-split-view
       ref="splitView"
       :class="$style.panes"
       :primary-sidebar-as-sheet="menuHidden || undefined"
-      primary-sidebar-accessible-label="Menu"
     >
-      <MenuPanel />
+      <MenuPanel v-if="sideBySide" />
       <slot />
     </nldd-navigation-split-view>
+    <!-- Keyed: what was over the page may now have room beside it. -->
+    <PanelSheet
+      :key="String(sideBySide)"
+      v-model:open="isSheetOpen"
+      :label="PANEL_NAME[sheetPanel]"
+      @closed="onSheetClosed"
+    >
+      <MenuPanel
+        v-if="sheetPanel === 'menu'"
+        in-sheet
+      />
+      <ChannelPanels v-else-if="sheetPanel !== 'categories'" />
+    </PanelSheet>
     <DevUserSwitcher />
   </div>
 </template>

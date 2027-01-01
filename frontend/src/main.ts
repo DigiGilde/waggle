@@ -47,6 +47,7 @@ import '@nldd/design-system/radio-button-group';
 import '@nldd/design-system/rich-text';
 import '@nldd/design-system/search-field';
 import '@nldd/design-system/segmented-control';
+import '@nldd/design-system/sheet';
 import '@nldd/design-system/shell';
 import '@nldd/design-system/simple-section';
 import '@nldd/design-system/skip-link';
@@ -110,7 +111,6 @@ const routes: RouteRecordRaw[] = [
   { path: '/', name: 'postvak', component: () => import('./routes/Postvak.vue'), meta: { requiresAuth: true, title: 'Postvak' } },
   { path: '/meelezen', name: 'meelezen', component: () => import('./routes/Meelezen.vue'), meta: { requiresAuth: true, title: 'Meelezen' } },
   { path: '/kanalen', name: 'channels', component: () => import('./routes/Kanalen.vue'), meta: { requiresAuth: true, title: 'Kanalen' } },
-  { path: '/menu', name: 'menu', component: () => import('./routes/Menu.vue'), meta: { requiresAuth: true, title: 'Menu' } },
   // Static titles: the name of a team, channel or person stays out of the browser history.
   { path: '/kanalen/:accountId/team/:team', name: 'channel-team', component: () => import('./routes/Kanalen.vue'), meta: { requiresAuth: true, title: 'Kanalen' } },
   { path: '/kanalen/:accountId/:channelId', name: 'channel', component: () => import('./routes/Kanalen.vue'), meta: { requiresAuth: true, title: 'Kanaal' } },

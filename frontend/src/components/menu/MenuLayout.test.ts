@@ -4,13 +4,27 @@ import { nextTick, ref } from 'vue';
 
 const fits = ref(true);
 vi.mock('../../composables/useSideBySide', () => ({ useSideBySide: () => fits }));
-vi.mock('./MenuPanel.vue', () => ({
-  default: { name: 'MenuPanel', template: '<div slot="primary-sidebar"><a href="/x">Menu</a></div>' },
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ path: '/' }),
+  useRouter: () => ({
+    beforeEach: () => () => {},
+    afterEach: () => () => {},
+    options: { history: { listen: () => () => {} } },
+  }),
 }));
+vi.mock('./MenuPanel.vue', () => ({
+  default: {
+    name: 'MenuPanel',
+    props: { inSheet: Boolean },
+    template: '<div :slot="inSheet ? undefined : \'primary-sidebar\'"><a href="/x">Menu</a></div>',
+  },
+}));
+vi.mock('../channel/ChannelPanels.vue', () => ({ default: { name: 'ChannelPanels', template: '<p>Teams en kanalen</p>' } }));
 vi.mock('./DevUserSwitcher.vue', () => ({ default: { name: 'DevUserSwitcher', template: '<i />' } }));
 
-import { hidePanel } from '../../stores/hiddenPanels';
+import { hidePanel, type PanelId } from '../../stores/hiddenPanels';
 import { menuBesidePage } from '../../stores/menuPanel';
+import { closeSheet, isSheetOpen, openSheet, showInSheet } from '../../stores/panelSheet';
 import MenuLayout from './MenuLayout.vue';
 
 function mountLayout() {
@@ -28,6 +42,7 @@ enableAutoUnmount(afterEach);
 describe('MenuLayout', () => {
   beforeEach(() => {
     fits.value = true;
+    isSheetOpen.value = false;
     hidePanel('menu', false);
   });
 
@@ -42,10 +57,65 @@ describe('MenuLayout', () => {
     hidePanel('menu', true);
     await nextTick();
     expect(view.attributes('primary-sidebar-as-sheet')).toBeDefined();
-    // On a phone NLDD shows one of the two by itself.
+  });
+
+  const sheet = () => document.querySelector('body > nldd-sheet')!;
+
+  it('leaves the menu to the sheet once there is no room for both', async () => {
+    const layout = mountLayout();
     fits.value = false;
     await nextTick();
-    expect(view.attributes('primary-sidebar-as-sheet')).toBeUndefined();
+    expect(layout.find('[slot="primary-sidebar"]').exists()).toBe(false);
+    expect(sheet().textContent).toBe('');
+    openSheet('menu');
+    await nextTick();
+    expect(sheet().textContent).toBe('Menu');
+  });
+
+  it.each<[PanelId, string, string]>([
+    ['menu', 'Menu', 'Menu'],
+    ['teams', 'Teams', 'Teams en kanalen'],
+    ['channels', 'Kanalen', 'Teams en kanalen'],
+    // The page puts that one in.
+    ['categories', 'Categorieën', ''],
+  ])('has one panel over the page at a time (%s)', async (panel, label, text) => {
+    fits.value = false;
+    mountLayout();
+    openSheet('menu');
+    await nextTick();
+    await showInSheet(panel);
+    expect(sheet().getAttribute('accessible-label')).toBe(label);
+    expect(sheet().textContent).toBe(text);
+  });
+
+  it('lets go of the sheet at once when the layout changes', async () => {
+    fits.value = false;
+    mountLayout();
+    openSheet('menu');
+    await nextTick();
+    fits.value = true;
+    await nextTick();
+    expect(sheet().textContent).toBe('');
+    expect(isSheetOpen.value).toBe(false);
+    expect(document.body.style.overflow).toBe('');
+  });
+
+  // A window opened over the sheet would give focus back to something in it.
+  it('waits until the sheet is gone to do what was picked in it, and does it once', async () => {
+    fits.value = false;
+    mountLayout();
+    openSheet('menu');
+    await nextTick();
+    const action = vi.fn();
+    closeSheet(action);
+    await nextTick();
+    expect(action).not.toHaveBeenCalled();
+
+    sheet().dispatchEvent(new CustomEvent('close'));
+    sheet().dispatchEvent(new CustomEvent('close'));
+    await nextTick();
+    await nextTick();
+    expect(action).toHaveBeenCalledOnce();
   });
 
   it('says whether the menu stands beside the page, for as long as it is there', async () => {
