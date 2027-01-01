@@ -4,6 +4,7 @@ import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 import {
   deployedBuild,
   entryScriptOf,
+  importQuietly,
   installStaleBundleRecovery,
   isChunkLoadError,
   OFFLINE_NOTIFICATION_ID,
@@ -346,5 +347,67 @@ describe('installStaleBundleRecovery', () => {
     await router.push('/leeslijst');
     expect(deps.assign).not.toHaveBeenCalled();
     expect(router.currentRoute.value.fullPath).toBe('/leeslijst');
+  });
+
+  describe('a chunk the page can do without', () => {
+    /** As Vite does it: the event carries the error the importer gets next. */
+    function announceAndReject(): Promise<never> {
+      const error = new TypeError('Importing a module script failed.');
+      window.dispatchEvent(
+        Object.assign(new Event('vite:preloadError', { cancelable: true }), { payload: error }),
+      );
+      return Promise.reject(error);
+    }
+
+    it('does not reload or warn when it is gone, and swaps builds on the next route change', async () => {
+      const { deps } = makeDeps();
+      makeRouter(async () => Stub);
+      installStaleBundleRecovery(router, deps);
+      await router.push('/');
+
+      expect(await importQuietly(async () => announceAndReject())).toBe(false);
+      await settle();
+      await settle();
+      expect(deps.assign).not.toHaveBeenCalled();
+      expect(deps.notifier.add).not.toHaveBeenCalled();
+
+      await router.push('/leeslijst');
+      expect(deps.assign).toHaveBeenCalledWith('/leeslijst');
+    });
+
+    it('lets a later failure reload a current build when it first failed offline', async () => {
+      const { deps } = makeDeps({
+        fetchIndex: vi.fn(async () => '<script type="module" src="/assets/index-old.js"></script>'),
+      });
+      let online = false;
+      makeRouter(async () => Stub);
+      installStaleBundleRecovery(router, { ...deps, isOnline: () => online });
+      await router.push('/');
+      await importQuietly(async () => announceAndReject());
+      await settle();
+      await settle();
+
+      online = true;
+      await announceAndReject().catch(() => {});
+      await settle();
+      expect(deps.assign).toHaveBeenCalledWith('/');
+    });
+
+    it('still recovers from another chunk that fails meanwhile', async () => {
+      const { deps } = makeDeps();
+      makeRouter(async () => Stub);
+      installStaleBundleRecovery(router, deps);
+      await router.push('/');
+
+      let finish = (): void => {};
+      const quiet = importQuietly(() => new Promise<void>((resolve) => (finish = resolve)));
+      await announceAndReject().catch(() => {});
+      await settle();
+      await settle();
+      finish();
+
+      expect(await quiet).toBe(true);
+      expect(deps.assign).toHaveBeenCalledWith('/');
+    });
   });
 });
