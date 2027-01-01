@@ -3,6 +3,7 @@
  * SchedulePopover (scheduled-send). Extracted so both consumers compute
  * presets the same way and tests don't have to mock React.
  */
+import type { ScheduledPost } from '../types/api';
 
 /** Return a copy of `d` with hours/minutes set to (h, m), seconds 0. */
 export function atTime(d: Date, h: number, m: number): Date {
@@ -64,6 +65,13 @@ export function formatTimeUntil(iso: string, now: Date = new Date()): string {
   if (days === 1) return `morgen ${target.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })}`;
   if (days < 7) return `over ${days}d`;
   return formatScheduleLabel(iso);
+}
+
+/** When a message goes or went out, with how long that still takes while it waits. */
+export function scheduleLine(post: Pick<ScheduledPost, 'scheduled_at' | 'state'>): string {
+  if (!post.scheduled_at) return '';
+  const time = formatScheduleLabel(post.scheduled_at);
+  return post.state === 'scheduled' ? `${time}, ${formatTimeUntil(post.scheduled_at)}` : time;
 }
 
 /** Local `yyyy-mm-dd` and `hh:mm`, as the date and time fields hold them. */

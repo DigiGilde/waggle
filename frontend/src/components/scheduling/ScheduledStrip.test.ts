@@ -61,7 +61,7 @@ describe('ScheduledStrip edit', () => {
     items.value = [post];
     const wrapper = mount(ScheduledStrip, { props: { cardId: 'card-1' } });
 
-    await wrapper.find('nldd-icon-button[accessible-label="Bewerken"]').trigger('click');
+    await wrapper.find('nldd-button[text="Bewerken"]').trigger('click');
 
     const dialog = wrapper.findComponent({ name: 'ScheduledPostEditDialog' });
     expect(dialog.props('post')).toEqual(post);
@@ -103,6 +103,6 @@ describe('ScheduledStrip send progress', () => {
     items.value = [post];
     const wrapper = mount(ScheduledStrip, { props: { cardId: 'card-1' } });
     expect(wrapper.find('[data-test="send-progress"]').exists()).toBe(checking);
-    expect(wrapper.text().includes('Wordt nu verzonden...')).toBe(!checking);
+    expect(wrapper.find('nldd-text[text="Wordt nu verzonden..."]').exists()).toBe(!checking);
   });
 });
