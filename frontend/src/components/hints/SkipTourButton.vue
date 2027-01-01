@@ -34,6 +34,7 @@ const emit = defineEmits<{ skip: [] }>();
    which lies on top, would cover it there. */
 .onPage {
   position: sticky;
+  bottom: calc(var(--primitives-space-24) + max(env(safe-area-inset-bottom), var(--context-inset-bottom, 0px)));
   width: fit-content;
   margin-inline: auto;
 }

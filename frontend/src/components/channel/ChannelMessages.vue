@@ -299,6 +299,7 @@ const {
 
     <nldd-container
       ref="endRef"
+      :class="$style.end"
       padding-top="8"
       padding-bottom="16"
     >
@@ -324,5 +325,10 @@ const {
   color: var(--semantics-content-secondary-color);
   font-size: var(--primitives-font-size-80);
   text-align: center;
+}
+
+/* Clear of a bar at the bottom of the screen. */
+.end {
+  scroll-margin-bottom: var(--context-inset-bottom, 0px);
 }
 </style>

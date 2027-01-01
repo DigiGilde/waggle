@@ -23,11 +23,11 @@ vi.mock('../../composables/useStatusSummary', () => ({
 }));
 
 import { hidePanel } from '../../stores/hiddenPanels';
-import { setSideBySide } from '../../stores/menuPanel';
+import { isMenuSheetOpen, setSideBySide } from '../../stores/menuPanel';
 import MenuPanel from './MenuPanel.vue';
 
-function mountPanel() {
-  return mount(MenuPanel, { global: { stubs: { RouterLink: RouterLinkStub } } });
+function mountPanel(props: { inSheet?: boolean } = {}) {
+  return mount(MenuPanel, { props, global: { stubs: { RouterLink: RouterLinkStub } } });
 }
 
 type Panel = ReturnType<typeof mountPanel>;
@@ -140,37 +140,45 @@ describe('MenuPanel', () => {
     expect(statusIn(panel).exists()).toBe(false);
   });
 
-  it('can be hidden beside a page only', async () => {
+  it('can be hidden', () => {
     const panel = mountPanel();
     expect(panel.get('[data-panel-button="menu"]').attributes('text')).toBe('Menu verbergen');
-    setSideBySide(false);
-    await panel.vm.$nextTick();
-    expect(panel.find('[data-panel-button="menu"]').exists()).toBe(false);
+    expect(panel.find('nldd-top-title-bar').exists()).toBe(false);
   });
 
-  describe('as a page of its own', () => {
+  describe('over the page', () => {
     beforeEach(() => {
-      route.name = 'menu';
       setSideBySide(false);
+      isMenuSheetOpen.value = true;
     });
 
-    it('is the main page, with a heading', () => {
-      const panel = mountPanel();
-      expect(panel.get('nldd-page').attributes('landmarks')).toBe('page');
-      expect(panel.get('h1').text()).toBe('Menu');
+    it('can be closed instead, and leaves the name to the page behind it', () => {
+      const panel = mountPanel({ inSheet: true });
+      expect(panel.get('nldd-page').attributes('slot')).toBeUndefined();
+      expect(panel.find('[data-panel-button]').exists()).toBe(false);
+      const bar = panel.get('nldd-top-title-bar');
+      expect(bar.attributes()).toMatchObject({ text: 'Menu', 'dismiss-text': 'Sluit' });
+      expect(panel.findComponent(RouterLinkStub).exists()).toBe(false);
     });
 
     it('names the status', () => {
-      expect(statusIn(mountPanel()).text()).toBe('🌴 Vakantie');
+      expect(statusIn(mountPanel({ inSheet: true })).text()).toBe('🌴 Vakantie');
     });
 
-    // The page beside it is on its way to the Postvak, which has the h1.
-    it('leaves both to the page once there is room for one', async () => {
-      const panel = mountPanel();
-      setSideBySide(true);
-      await panel.vm.$nextTick();
-      expect(panel.get('nldd-page').attributes('landmarks')).toBe('auto');
-      expect(panel.find('h1').exists()).toBe(false);
+    it('closes before it goes to another page', () => {
+      click(mountPanel({ inSheet: true }), 'Leeslijst');
+      expect(isMenuSheetOpen.value).toBe(false);
+    });
+
+    it('leaves what opens a window to the sheet', async () => {
+      const panel = mountPanel({ inSheet: true });
+      click(panel, 'Sneltoetsen');
+      await panel.get('[data-testid="menu-compose"]').trigger('click');
+      expect(openShortcutHelp).not.toHaveBeenCalled();
+      expect(openComposer).not.toHaveBeenCalled();
+      for (const [action] of panel.emitted<[() => void]>('act')!) action();
+      expect(openShortcutHelp).toHaveBeenCalledOnce();
+      expect(openComposer).toHaveBeenCalledOnce();
     });
   });
 });

@@ -1,23 +1,27 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
 
 import { hidePanel, isPanelHidden, type PanelId } from '../../stores/hiddenPanels';
 import HidePanelButton from './HidePanelButton.vue';
 import ShowPanelButtons from './ShowPanelButtons.vue';
 
+const openSheet = vi.fn();
+
 /** Two panels with a button each, and a page that brings back those that are hidden. */
-function mountPanels() {
+function mountPanels(sheets: PanelId[] = []) {
   return mount({
     components: { HidePanelButton, ShowPanelButtons },
     setup: () => ({
       isPanelHidden,
       hidden: () => (['menu', 'teams'] as PanelId[]).filter(isPanelHidden),
+      sheets,
+      openSheet,
     }),
     template: `<div>
       <nav><HidePanelButton v-if="!isPanelHidden('menu')" panel="menu" /></nav>
       <aside><HidePanelButton v-if="!isPanelHidden('teams')" panel="teams" /></aside>
-      <main><ShowPanelButtons :panels="hidden()" /></main>
+      <main><ShowPanelButtons :panels="hidden()" :sheets="sheets" @open-sheet="openSheet" /></main>
     </div>`,
   }, { attachTo: document.body });
 }
@@ -36,6 +40,7 @@ enableAutoUnmount(afterEach);
 
 describe('the buttons of a panel', () => {
   beforeEach(() => {
+    openSheet.mockReset();
     hidePanel('menu', false);
     hidePanel('teams', false);
   });
@@ -77,6 +82,20 @@ describe('the buttons of a panel', () => {
     await choose(w, 'Alles tonen');
     expect(isPanelHidden('menu')).toBe(false);
     expect(isPanelHidden('teams')).toBe(false);
+  });
+
+  it('open a panel without room over the page', async () => {
+    const w = mountPanels(['channels']);
+    await w.get('main [data-panel-button="channels"]').trigger('click');
+    expect(openSheet).toHaveBeenCalledExactlyOnceWith('channels');
+
+    hidePanel('menu', true);
+    await nextTick();
+    // There is one to bring back, so there is no "all".
+    expect(w.findAll('main nldd-menu-item').map((item) => item.attributes('text'))).toEqual(['Menu', 'Kanalen']);
+    await choose(w, 'Kanalen');
+    expect(openSheet).toHaveBeenCalledTimes(2);
+    expect(isPanelHidden('menu')).toBe(true);
   });
 
   it('hand focus to the one that takes over', async () => {

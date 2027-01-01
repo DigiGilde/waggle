@@ -71,6 +71,20 @@ describe('SidePanel', () => {
     expect(stepUp).toHaveBeenCalledExactlyOnceWith(PARENT.to);
   });
 
+  // Dispatched on the bar itself: it carries the listener.
+  it('has a bar with a way back over the page, to a parent without an address', () => {
+    const panel = mountPanel({ place: 'sheet', supportingText: 'Rijksoverheid', parent: { text: 'Teams' } });
+    expect(panel.get('nldd-page').attributes('slot')).toBeUndefined();
+    const bar = panel.get('nldd-top-title-bar');
+    expect(bar.attributes()).toMatchObject({
+      'text': 'Digitale Overheid', 'supporting-text': 'Rijksoverheid', 'back-text': 'Teams', 'dismiss-text': 'Sluit',
+    });
+    expect(panel.find('[data-panel-button]').exists()).toBe(false);
+    bar.element.dispatchEvent(new CustomEvent('back'));
+    expect(panel.emitted('back')).toHaveLength(1);
+    expect(stepUp).not.toHaveBeenCalled();
+  });
+
   it('is a page of its own on a narrow screen', () => {
     const page = mountPanel({ isPage: true, parent: PARENT });
     expect(page.getComponent({ name: 'PageShell' }).props()).toEqual({ title: 'Digitale Overheid', parent: PARENT });

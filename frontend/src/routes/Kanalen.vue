@@ -14,10 +14,10 @@ import ChannelView from '../components/channel/ChannelView.vue';
 import TeamsPanel from '../components/channel/TeamsPanel.vue';
 import { PAGE_SIZE } from '../components/channel/useMoreRows';
 import PageBanners from '../components/PageBanners.vue';
+import PanelSheet from '../components/panels/PanelSheet.vue';
 import { useWidth } from '../composables/useWidth';
-import { groupChannels } from '../lib/channelGroups';
+import { groupChannels, type ChannelGroup } from '../lib/channelGroups';
 import { channelPanes } from '../lib/channelPanes';
-import { teamRoute } from '../lib/channelRows';
 import { hidePanel, isPanelHidden, type PanelId } from '../stores/hiddenPanels';
 import { menuBesidePage, widthBesideMenu } from '../stores/menuPanel';
 import { useSearchOverlay } from '../stores/searchOverlay';
@@ -52,12 +52,16 @@ const groupState = computed(() => {
 const query = ref('');
 const matchLimit = ref(PAGE_SIZE);
 const channelLimits = ref<Record<string, number>>({});
-const channelLimit = computed({
-  get: () => channelLimits.value[openGroup.value?.key ?? ''] ?? PAGE_SIZE,
-  set: (limit) => {
-    if (openGroup.value) channelLimits.value[openGroup.value.key] = limit;
-  },
-});
+function limitOf(group: () => ChannelGroup | undefined) {
+  return computed({
+    get: () => channelLimits.value[group()?.key ?? ''] ?? PAGE_SIZE,
+    set: (limit) => {
+      const key = group()?.key;
+      if (key) channelLimits.value[key] = limit;
+    },
+  });
+}
+const channelLimit = limitOf(() => openGroup.value);
 
 const splitView = useTemplateRef<HTMLElement>('splitView');
 const width = useWidth(splitView, widthBesideMenu());
@@ -82,15 +86,37 @@ const channelsParent = computed(() => {
   const canBeSeen = shown.includes('teams') || Object.values(buttons).flat().includes('teams');
   return canBeSeen ? undefined : { text: 'Teams', to: TEAMS };
 });
-const channelParent = computed(() => {
-  if (!isAlone.value) return undefined;
-  // A match in the search leads back to the search. History has no memory of its own that Vue sees change.
-  void route.fullPath;
-  const fromSearch = router.options.history.state.back === router.resolve(TEAMS).href;
-  return openGroup.value && !fromSearch
-    ? { text: openGroup.value.label, to: teamRoute(openGroup.value) }
-    : { text: 'Kanalen', to: TEAMS };
+
+// On a narrow screen the panels come over a channel, which stays as it was.
+const isSheetOpen = ref(false);
+const sheetStep = ref<'teams' | 'channels'>('channels');
+const pickedKey = ref<string>();
+const sheetGroup = computed(() => groups.value.find((g) => g.key === pickedKey.value) ?? openGroup.value);
+const sheetLimit = limitOf(() => sheetGroup.value);
+const sheetPanel = computed<PanelId | undefined>(() => {
+  if (!isAlone.value || picked.value !== 'channel') return undefined;
+  return ['ready', 'loading'].includes(groupState.value) ? 'channels' : 'teams';
 });
+function openSheet() {
+  pickedKey.value = undefined;
+  sheetStep.value = sheetPanel.value === 'teams' ? 'teams' : 'channels';
+  isSheetOpen.value = true;
+}
+/** On to the other panel in the sheet, with focus on that row, or on the panel without it. */
+async function showStep(step: 'teams' | 'channels', row?: string) {
+  sheetStep.value = step;
+  await nextTick();
+  const panel = document.querySelector<HTMLElement>('nldd-sheet > nldd-page:not([hidden])');
+  const target = row && panel?.querySelector<HTMLElement>(row);
+  (target || panel)?.focus({ focusVisible: false });
+}
+async function showTeam(group: ChannelGroup) {
+  pickedKey.value = group.key;
+  await showStep('channels');
+}
+async function backToTeams() {
+  await showStep('teams', `[data-group="${CSS.escape(sheetGroup.value?.key ?? '')}"]`);
+}
 
 // "/" opens the list filter elsewhere. Here the search over all channels is the filter.
 const overlay = useSearchOverlay();
@@ -147,6 +173,47 @@ watch(
       :hidden-panels="panes.buttons.channels"
       @retry="targets.refetch"
     />
+    <PanelSheet
+      v-if="sheetPanel"
+      v-model:open="isSheetOpen"
+      label="Kanalen"
+    >
+      <TeamsPanel
+        v-model:query="query"
+        v-model:limit="matchLimit"
+        in-sheet
+        :hidden="sheetStep !== 'teams' || undefined"
+        :targets="targets"
+        :groups="groups"
+        :open-group="openGroup"
+        :open-channel="openChannel"
+        :is-page="false"
+        :is-opened="false"
+        :can-hide="false"
+        :hidden-panels="[]"
+        @team="showTeam"
+        @pick="isSheetOpen = false"
+      />
+      <!-- Keyed: another team starts at the top of its list. -->
+      <ChannelsPanel
+        :key="sheetGroup?.key"
+        v-model:limit="sheetLimit"
+        in-sheet
+        :hidden="sheetStep !== 'channels' || undefined"
+        :group="sheetGroup"
+        :state="sheetGroup ? 'ready' : groupState"
+        :open-channel="openChannel"
+        :names-server="targets.accounts.length > 1"
+        :is-page="false"
+        :is-opened="false"
+        :parent="{ text: 'Teams' }"
+        :can-hide="false"
+        :hidden-panels="[]"
+        @retry="targets.refetch"
+        @back="backToTeams"
+        @pick="isSheetOpen = false"
+      />
+    </PanelSheet>
     <template v-if="panes.shown.includes('main')">
       <!-- Keyed: going from one channel to the next reuses this route. -->
       <ChannelView
@@ -154,8 +221,9 @@ watch(
         :key="`${accountId}-${channelId}`"
         :account-id="accountId"
         :channel-id="channelId"
-        :parent="channelParent"
         :hidden-panels="panes.buttons.main"
+        :sheet-panel="sheetPanel"
+        @open-sheet="openSheet"
       />
       <nldd-page
         v-else

@@ -8,6 +8,7 @@ import {
   resetReleaseNotes,
   switchDevUser,
 } from '../../api/config';
+import { hasBottomBar } from '../../stores/menuPanel';
 import type { DevUser } from '../../types/api';
 
 const STORAGE_KEY = 'waggle.devUser';
@@ -99,7 +100,7 @@ function onMenuSelect(e: Event) {
 <template>
   <div
     v-if="users.length"
-    :class="$style.wrap"
+    :class="[$style.wrap, hasBottomBar && $style.aboveBar]"
   >
     <nldd-icon-button
       icon="person-badge-gear"
@@ -141,5 +142,9 @@ function onMenuSelect(e: Event) {
   right: var(--primitives-space-16);
   bottom: var(--primitives-space-16);
   z-index: 150;
+}
+
+.aboveBar {
+  bottom: 90px;
 }
 </style>

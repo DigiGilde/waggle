@@ -10,21 +10,34 @@ import type { RouteLocationRaw } from 'vue-router';
 import { useStepUp } from '../composables/useStepUp';
 import { PAGE_TITLE_ID } from '../lib/pageFocus';
 import type { PanelId } from '../stores/hiddenPanels';
-import { menuBesidePage, menuHidden } from '../stores/menuPanel';
+import { hasBottomBar, isMenuSheetOpen, menuBesidePage, menuHidden } from '../stores/menuPanel';
 import WaggleBrand from './menu/WaggleBrand.vue';
 import PageBanners from './PageBanners.vue';
 import ShowPanelButtons from './panels/ShowPanelButtons.vue';
 
 const props = defineProps<{
   title: string;
-  /** The page this one was opened from, when that is not the menu. */
+  /** The page this one was opened from, to lead back to. */
   parent?: { text: string; to: RouteLocationRaw };
   /** The hidden panels to bring back from here, when that is not just the menu. */
   hiddenPanels?: PanelId[];
+  /** The panel to open over this page from here, for lack of room beside it. */
+  sheetPanel?: PanelId;
 }>();
+const emit = defineEmits<{ openSheet: [] }>();
 
 const stepUp = useStepUp();
+const sheets = computed<PanelId[]>(() => [
+  ...(menuBesidePage.value || hasBottomBar.value ? [] : ['menu' as const]),
+  ...(props.sheetPanel ? [props.sheetPanel] : []),
+]);
 const panels = computed<PanelId[]>(() => props.hiddenPanels ?? (menuHidden.value ? ['menu'] : []));
+/** The menu has it, and brings it back from here. */
+const showsBrand = computed(() => !menuBesidePage.value || panels.value.includes('menu'));
+function openSheet(id: PanelId): void {
+  if (id === 'menu') isMenuSheetOpen.value = true;
+  else emit('openSheet');
+}
 </script>
 
 <template>
@@ -38,7 +51,7 @@ const panels = computed<PanelId[]>(() => props.hiddenPanels ?? (menuHidden.value
       :class="$style.bar"
     >
       <div
-        v-if="panels.includes('menu')"
+        v-if="showsBrand"
         :class="$style.brand"
       >
         <WaggleBrand />
@@ -46,14 +59,16 @@ const panels = computed<PanelId[]>(() => props.hiddenPanels ?? (menuHidden.value
       <ShowPanelButtons
         :class="$style.show"
         :panels="panels"
+        :sheets="sheets"
+        @open-sheet="openSheet"
       />
       <nldd-top-title-bar
         :class="$style.title"
         :text="title"
-        :back-text="parent?.text ?? 'Menu'"
-        :back-in-pane="parent !== undefined || !menuBesidePage || undefined"
+        :back-text="parent?.text"
+        :back-in-pane="parent !== undefined || undefined"
         :collapse-anchor="PAGE_TITLE_ID"
-        @back="stepUp(parent?.to ?? { name: 'menu' })"
+        @back="parent && stepUp(parent.to)"
       >
         <div
           v-if="$slots.toolbar"

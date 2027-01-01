@@ -1,14 +1,15 @@
 <!--
   The menu, with a page beside it in the default slot: an nldd-page with
-  slot="main". Without room for both the page shows, or the menu while the page
-  is `empty` (routes/Menu.vue).
+  slot="main". Without room for both the menu comes over the page.
 -->
 <script setup lang="ts">
 import { onScopeDispose, useTemplateRef, watch } from 'vue';
 
 import { useSideBySide } from '../../composables/useSideBySide';
 import { focusTitle, PAGE_TITLE_ID } from '../../lib/pageFocus';
-import { menuHidden, setSideBySide } from '../../stores/menuPanel';
+import { hasBottomBar, isMenuSheetOpen, menuHidden, setSideBySide } from '../../stores/menuPanel';
+import PanelSheet from '../panels/PanelSheet.vue';
+import BottomBar from './BottomBar.vue';
 import DevUserSwitcher from './DevUserSwitcher.vue';
 import MenuPanel from './MenuPanel.vue';
 
@@ -26,6 +27,18 @@ watch(sideBySide, (fits) => {
   if (!fits && splitView.value?.firstElementChild?.contains(active)) focusTitle();
 });
 
+// A window gives focus back to what had it before, which has to be on the page
+// by then and not in the sheet.
+let afterClose: (() => void) | undefined;
+function closeThen(action: () => void): void {
+  afterClose = action;
+  isMenuSheetOpen.value = false;
+}
+function onClosed(): void {
+  afterClose?.();
+  afterClose = undefined;
+}
+
 // The skip link itself goes to the split view, where the menu comes first.
 function focusContent(): void {
   const page = document.getElementById(PAGE_TITLE_ID)?.closest('nldd-page');
@@ -41,16 +54,33 @@ function focusContent(): void {
       text="Direct naar de inhoud"
       @click="focusContent"
     />
-    <!-- As a sheet the menu is out of view, and out of the tab order. -->
-    <nldd-navigation-split-view
-      ref="splitView"
-      :class="$style.panes"
-      :primary-sidebar-as-sheet="menuHidden || undefined"
-      primary-sidebar-accessible-label="Menu"
+    <nldd-bar-split-view :class="$style.bars">
+      <!-- As a sheet, never opened, the hidden menu is out of view and out of the tab order. -->
+      <nldd-navigation-split-view
+        ref="splitView"
+        slot="main"
+        :class="$style.panes"
+        :primary-sidebar-as-sheet="menuHidden || undefined"
+      >
+        <MenuPanel v-if="sideBySide" />
+        <slot />
+      </nldd-navigation-split-view>
+      <BottomBar
+        v-if="hasBottomBar"
+        slot="toolbar-sm"
+      />
+    </nldd-bar-split-view>
+    <PanelSheet
+      v-if="!sideBySide"
+      v-model:open="isMenuSheetOpen"
+      label="Menu"
+      @closed="onClosed"
     >
-      <MenuPanel />
-      <slot />
-    </nldd-navigation-split-view>
+      <MenuPanel
+        in-sheet
+        @act="closeThen"
+      />
+    </PanelSheet>
     <DevUserSwitcher />
   </div>
 </template>
@@ -59,6 +89,11 @@ function focusContent(): void {
 .layout {
   display: flex;
   flex-direction: column;
+}
+
+.bars {
+  flex: 1;
+  min-height: 0;
 }
 
 .panes {

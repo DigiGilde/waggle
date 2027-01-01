@@ -6,14 +6,15 @@ import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 vi.mock('../PageShell.vue', () => ({
   default: {
     name: 'PageShell',
-    props: ['title', 'parent', 'hiddenPanels'],
+    props: ['title', 'parent', 'hiddenPanels', 'sheetPanel'],
+    emits: ['openSheet'],
     template: '<div slot="main"><slot name="toolbar" /><slot /></div>',
   },
 }));
 
 import { installDocumentTitle } from '../../lib/documentTitle';
 import { hidePanel, PANEL_NAME, type PanelId } from '../../stores/hiddenPanels';
-import { setSideBySide } from '../../stores/menuPanel';
+import { hasBottomBar, openPagePanel, setSideBySide } from '../../stores/menuPanel';
 import type { Card } from '../../types/api';
 import { nogTeDoenCardListConfig, readingListCardListConfig, sectionBySlug } from './cardListConfig';
 import CategoryPanes from './CategoryPanes.vue';
@@ -52,10 +53,12 @@ describe('CategoryPanes', () => {
   beforeEach(() => {
     for (const id of Object.keys(PANEL_NAME) as PanelId[]) hidePanel(id, false);
     setSideBySide(true);
+    hasBottomBar.value = false;
     router = createRouter({
       history: createMemoryHistory(),
       routes: [
         { path: '/nog-te-doen/:category?', name: 'nog-te-doen', component: { template: '<i />' }, meta: { title: 'Nog te doen' } },
+        { path: '/leeslijst/:category?', name: 'reading-list', component: { template: '<i />' } },
         { path: '/', component: { template: '<i />' } },
       ],
     });
@@ -161,15 +164,50 @@ describe('CategoryPanes', () => {
     expect(shell(panes).hiddenPanels).toEqual(['menu', 'categories']);
   });
 
-  it('goes where there is no room beside the page, and leaves a way to all of them', async () => {
-    const panes = await mountPanes({ category: BACKLOG });
-    await measure(BOTH);
-    expect(panel(panes).exists()).toBe(true);
-    await measure(BOTH - 1);
-    expect(panel(panes).exists()).toBe(false);
-    expect(shell(panes)).toMatchObject({ hiddenPanels: [], parent: { text: 'Nog te doen' } });
-    await panes.setProps({ category: undefined });
-    expect(shell(panes).parent).toBeUndefined();
+  describe('without room beside the page', () => {
+    const sheet = () => document.querySelector('body > nldd-sheet');
+
+    it('comes over it', async () => {
+      const panes = await mountPanes({ category: BACKLOG });
+      await measure(BOTH);
+      expect(panel(panes).exists()).toBe(true);
+      expect(sheet()).toBeNull();
+      await measure(BOTH - 1);
+      expect(panel(panes).exists()).toBe(false);
+      expect(shell(panes)).toMatchObject({ hiddenPanels: [], parent: undefined, sheetPanel: 'categories' });
+
+      panes.getComponent({ name: 'PageShell' }).vm.$emit('openSheet');
+      await flushPromises();
+      expect(sheet()!.hasAttribute('open')).toBe(true);
+      expect(sheet()!.querySelectorAll('nldd-list-item')).toHaveLength(6);
+    });
+
+    it('goes before the page changes', async () => {
+      const panes = await mountPanes();
+      await measure(BOTH - 1);
+      panes.getComponent({ name: 'PageShell' }).vm.$emit('openSheet');
+      await flushPromises();
+      sheet()!.querySelector('nldd-list-item[href="/nog-te-doen/backlog"]')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      await flushPromises();
+      expect(sheet()!.hasAttribute('open')).toBe(false);
+      expect(router.currentRoute.value.path).toBe('/nog-te-doen/backlog');
+    });
+
+    it.each([
+      ['/nog-te-doen', undefined],
+      // It is not in the bar.
+      ['/leeslijst', 'categories'],
+    ])('is opened by the bar at the bottom of a phone, where that has the page (%s)', async (path, button) => {
+      hasBottomBar.value = true;
+      const panes = await mountPanes({}, path);
+      expect(openPagePanel.value).toBeUndefined();
+      await measure(390);
+      expect(shell(panes).sheetPanel).toBe(button);
+      openPagePanel.value!();
+      await flushPromises();
+      expect(sheet()!.hasAttribute('open')).toBe(true);
+    });
   });
 });
 

@@ -14,7 +14,8 @@ vi.mock('../components/PageShell.vue', () => ({
 vi.mock('../components/channel/ChannelView.vue', () => ({
   default: {
     name: 'ChannelView',
-    props: ['accountId', 'channelId', 'parent', 'hiddenPanels'],
+    props: ['accountId', 'channelId', 'hiddenPanels', 'sheetPanel'],
+    emits: ['openSheet'],
     template: '<div slot="main">{{ channelId }}</div>',
   },
 }));
@@ -117,7 +118,7 @@ describe('Kanalen', () => {
 
     await go(CHANNEL);
     expect(panes(page)).toEqual(['teams', 'channels', 'main']);
-    expect(channel(page)).toEqual({ accountId: 'a1', channelId: 'random', parent: undefined, hiddenPanels: [] });
+    expect(channel(page)).toEqual({ accountId: 'a1', channelId: 'random', hiddenPanels: [], sheetPanel: undefined });
     expect(page.findAll('[current]').map((row) => row.get('nldd-text-cell').attributes('text')))
       .toEqual(['Digitale Overheid', 'random']);
     expect(page.find('h1').exists()).toBe(false);
@@ -165,7 +166,6 @@ describe('Kanalen', () => {
       await pane(page, 'secondary-sidebar').get('[data-panel-button="channels"]').trigger('click');
       expect(panes(page)).toEqual(['main']);
       expect(channel(page).hiddenPanels).toEqual(['teams', 'channels']);
-      expect(channel(page).parent).toBeUndefined();
     });
 
     it('is possible once something was picked in it', async () => {
@@ -213,10 +213,27 @@ describe('Kanalen', () => {
   describe('on a narrow screen', () => {
     beforeEach(() => setSideBySide(false));
 
-    it('shows one at a time, each with a way back', async () => {
+    const sheet = () => document.querySelector('body > nldd-sheet');
+    /** The panel in the sheet that shows. */
+    const step = () => sheet()!.querySelector('nldd-page:not([hidden])')!;
+    const inStep = () =>
+      Array.from(step().querySelectorAll('nldd-text-cell'), (cell) => cell.getAttribute('text'));
+    async function pick(text: string) {
+      const row = Array.from(step().querySelectorAll('nldd-list-item'))
+        .find((item) => item.querySelector(`nldd-text-cell[text="${text}"]`))!;
+      row.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      await flushPromises();
+    }
+    async function openSheet(page: Page) {
+      page.getComponent({ name: 'ChannelView' }).vm.$emit('openSheet');
+      await flushPromises();
+    }
+
+    it('has the lists as pages, and a channel with the panels over it', async () => {
       const page = await mountPage(TEAMS);
       expect(panes(page)).toEqual(['main']);
       expect(shell(page)).toEqual({ title: 'Kanalen', parent: undefined });
+      expect(sheet()).toBeNull();
 
       await go(TEAM);
       expect(panes(page)).toEqual(['main']);
@@ -224,22 +241,84 @@ describe('Kanalen', () => {
 
       await go(CHANNEL);
       expect(panes(page)).toEqual(['main']);
-      expect(channel(page).parent).toEqual({
-        text: 'Digitale Overheid', to: { name: 'channel-team', params: { accountId: 'a1', team: 't1' } },
-      });
+      expect(channel(page).sheetPanel).toBe('channels');
+      expect(sheet()!.hasAttribute('open')).toBe(false);
     });
 
-    it('leads a match back to the search', async () => {
-      const page = await mountPage(TEAMS);
-      // As the browser's own history keeps it.
-      await router.push({ path: CHANNEL, state: { back: TEAMS } });
+    it('goes from one channel to another', async () => {
+      const page = await mountPage(CHANNEL);
+      await openSheet(page);
+      expect(inStep()).toEqual(['algemeen', 'random']);
+      await pick('algemeen');
+      expect(router.currentRoute.value.path).toBe('/kanalen/a1/algemeen');
+      expect(sheet()!.hasAttribute('open')).toBe(false);
+    });
+
+    it('closes for the channel that is open, which stays as it was', async () => {
+      const page = await mountPage(CHANNEL);
+      await openSheet(page);
+      const push = vi.spyOn(router, 'push');
+      await pick('random');
+      expect(sheet()!.hasAttribute('open')).toBe(false);
+      expect(push).not.toHaveBeenCalled();
+    });
+
+    it('goes by way of the teams to one in another team, and starts anew the next time', async () => {
+      const page = await mountPage(CHANNEL);
+      await openSheet(page);
+      await back();
+      expect(inStep()).toEqual(['Beheer en Operatie', 'Digitale Overheid', 'Directe berichten']);
+      expect(document.activeElement).toBe(step().querySelector('[current]'));
+
+      await pick('Beheer en Operatie');
+      expect(inStep()).toEqual(['ops']);
+      expect(router.currentRoute.value.path).toBe(CHANNEL);
+      await openSheet(page);
+      expect(inStep()).toEqual(['algemeen', 'random']);
+    });
+
+    const back = async () => {
+      step().querySelector('nldd-top-title-bar')!.dispatchEvent(new CustomEvent('back'));
       await flushPromises();
-      expect(channel(page).parent).toEqual({ text: 'Kanalen', to: { name: 'channels' } });
+    };
+
+    it('starts the list of another team at its top', async () => {
+      await openSheet(await mountPage(CHANNEL));
+      const list = step();
+      await back();
+      await pick('Beheer en Operatie');
+      expect(step()).not.toBe(list);
     });
 
-    it('leads a channel that is in no team back to all of them', async () => {
+    it('knows the open channel after the lists came in anew', async () => {
+      await openSheet(await mountPage(CHANNEL));
+      await back();
+      await pick('Digitale Overheid');
+      targets.value = targetsState({ items: ITEMS.map((t) => ({ ...t })) });
+      await flushPromises();
+      const push = vi.spyOn(router, 'push');
+      await pick('random');
+      expect(push).not.toHaveBeenCalled();
+    });
+
+    it('focuses the panel with the teams where a search stands in for their list', async () => {
+      const page = await mountPage(CHANNEL);
+      await openSheet(page);
+      await back();
+      step().querySelector('nldd-search-field')!.dispatchEvent(new CustomEvent('input', { detail: { value: 'ops' } }));
+      await flushPromises();
+      await pick('ops');
+      await openSheet(page);
+      await back();
+      expect(inStep()).toEqual(['ops']);
+      expect(document.activeElement).toBe(step());
+    });
+
+    it('starts at the teams for a channel that is in none of them', async () => {
       const page = await mountPage('/kanalen/a1/gearchiveerd');
-      expect(channel(page).parent).toEqual({ text: 'Kanalen', to: { name: 'channels' } });
+      expect(channel(page).sheetPanel).toBe('teams');
+      await openSheet(page);
+      expect(inStep()).toEqual(['Beheer en Operatie', 'Digitale Overheid', 'Directe berichten']);
     });
 
     it('hides nothing', async () => {

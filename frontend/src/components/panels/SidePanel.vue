@@ -1,6 +1,6 @@
 <!--
   A panel between the menu and the page, with a list in the default slot. On a
-  narrow screen it is a page of its own.
+  narrow screen it is a page of its own, or comes over the page in a PanelSheet.
 -->
 <script setup lang="ts">
 import type { RouteLocationRaw } from 'vue-router';
@@ -16,22 +16,25 @@ const props = defineProps<{
   panel: PanelId;
   title: string;
   supportingText?: string;
-  /** Which of the two places beside a page it takes. */
-  place: 'primary-sidebar' | 'secondary-sidebar';
+  /** Which of the two places beside a page it takes, or that it is in a PanelSheet. */
+  place: 'primary-sidebar' | 'secondary-sidebar' | 'sheet';
   /** Whether it has the screen to itself. */
   isPage: boolean;
   /** Whether it holds what the address stands for, so that its title is the h1. */
   isOpened: boolean;
   /** The one before it, while that is out of view for lack of room. */
-  parent?: { text: string; to: RouteLocationRaw };
+  parent?: { text: string; to?: RouteLocationRaw };
   canHide: boolean;
   /** The hidden panels to bring back from here. */
   hiddenPanels: PanelId[];
 }>();
+/** To a parent without an address. */
+const emit = defineEmits<{ back: [] }>();
 
 const stepUp = useStepUp();
 function goBack(): void {
-  if (props.parent) stepUp(props.parent.to);
+  if (props.parent?.to) stepUp(props.parent.to);
+  else emit('back');
 }
 </script>
 
@@ -39,7 +42,7 @@ function goBack(): void {
   <PageShell
     v-if="isPage"
     :title="title"
-    :parent="parent"
+    :parent="parent?.to ? { text: parent.text, to: parent.to } : undefined"
   >
     <nldd-title
       size="display-3"
@@ -59,6 +62,30 @@ function goBack(): void {
       <slot />
     </nldd-container>
   </PageShell>
+  <nldd-page
+    v-else-if="place === 'sheet'"
+    :accessible-label="title"
+    tabindex="-1"
+    sticky-header
+  >
+    <nldd-top-title-bar
+      slot="header"
+      :text="title"
+      :supporting-text="supportingText"
+      :heading-level="2"
+      :back-text="parent?.text"
+      dismiss-text="Sluit"
+      @back="goBack"
+    />
+    <nldd-container
+      layout="stack"
+      gap="16"
+      padding="16"
+      padding-top="8"
+    >
+      <slot />
+    </nldd-container>
+  </nldd-page>
   <nldd-page
     v-else
     :slot="place"

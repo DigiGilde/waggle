@@ -5,7 +5,16 @@
 import type { Locator, Page } from '@playwright/test';
 
 import { login } from './fixtures/login';
-import { mainPage, menu, panel, scrollMax, scrollPageToEnd, scrollTop } from './fixtures/page';
+import {
+  bottomBar,
+  mainPage,
+  menu,
+  panel,
+  scrollMax,
+  scrollPageToEnd,
+  scrollTop,
+  sheet,
+} from './fixtures/page';
 import { expect, test } from './fixtures/stack';
 
 const target = {
@@ -111,10 +120,10 @@ test.describe('on a phone', () => {
     await login(page);
     await page.goto('/');
 
-    await page.getByRole('button', { name: 'Menu', exact: true }).tap();
-    await menu(page).getByRole('link', { name: 'Kanalen', exact: true }).tap();
+    await bottomBar(page).getByRole('button', { name: 'Menu', exact: true }).tap();
+    await menu(page).getByRole('link', { name: 'Kanalen' }).tap();
     await expect(page).toHaveURL(/\/kanalen$/);
-    await expect(title(page, 'Kanalen')).toBeVisible();
+    await expect(title(page, 'Kanalen')).toBeFocused();
 
     await expect(teams(page)).toHaveCount(3);
     await expect(teams(page).getByRole('link')).toHaveCount(3);
@@ -128,11 +137,10 @@ test.describe('on a phone', () => {
     await expect(page).toHaveURL(/\/kanalen\/a1\/dm-1$/);
   });
 
-  test('a team opens its channels, and each has a way back', async ({ page }) => {
+  test('a team opens its channels, and from one the others come over it', async ({ page }) => {
     await stubMattermost(page);
     await login(page);
     await page.goto('/kanalen');
-    const back = (name: string) => page.getByRole('button', { name, exact: true });
 
     await team(page, MINISTRY).tap();
     await expect(page).toHaveURL(/\/kanalen\/a1\/team\/t2$/);
@@ -142,15 +150,23 @@ test.describe('on a phone', () => {
     await expect(page).toHaveURL(/\/kanalen\/a1\/ch-2$/);
     await expect(teams(page)).toHaveCount(0);
 
-    await back(MINISTRY).tap();
-    await expect(page).toHaveURL(/\/kanalen\/a1\/team\/t2$/);
-    await expect(rowsOf(page, MINISTRY)).toBeVisible();
-    await back('Kanalen').tap();
+    // By way of the teams, over the channel, which stays until another is picked.
+    await show(page, 'Kanalen').tap();
+    await expect(sheet(page).getByRole('link', { name: /^Interbestuurlijke/ })).toHaveAttribute('aria-current', 'page');
+    await sheet(page).getByRole('button', { name: 'Teams', exact: true }).tap();
+    await team(page, 'Digitale Overheid').tap();
+    await expect(page).toHaveURL(/\/kanalen\/a1\/ch-2$/);
+    await sheet(page).getByRole('link', { name: /algemeen/ }).tap();
+    await expect(page).toHaveURL(/\/kanalen\/a1\/ch-1$/);
+    await expect(sheet(page)).toHaveCount(0);
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/kanalen\/a1\/ch-2$/);
+    await page.goBack();
+    await expect(title(page, MINISTRY)).toBeVisible();
+    await page.getByRole('button', { name: 'Kanalen', exact: true }).tap();
     await expect(page).toHaveURL(/\/kanalen$/);
     await expect(teams(page)).toHaveCount(3);
-    // Steps back, not new pages: the way in is not walked twice.
-    await back('Menu').tap();
-    await expect(page).toHaveURL(/\/menu$/);
   });
 
   test('a query without matches says so', async ({ page }) => {
@@ -482,12 +498,22 @@ test.describe('a team with 250 channels on a narrow screen', () => {
     await expect(row(page, 0)).toBeVisible();
   });
 
-  test('the way back from a channel returns to the row it was opened from', async ({ page }) => {
+  test('over a channel the list starts at that channel', async ({ page }) => {
     await row(page, 80).scrollIntoViewIfNeeded();
     expect(await scrollTop(page)).toBeGreaterThan(1000);
     await row(page, 80).click();
     await expect(page).toHaveURL(/\/kanalen\/a1\/ch-80$/);
-    await page.getByRole('button', { name: 'Digitale Overheid', exact: true }).click();
+    await page.getByRole('button', { name: 'Panelen tonen' }).click();
+    await mainPage(page).getByRole('menuitem', { name: 'Kanalen' }).click();
+    await expect(sheet(page).getByRole('link', { name: channelName(80) })).toBeInViewport();
+    await expect(sheet(page).getByRole('link', { name: channelName(0) })).not.toBeInViewport();
+  });
+
+  test('the way back from a channel returns to the row it was opened from', async ({ page }) => {
+    await row(page, 80).scrollIntoViewIfNeeded();
+    await row(page, 80).click();
+    await expect(page).toHaveURL(/\/kanalen\/a1\/ch-80$/);
+    await page.goBack();
     await expect(page).toHaveURL(/\/team\/t1$/);
     await expect(row(page, 80)).toBeInViewport();
   });
@@ -500,19 +526,10 @@ test.describe('a team with 250 channels on a narrow screen', () => {
 
     await row(page, 80).click();
     await expect(page).toHaveURL(/\/kanalen\/a1\/ch-80$/);
-    await page.getByRole('button', { name: 'Kanalen', exact: true }).click();
+    await page.goBack();
     await expect(page).toHaveURL(/\/kanalen$/);
     await expect(input(page)).toHaveValue('kanaal-0');
     await expect(row(page, 80)).toBeInViewport();
-  });
-
-  test('a list opened from the menu is a new one', async ({ page }) => {
-    await page.goBack();
-    await input(page).fill('kanaal-0');
-    await page.getByRole('button', { name: 'Menu', exact: true }).click();
-    await menu(page).getByRole('link', { name: 'Kanalen', exact: true }).click();
-    await expect(page).toHaveURL(/\/kanalen$/);
-    await expect(input(page)).toHaveValue('');
   });
 
   /** How much taller the window gets, so a page can no longer reach where it was left. */

@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 
 import { ensureCardContentStub } from './fixtures/cardContent';
 import { login } from './fixtures/login';
-import { mainPage, menu, panel } from './fixtures/page';
+import { bottomBar, mainPage, menu, panel, sheet } from './fixtures/page';
 import { expect, test } from './fixtures/stack';
 
 const title = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
@@ -146,17 +146,25 @@ test('the panel can be hidden by itself, on both pages, and that is remembered',
   await expect(hide(page)).toBeFocused();
 });
 
-test('without the panel a category leads back to the page it is part of', async ({ page }) => {
+test('on a phone the bar brings the panel over the page', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/nog-te-doen/voltooid');
   await expect(title(page, 'Voltooid')).toBeVisible();
   await expect(mainPage(page).getByText('Verslag gestuurd')).toBeVisible();
   await expect(panel(page, 'Categorieën')).toHaveCount(0);
+  await expect(show(page)).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Nog te doen', exact: true }).click();
-  await expect(page).toHaveURL(/\/nog-te-doen$/);
-  await expect(title(page, 'Nog te doen')).toBeVisible();
-  await expect(page.locator('button[aria-controls="section-body-voltooid"]')).toBeVisible();
+  await bottomBar(page).getByRole('link', { name: 'Nog te doen' }).click();
+  await expect(sheet(page).getByRole('link', { name: 'Voltooid 1' })).toHaveAttribute('aria-current', 'page');
+  await sheet(page).getByRole('link', { name: 'Backlog 1' }).click();
+  await expect(page).toHaveURL(/\/nog-te-doen\/backlog$/);
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(title(page, 'Backlog')).toBeFocused();
+
+  // It has no item in the bar.
+  await page.goto('/leeslijst');
+  await show(page).click();
+  await expect(sheet(page).getByRole('link', { name: /^Nog te lezen/ })).toBeVisible();
 });
 
 test('the panel makes way where the cards would get too narrow', async ({ page }) => {
@@ -167,7 +175,11 @@ test('the panel makes way where the cards would get too narrow', async ({ page }
   await page.setViewportSize({ width: 1218, height: 800 });
   await expect(panel(page, 'Categorieën')).toHaveCount(0);
   await expect(menu(page).getByRole('link', { name: 'Nog te doen' })).toBeVisible();
-  await expect(show(page)).toHaveCount(0);
+
+  await show(page).click();
+  await sheet(page).getByRole('link', { name: 'Backlog 1' }).click();
+  await expect(title(page, 'Backlog')).toBeFocused();
+  await expect(sheet(page)).toHaveCount(0);
 });
 
 test('an unknown category shows all of them', async ({ page }) => {

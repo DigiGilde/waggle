@@ -4,13 +4,27 @@ import { nextTick, ref } from 'vue';
 
 const fits = ref(true);
 vi.mock('../../composables/useSideBySide', () => ({ useSideBySide: () => fits }));
-vi.mock('./MenuPanel.vue', () => ({
-  default: { name: 'MenuPanel', template: '<div slot="primary-sidebar"><a href="/x">Menu</a></div>' },
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ path: '/' }),
+  useRouter: () => ({
+    beforeEach: () => () => {},
+    afterEach: () => () => {},
+    options: { history: { listen: () => () => {} } },
+  }),
 }));
+vi.mock('./MenuPanel.vue', () => ({
+  default: {
+    name: 'MenuPanel',
+    props: { inSheet: Boolean },
+    emits: ['act'],
+    template: '<div :slot="inSheet ? undefined : \'primary-sidebar\'"><a href="/x">Menu</a></div>',
+  },
+}));
+vi.mock('./BottomBar.vue', () => ({ default: { name: 'BottomBar', template: '<nav />' } }));
 vi.mock('./DevUserSwitcher.vue', () => ({ default: { name: 'DevUserSwitcher', template: '<i />' } }));
 
 import { hidePanel } from '../../stores/hiddenPanels';
-import { menuBesidePage } from '../../stores/menuPanel';
+import { hasBottomBar, isMenuSheetOpen, menuBesidePage } from '../../stores/menuPanel';
 import MenuLayout from './MenuLayout.vue';
 
 function mountLayout() {
@@ -28,6 +42,8 @@ enableAutoUnmount(afterEach);
 describe('MenuLayout', () => {
   beforeEach(() => {
     fits.value = true;
+    hasBottomBar.value = false;
+    isMenuSheetOpen.value = false;
     hidePanel('menu', false);
   });
 
@@ -42,10 +58,55 @@ describe('MenuLayout', () => {
     hidePanel('menu', true);
     await nextTick();
     expect(view.attributes('primary-sidebar-as-sheet')).toBeDefined();
-    // On a phone NLDD shows one of the two by itself.
+  });
+
+  it('has the menu over the page once there is no room for both', async () => {
+    const layout = mountLayout();
+    const sheet = () => document.querySelector('body > nldd-sheet');
+    expect(sheet()).toBeNull();
+
     fits.value = false;
     await nextTick();
-    expect(view.attributes('primary-sidebar-as-sheet')).toBeUndefined();
+    expect(layout.find('[slot="primary-sidebar"]').exists()).toBe(false);
+    expect(sheet()?.getAttribute('accessible-label')).toBe('Menu');
+    expect(sheet()?.textContent).toBe('');
+    isMenuSheetOpen.value = true;
+    await nextTick();
+    expect(sheet()?.textContent).toBe('Menu');
+
+    fits.value = true;
+    await nextTick();
+    expect(sheet()).toBeNull();
+    expect(isMenuSheetOpen.value).toBe(false);
+    expect(document.body.style.overflow).toBe('');
+  });
+
+  // A window opened over the sheet would give focus back to something in it.
+  it('waits until the menu is gone to do what was picked in it, and does it once', async () => {
+    fits.value = false;
+    const layout = mountLayout();
+    isMenuSheetOpen.value = true;
+    await nextTick();
+    const action = vi.fn();
+    layout.getComponent({ name: 'MenuPanel' }).vm.$emit('act', action);
+    await nextTick();
+    expect(isMenuSheetOpen.value).toBe(false);
+    expect(action).not.toHaveBeenCalled();
+
+    const sheet = document.querySelector('body > nldd-sheet')!;
+    sheet.dispatchEvent(new CustomEvent('close'));
+    sheet.dispatchEvent(new CustomEvent('close'));
+    await nextTick();
+    await nextTick();
+    expect(action).toHaveBeenCalledOnce();
+  });
+
+  it('has a bar at the bottom of a phone', async () => {
+    const layout = mountLayout();
+    expect(layout.find('[slot="toolbar-sm"]').exists()).toBe(false);
+    hasBottomBar.value = true;
+    await nextTick();
+    expect(layout.find('nldd-bar-split-view > nav[slot="toolbar-sm"]').exists()).toBe(true);
   });
 
   it('says whether the menu stands beside the page, for as long as it is there', async () => {

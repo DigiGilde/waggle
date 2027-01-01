@@ -1,21 +1,22 @@
 <!--
   A page with cards, and a panel beside it with its categories. The address
-  says which one the page shows, or all of them. Without room for the panel, the
-  page is what there is: with all of them, it has a heading to fold each.
+  says which one the page shows, or all of them. Without room for the panel it
+  comes over the page.
 -->
 <script setup lang="ts">
-import { computed, useTemplateRef, watch } from 'vue';
-import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
+import { computed, ref, useTemplateRef, watch } from 'vue';
+import { useRoute, type RouteLocationRaw } from 'vue-router';
 
 import { useWidth } from '../../composables/useWidth';
 import { setDocumentTitle } from '../../lib/documentTitle';
+import { isMainPlace } from '../../lib/mainPlaces';
 import { PAGE_TITLE_ID } from '../../lib/pageFocus';
-import { isPlainClick } from '../../lib/plainClick';
 import { isPanelHidden, type PanelId } from '../../stores/hiddenPanels';
-import { menuHidden, widthBesideMenu } from '../../stores/menuPanel';
+import { hasBottomBar, menuHidden, offerPagePanel, widthBesideMenu } from '../../stores/menuPanel';
 import type { Card } from '../../types/api';
 import PageShell from '../PageShell.vue';
-import SidePanel from '../panels/SidePanel.vue';
+import PanelSheet from '../panels/PanelSheet.vue';
+import CategoriesPanel, { type CategoryRow } from './CategoriesPanel.vue';
 import type { CardListViewConfig, CardSectionDef } from './cardListConfig';
 
 const props = defineProps<{
@@ -33,7 +34,6 @@ const props = defineProps<{
 /** The two minimum widths in .panes, and the line between them. */
 const SIDE_BY_SIDE_PX = 248 + 1 + 721;
 
-const router = useRouter();
 const route = useRoute();
 const page = route.name!;
 
@@ -47,7 +47,7 @@ watch([() => route.fullPath, () => props.category], () => {
   if (props.category) setDocumentTitle(`${props.category.label} - ${props.title}`);
 }, { immediate: true, flush: 'post' });
 
-const rows = computed(() => {
+const rows = computed<CategoryRow[]>(() => {
   const sections = props.cards && props.config.buildSections(props.cards, Date.now());
   return [
     { key: '', text: 'Alles', icon: props.icon, count: undefined, to: routeTo(), current: !props.category },
@@ -72,12 +72,13 @@ const buttons = computed(() => {
   return { panel: [], page: fits.value ? [...menu, 'categories' as const] : menu };
 });
 
-function onClick(e: MouseEvent, row: { to: RouteLocationRaw; current: boolean }): void {
-  if (!isPlainClick(e)) return;
-  e.preventDefault();
-  // Going to where the reader is would take that page to its top.
-  if (!row.current) void router.push(row.to);
+const isSheetOpen = ref(false);
+function openSheet(): void {
+  isSheetOpen.value = true;
 }
+offerPagePanel(() => (fits.value ? undefined : openSheet));
+// The item of this page in the bar at the bottom opens the panel. Leeslijst has none.
+const needsButton = computed(() => !fits.value && !(hasBottomBar.value && isMainPlace(page)));
 </script>
 
 <template>
@@ -86,47 +87,30 @@ function onClick(e: MouseEvent, row: { to: RouteLocationRaw; current: boolean })
     slot="main"
     :class="$style.panes"
   >
-    <SidePanel
+    <CategoriesPanel
       v-if="hasPanel"
-      panel="categories"
-      title="Categorieën"
+      :rows="rows"
       place="primary-sidebar"
-      :is-page="false"
-      :is-opened="false"
-      can-hide
       :hidden-panels="buttons.panel"
+    />
+    <PanelSheet
+      v-if="!fits"
+      v-model:open="isSheetOpen"
+      label="Categorieën"
     >
-      <nldd-list
-        type="navigation"
-        accessible-label="Categorieën"
-        dividers="on-touch"
-      >
-        <nldd-list-item
-          v-for="row in rows"
-          :key="row.key"
-          :href="router.resolve(row.to).href"
-          :current="row.current || undefined"
-          @click="onClick($event, row)"
-        >
-          <nldd-icon-cell
-            size="20"
-            :icon="row.icon"
-          />
-          <nldd-spacer-cell size="12" />
-          <nldd-text-cell :text="row.text" />
-          <nldd-text-cell
-            v-if="row.count !== undefined"
-            width="fit-content"
-            color="secondary"
-            :text="String(row.count)"
-          />
-        </nldd-list-item>
-      </nldd-list>
-    </SidePanel>
+      <CategoriesPanel
+        :rows="rows"
+        place="sheet"
+        :hidden-panels="[]"
+        @pick="isSheetOpen = false"
+      />
+    </PanelSheet>
     <PageShell
       :title="category?.label ?? title"
-      :parent="category && !hasPanel ? { text: title, to: routeTo() } : undefined"
+      :parent="category && fits && !hasPanel ? { text: title, to: routeTo() } : undefined"
       :hidden-panels="buttons.page"
+      :sheet-panel="needsButton ? 'categories' : undefined"
+      @open-sheet="openSheet"
     >
       <template
         v-if="$slots.toolbar"

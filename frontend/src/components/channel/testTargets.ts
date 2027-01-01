@@ -57,7 +57,6 @@ export function channelRouter(page?: Component): Router {
     history: createMemoryHistory(),
     routes: [
       { path: '/', name: 'postvak', component },
-      { path: '/menu', name: 'menu', component },
       { path: '/kanalen', name: 'channels', component: channels },
       { path: '/kanalen/:accountId/team/:team', name: 'channel-team', component: channels },
       { path: '/kanalen/:accountId/:channelId', name: 'channel', component: channels },

@@ -1,15 +1,24 @@
 import type { JSHandle, Locator, Page } from '@playwright/test';
 
-/** The menu: a panel beside the page, or a page of its own on a narrow screen. */
+/** The menu: a panel beside the page, or over it on a narrow screen. */
 export function menu(page: Page): Locator {
-  // A page can have a primary sidebar too, further on.
-  return page.locator('nldd-page[slot="primary-sidebar"]').first();
+  return page.locator('nldd-page[accessible-label="Menu"]');
+}
+
+/** The panel over the page, on a narrow screen. */
+export function sheet(page: Page): Locator {
+  return page.locator('nldd-sheet > nldd-page:not([hidden])');
+}
+
+/** The bar at the bottom of a phone. */
+export function bottomBar(page: Page): Locator {
+  return page.locator('[slot="toolbar-sm"]');
 }
 
 /** The panel of a page between the menu and the page itself, by its button. */
 export function panel(page: Page, name: 'Teams' | 'Kanalen' | 'Categorieën'): Locator {
   const place = name === 'Kanalen' ? 'secondary-sidebar' : 'primary-sidebar';
-  return page.locator(`nldd-navigation-split-view[slot="main"] > nldd-page[slot="${place}"]`);
+  return page.locator(`nldd-navigation-split-view nldd-navigation-split-view[slot="main"] > nldd-page[slot="${place}"]`);
 }
 
 /** The page itself, without the menu and any other panel beside it. */

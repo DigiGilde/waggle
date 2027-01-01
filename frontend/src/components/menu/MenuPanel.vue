@@ -1,4 +1,4 @@
-<!-- The menu, in the panel left of every page. On a narrow screen it is a page of its own. -->
+<!-- The menu, in the panel left of every page. On a narrow screen it comes over the page. -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -7,9 +7,8 @@ import { useLogout } from '../../api/hooks';
 import { useSendProblems } from '../../composables/useSendProblems';
 import { useStatusSummary } from '../../composables/useStatusSummary';
 import { ACTION_ICON, OVERVIEW_ICON, TRACK_ICON } from '../../lib/cardIcons';
-import { PAGE_TITLE_ID } from '../../lib/pageFocus';
 import { isPlainClick } from '../../lib/plainClick';
-import { menuBesidePage, menuHidden } from '../../stores/menuPanel';
+import { isMenuSheetOpen, menuHidden } from '../../stores/menuPanel';
 import { useComposer } from '../../stores/composer';
 import { useShortcutHelp } from '../../stores/shortcutHelp';
 import HidePanelButton from '../panels/HidePanelButton.vue';
@@ -27,18 +26,22 @@ interface MenuItem {
   action?: () => void;
 }
 
+const props = defineProps<{
+  /** Over the page instead of beside it. */
+  inSheet?: boolean;
+}>();
+/** Something other than a page, to do once the sheet is gone. */
+const emit = defineEmits<{ act: [action: () => void] }>();
+
 const route = useRoute();
 const router = useRouter();
 const composer = useComposer();
 const shortcutHelp = useShortcutHelp();
 const logout = useLogout();
 
-const isPage = computed(() => route.name === 'menu');
 const { count: sendProblems } = useSendProblems();
 // Read live from every server, so not while the menu is out of view.
-const status = useStatusSummary(
-  computed(() => (menuBesidePage.value ? !menuHidden.value : isPage.value)),
-);
+const status = useStatusSummary(computed(() => props.inSheet || !menuHidden.value));
 
 const groups = computed<{ label: string; heading?: string; items: MenuItem[] }[]>(() => [
   {
@@ -87,39 +90,46 @@ function isCurrent(item: MenuItem): boolean {
   return !!item.routes?.includes(String(route.name));
 }
 
+function act(action: () => void): void {
+  if (props.inSheet) emit('act', action);
+  else action();
+}
+
 // A plain click stays inside the SPA. A modified one (new tab) keeps the native link.
 function onClick(e: MouseEvent, item: MenuItem): void {
   if (item.action) {
-    item.action();
+    act(item.action);
     return;
   }
   if (!isPlainClick(e)) return;
   e.preventDefault();
+  isMenuSheetOpen.value = false;
   void router.push({ name: item.routes![0] });
 }
 </script>
 
 <template>
   <nldd-page
-    slot="primary-sidebar"
+    :slot="inSheet ? undefined : 'primary-sidebar'"
     accessible-label="Menu"
-    :landmarks="isPage && !menuBesidePage ? 'page' : 'auto'"
+    landmarks="auto"
     sticky-header
   >
+    <nldd-top-title-bar
+      v-if="inSheet"
+      slot="header"
+      text="Menu"
+      :heading-level="2"
+      dismiss-text="Sluit"
+    />
     <div
+      v-else
       slot="header"
       :class="$style.header"
     >
-      <h1
-        v-if="isPage && !menuBesidePage"
-        :id="PAGE_TITLE_ID"
-        class="visually-hidden"
-      >
-        Menu
-      </h1>
       <WaggleBrand />
       <HidePanelButton
-        v-if="menuBesidePage && !menuHidden"
+        v-if="!menuHidden"
         panel="menu"
       />
     </div>
@@ -141,7 +151,7 @@ function onClick(e: MouseEvent, item: MenuItem): void {
           text="Nieuw bericht"
           :start-icon="ACTION_ICON.compose"
           data-testid="menu-compose"
-          @click="composer.open()"
+          @click="act(() => composer.open())"
         />
         <nldd-title
           v-if="group.heading"
