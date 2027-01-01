@@ -51,15 +51,15 @@ MAX_ATTEMPTS = len(BACKOFF_MINUTES) + 1
 # a Dutch, actionable reason (WCAG 3.3.3), while the technical string stays in
 # last_error. Permanent MM rejections use mm_errors.PERMANENT_MM_DETAIL instead.
 _TRANSIENT_EXHAUSTED_DETAIL = (
-    "Mattermost was tijdelijk niet bereikbaar; na meerdere pogingen niet verzonden."
+    "Mattermost was tijdelijk niet bereikbaar. Het bericht is na meerdere pogingen niet verzonden."
 )
 
 # Same path, different cause: the server was reachable, its stored token was not
 # readable. Saying "tijdelijk niet bereikbaar" would send the user looking at
 # Mattermost instead of at the koppeling.
 _ACCOUNT_UNREADABLE_DETAIL = (
-    "De opgeslagen Mattermost-koppeling kon niet worden gelezen; "
-    "koppel de server opnieuw in Instellingen."
+    "De opgeslagen Mattermost-koppeling kon niet worden gelezen. "
+    "Koppel de server opnieuw in Instellingen."
 )
 
 # Transport failures where the request may have reached MM but the response was
