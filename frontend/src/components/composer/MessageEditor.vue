@@ -30,6 +30,8 @@ const props = withDefaults(
      * it is passed, and arrives as undefined.
      */
     accessibleLabel: string;
+    /** What a page reload would lose here, for the message that the editor did not load. */
+    reloadWarning?: string;
     placeholder?: string;
     disabled?: boolean;
     /** Handles the paperclip; omit it and there is no attachment button. */
@@ -71,6 +73,7 @@ const emit = defineEmits<{ change: [md: string]; submit: []; schedule: [] }>();
 
 // shallowRef: the element is a web component, not reactive data.
 const nlddEl = shallowRef<WaggleTextEditor | null>(null);
+const fieldRef = shallowRef<InstanceType<typeof NlddMarkdownEditor> | null>(null);
 const toolbarRef = shallowRef<HTMLElement | null>(null);
 const emojiPopEl = shallowRef<HTMLElement | null>(null);
 const boxRef = shallowRef<HTMLElement | null>(null);
@@ -105,7 +108,7 @@ function handleReady(el: WaggleTextEditor): void {
   nlddEl.value = el;
 }
 function openLinkBar(): void {
-  if (props.disabled) return;
+  if (props.disabled || !nlddEl.value) return;
   linkBarOpen.value = true;
 }
 function openEmojiPicker(): void {
@@ -169,6 +172,11 @@ function focus(): void {
     boxRef.value?.scrollIntoView({ block: 'nearest' });
     return;
   }
+  // Still loading: the loading box holds the focus and passes it on.
+  if (fieldRef.value?.focusWhileLoading()) {
+    boxRef.value?.scrollIntoView({ block: 'nearest' });
+    return;
+  }
   // The element reports itself through `onReady`, which can still be pending
   // here: Modal's `open` event (CardDetailsModal's 'r'-triggered focus call)
   // fires before the custom element has mounted its view. Wait for it once
@@ -195,7 +203,8 @@ function handleBoxClick(e: MouseEvent): void {
   if (el && e.composedPath().includes(el)) return;
   const t = e.target as HTMLElement | null;
   if (!t || t.closest('button, a, input, textarea, [contenteditable], nldd-button, nldd-icon-button')) return;
-  el?.focusFromPoint(e.clientX, e.clientY);
+  if (el) el.focusFromPoint(e.clientX, e.clientY);
+  else fieldRef.value?.focusWhileLoading();
 }
 defineExpose({ focus });
 </script>
@@ -209,11 +218,13 @@ defineExpose({ focus });
     <slot name="above" />
     <div :class="$style.editorScroll">
       <NlddMarkdownEditor
+        ref="fieldRef"
         :value="value"
         :on-change="(md: string) => emit('change', md)"
         :placeholder="placeholder"
         :read-only="disabled"
         :accessible-label="accessibleLabel"
+        :reload-warning="reloadWarning"
         :mentions="mentions"
         :channels="channels"
         :mention-unavailable-hint="mentionUnavailableHint"

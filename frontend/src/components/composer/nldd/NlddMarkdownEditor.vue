@@ -6,17 +6,20 @@
 
   The @-mention, ~channel and :shortcode lists run in the element's own
   typeahead popup; composerTypeaheads.ts supplies the data and the inserts.
+
+  The element loads in the background (loadTextEditor). Opened before that, this
+  shows that it is loading, or a way to try again.
 -->
 <script setup lang="ts">
 import type { TypeaheadChosenDetail } from '@nldd/design-system/rich-text-editor';
-import { computed, onMounted, shallowRef, watch } from 'vue';
+import { computed, nextTick, onMounted, shallowRef, watch } from 'vue';
 
 import { useCustomEmoji } from '../../../api/customEmoji';
 import { useSettings } from '../../../api/hooks';
 import type { ChannelSource, MentionSource } from '../../../types/api';
 import { composerTypeaheads, recordTypeaheadChoice } from './composerTypeaheads';
+import { loadTextEditor, retryTextEditor, textEditorFailed, textEditorLoaded } from './loadTextEditor';
 import type { WaggleTextEditor } from './WaggleTextEditor';
-import './WaggleTextEditor';
 
 const props = withDefaults(
   defineProps<{
@@ -37,6 +40,8 @@ const props = withDefaults(
      */
     onEscape?: () => boolean;
     accessibleLabel?: string;
+    /** Added to the message that the editor did not load: trying again can reload the page. */
+    reloadWarning?: string;
     /** @-mention candidate source; omit to disable mentions. */
     mentions?: MentionSource | null;
     /** ~channel candidate source; omit to disable channel links. */
@@ -58,6 +63,7 @@ const props = withDefaults(
 );
 
 const editorEl = shallowRef<WaggleTextEditor | null>(null);
+const loadingEl = shallowRef<HTMLElement | null>(null);
 const settings = useSettings();
 const checkSpelling = computed(() => settings.data.value?.spellcheck_enabled ?? true);
 
@@ -163,7 +169,7 @@ watch(
   },
 );
 
-onMounted(() => {
+function setUpEditor(): void {
   const el = editorEl.value;
   if (!el) return;
   el.value = props.value;
@@ -172,16 +178,72 @@ onMounted(() => {
   el.addEventListener('typeahead', onTypeaheadChosen);
   applyTypeaheads();
   lastEmitted = props.value;
-  // Fire once on mount so a caller that persists the value has it.
-  props.onChange(props.value);
   props.onReady?.(el);
+}
+
+onMounted(() => {
+  // Fire once on mount so a caller that persists the value has it. Not when the
+  // editor arrives later: a send may be under way by then.
+  props.onChange(props.value);
+  setUpEditor();
+  if (!textEditorLoaded.value) void loadTextEditor();
 });
 
+watch(textEditorLoaded, async () => {
+  const hadFocus = loadingEl.value?.contains(document.activeElement);
+  await nextTick();
+  setUpEditor();
+  if (hadFocus) editorEl.value?.focus();
+});
+
+/** Hold the focus until the editor takes it. False once the editor is loaded. */
+function focusWhileLoading(): boolean {
+  loadingEl.value?.focus();
+  return loadingEl.value !== null;
+}
+defineExpose({ focusWhileLoading });
+
+function retry(): void {
+  // The button goes away with the banner, and the focus with it.
+  focusWhileLoading();
+  void retryTextEditor();
+}
 </script>
 
 <template>
   <div :class="$style.wrap">
+    <!-- `data-typing-surface` keeps what is typed here from running letter shortcuts. -->
+    <div
+      v-if="!textEditorLoaded"
+      ref="loadingEl"
+      data-typing-surface
+      tabindex="-1"
+      role="group"
+      :aria-label="accessibleLabel"
+      :style="textEditorFailed ? undefined : { height: `${rows}lh` }"
+    >
+      <nldd-banner
+        v-if="textEditorFailed"
+        variant="warning"
+        size="sm"
+        text="De editor kon niet worden geladen"
+        :supporting-text="['Controleer je verbinding en probeer het opnieuw.', reloadWarning].filter(Boolean).join(' ')"
+      >
+        <nldd-button
+          slot="actions"
+          appearance="secondary"
+          text="Opnieuw proberen"
+          @click="retry"
+        />
+      </nldd-banner>
+      <nldd-activity-indicator
+        v-else
+        size="24"
+        text="Editor laden..."
+      />
+    </div>
     <waggle-text-editor
+      v-else
       ref="editorEl"
       embedded
       no-text-highlight

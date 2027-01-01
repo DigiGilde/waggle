@@ -18,6 +18,27 @@ export function isChunkLoadError(error: unknown): boolean {
   return CHUNK_ERROR_PATTERNS.some((pattern) => pattern.test(message));
 }
 
+/** Failures whose importer carries on without the chunk. */
+const tolerated = new WeakSet<object>();
+let quietImports = 0;
+
+/**
+ * Import a chunk the page can do without. A failure resolves to false and
+ * neither reloads the page nor shows a message.
+ */
+export async function importQuietly(load: () => Promise<unknown>): Promise<boolean> {
+  quietImports += 1;
+  try {
+    await load();
+    return true;
+  } catch (error) {
+    if (error instanceof Object) tolerated.add(error);
+    return false;
+  } finally {
+    quietImports -= 1;
+  }
+}
+
 export interface ReloadDeps {
   storage: () => Storage;
   now: () => number;
@@ -148,13 +169,29 @@ export function installStaleBundleRecovery(
   }
 
   window.addEventListener('online', () => deps.notifier.remove(OFFLINE_NOTIFICATION_ID));
-  window.addEventListener('vite:preloadError', (event) => {
+  function onPreloadError(event: Event, duringNavigation: boolean): void {
     if (newerBuild) {
       if (reloadOnce(pendingTarget ?? router.currentRoute.value.fullPath, deps)) event.preventDefault();
       return;
     }
     // Inside a navigation the import rethrows into router.onError below.
-    if (pendingTarget === null) void recover(router.currentRoute.value.fullPath);
+    if (!duringNavigation) void recover(router.currentRoute.value.fullPath);
+  }
+  window.addEventListener('vite:preloadError', (event) => {
+    const duringNavigation = pendingTarget !== null;
+    if (quietImports === 0) {
+      onPreloadError(event, duringNavigation);
+      return;
+    }
+    // Vite fires this before the importer sees the error, so wait to learn whose it is.
+    setTimeout(async () => {
+      if (!tolerated.has(event.payload)) onPreloadError(event, duringNavigation);
+      else if (!newerBuild) {
+        const build = await deployedBuild(currentEntry, deps.fetchIndex, deps.isOnline);
+        newerBuild = build === 'newer';
+        if (build === 'unreachable') failedOffline = true;
+      }
+    });
   });
   router.onError((error, to) => {
     pendingTarget = null;

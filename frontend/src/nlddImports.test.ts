@@ -159,3 +159,31 @@ describe('NLDD a-la-carte imports', () => {
     expect(barrel.map((f) => f.slice(SRC.length + 1))).toEqual([]);
   });
 });
+
+/** Static imports that reach the bundle: no `import type`, no `import()`. */
+const VALUE_IMPORT = /^import\s+(?!type\b)(?:[^'";]*?\sfrom\s+)?['"]([^'"]+)['"]/gm;
+const CODEMIRROR = /^(@codemirror\/|@nldd\/design-system\/(code-viewer|code-editor|rich-text-editor)$)/;
+
+describe('CodeMirror stays out of the pages', () => {
+  // With the editor it is the largest part of the app, and loads after the
+  // page (loadTextEditor). One static import anywhere puts it back, silently.
+  it('is reached through import() only', () => {
+    const files = filesUnder(SRC, (f) => /\.(ts|vue)$/.test(f) && !f.endsWith('.test.ts'));
+    const imports = new Map(
+      files.map((f) => [f, [...readFileSync(f, 'utf8').matchAll(VALUE_IMPORT)].map((m) => m[1])]),
+    );
+    const heavy = new Set(files.filter((f) => imports.get(f)!.some((i) => CODEMIRROR.test(i))));
+    expect(heavy).toContain(join(SRC, 'components/composer/nldd/WaggleTextEditor.ts'));
+
+    const importsHeavy = (file: string) =>
+      imports.get(file)!.some((i) => {
+        const target = resolve(dirname(file), i);
+        return i.startsWith('.') && (heavy.has(target) || heavy.has(`${target}.ts`));
+      });
+    for (let before = -1; before !== heavy.size; ) {
+      before = heavy.size;
+      for (const file of files) if (importsHeavy(file)) heavy.add(file);
+    }
+    expect([...heavy].filter((f) => f.endsWith('.vue') || f === MAIN)).toEqual([]);
+  });
+});

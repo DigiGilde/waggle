@@ -8,8 +8,9 @@
   (nldd-code-viewer), which never interprets what it shows.
 -->
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 
+import { importQuietly } from '../../lib/staleBundle';
 import { formatFileSize } from '../cards/cardViewUtils';
 import Modal from '../Modal.vue';
 import PreviewHeader from './PreviewHeader.vue';
@@ -43,6 +44,19 @@ const loading = ref(false);
 
 type View = 'rendered' | 'source';
 const view = ref<View>(props.kind === 'markdown' ? 'rendered' : 'source');
+
+// Not in main.ts: it brings CodeMirror along.
+const codeViewer = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle');
+watch(
+  view,
+  async (shown) => {
+    if (shown !== 'source' || codeViewer.value === 'loading' || codeViewer.value === 'ready') return;
+    codeViewer.value = 'loading';
+    const loaded = await importQuietly(() => import('@nldd/design-system/code-viewer'));
+    codeViewer.value = loaded ? 'ready' : 'failed';
+  },
+  { immediate: true },
+);
 
 // A big file is not loaded unasked, so the card can promise a preview for every
 // text attachment and the size becomes something the user reads rather than a
@@ -189,7 +203,7 @@ function onViewChange(e: Event) {
     <!-- show-text, not a flex row of our own: the component draws the circle
          with the label under it and owns the role="status" region. -->
     <nldd-activity-indicator
-      v-else-if="loading"
+      v-else-if="loading || (view === 'source' && codeViewer === 'loading')"
       show-text
       text="Bijlage laden..."
     />
@@ -217,6 +231,12 @@ function onViewChange(e: Event) {
         v-if="view === 'rendered'"
         class="wg-prose"
         :source="content"
+      />
+      <nldd-banner
+        v-else-if="codeViewer === 'failed'"
+        variant="critical"
+        text="Kon de broncode niet tonen"
+        supporting-text="Probeer het opnieuw of download het bestand."
       />
       <nldd-code-viewer
         v-else
