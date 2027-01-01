@@ -1,5 +1,5 @@
 /**
- * "Openen" for a failed or cancelled message: take it back as a draft where it
+ * "Bewerken" for a failed or cancelled message: take it back as a draft where it
  * can be read, changed and sent again, then clear the stopped row so it stops
  * counting as unsent.
  *
@@ -76,7 +76,7 @@ export function useOpenStoppedPost(openCard: (cardId: string) => void) {
       openCard(cardId);
     } catch (err) {
       notificationBus.add({
-        message: (err as Error).message || 'Openen is mislukt. Probeer het opnieuw.',
+        message: (err as Error).message || 'Het bericht kon niet worden geopend. Probeer het opnieuw.',
         variant: 'critical',
       });
     } finally {

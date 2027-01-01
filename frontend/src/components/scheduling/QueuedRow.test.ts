@@ -88,13 +88,6 @@ function makeContent(overrides: Partial<CardContent> = {}): CardContent {
   };
 }
 
-// The three icon-only actions are nldd-icon-buttons: they carry their name on
-// accessible-label, and a `button[aria-label=...]` selector would match nothing
-// and quietly assert nothing.
-function iconBtn(label: string): string {
-  return `nldd-icon-button[accessible-label^="${label}"]`;
-}
-
 // The labelled actions are nldd-buttons whose label is their `text` attribute.
 // Their hint lives on a wrapping nldd-tooltip, so matching the label keeps these
 // assertions about the action rather than about the hint copy.
@@ -228,13 +221,13 @@ describe('QueuedRow own content', () => {
   });
 });
 
-const OPEN_LABEL = 'Openen';
+const OPEN_LABEL = 'Bewerken';
 const RESEND_LABEL = 'Opnieuw verzenden';
-const DISMISS_LABEL = 'Verwijderen';
+const DISMISS_LABEL = 'Niet verzenden';
 
 // A stopped message is never lost: every kind can be taken back as a draft, can
 // go out again as it is, or can be let go on purpose.
-describe('QueuedRow stopped-row actions (Openen, Opnieuw verzenden, Verwijderen)', () => {
+describe('QueuedRow stopped-row actions (Bewerken, Opnieuw verzenden, Niet verzenden)', () => {
   const kinds = [
     ['card row', (o: Partial<ScheduledPost>) => makePost(o)],
     ['new message', (o: Partial<ScheduledPost>) => makeNewMessagePost(o)],
@@ -250,11 +243,23 @@ describe('QueuedRow stopped-row actions (Openen, Opnieuw verzenden, Verwijderen)
     }
   });
 
-  it.each(['scheduled', 'sending', 'sent'] as const)('a %s row offers none of them', (state) => {
+  it.each(['sending', 'sent'] as const)('a %s row offers none of them', (state) => {
     const wrapper = mount(QueuedRow, { props: { post: makePost({ state }), card: null } });
     expect(labelledBtn(wrapper, OPEN_LABEL)).toBeUndefined();
     expect(labelledBtn(wrapper, RESEND_LABEL)).toBeUndefined();
     expect(labelledBtn(wrapper, DISMISS_LABEL)).toBeUndefined();
+  });
+
+  // A waiting row has the same words on two of its buttons, for its own actions.
+  it('a waiting row edits and cancels instead, and has nothing to resend', async () => {
+    const wrapper = mount(QueuedRow, { props: { post: makePost(), card: null } });
+    expect(labelledBtn(wrapper, RESEND_LABEL)).toBeUndefined();
+    await labelledBtn(wrapper, OPEN_LABEL)!.trigger('click');
+    await labelledBtn(wrapper, DISMISS_LABEL)!.trigger('click');
+    expect(wrapper.emitted('edit')).toHaveLength(1);
+    expect(wrapper.emitted('cancel')).toHaveLength(1);
+    expect(wrapper.emitted('open')).toBeUndefined();
+    expect(wrapper.emitted('dismiss')).toBeUndefined();
   });
 
   it('emits open, resend and dismiss', async () => {
@@ -269,7 +274,7 @@ describe('QueuedRow stopped-row actions (Openen, Opnieuw verzenden, Verwijderen)
     expect(wrapper.emitted('dismiss')).toHaveLength(1);
   });
 
-  it('disables Openen while it is under way, so a second click cannot open twice', () => {
+  it('disables Bewerken while it is under way, so a second click cannot open twice', () => {
     const wrapper = mount(QueuedRow, {
       props: { post: makePost({ state: 'failed' }), card: null, opening: true },
     });
@@ -381,7 +386,7 @@ describe('QueuedRow new-message rows', () => {
     const wrapper = mount(QueuedRow, {
       props: { post: makePost(), card: makeCard() },
     });
-    await wrapper.find(iconBtn('Verzend nu')).trigger('click');
+    await labelledBtn(wrapper, 'Verzend nu')!.trigger('click');
     expect(wrapper.emitted('sendNow')).toHaveLength(1);
     expect(wrapper.emitted('openCard')).toBeUndefined();
   });
@@ -415,21 +420,12 @@ describe('QueuedRow new-message rows', () => {
     ['card-less reply', makeNewMessagePost({ root_id: 'root-1' })],
   ])('pending %s: offers edit, send-now and cancel', async (_, post) => {
     const wrapper = mount(QueuedRow, { props: { post, card: null } });
-    const edit = wrapper.find(iconBtn('Bewerken'));
-    expect(edit.exists()).toBe(true);
-    expect(wrapper.find(iconBtn('Verzend nu')).exists()).toBe(true);
-    expect(wrapper.find(iconBtn('Annuleren')).exists()).toBe(true);
-    await edit.trigger('click');
+    const edit = labelledBtn(wrapper, 'Bewerken');
+    expect(edit).toBeDefined();
+    expect(labelledBtn(wrapper, 'Verzend nu')).toBeDefined();
+    expect(labelledBtn(wrapper, 'Niet verzenden')).toBeDefined();
+    await edit!.trigger('click');
     expect(wrapper.emitted('edit')).toHaveLength(1);
-  });
-
-  it('icon-only pending buttons carry an accessible name', () => {
-    const wrapper = mount(QueuedRow, {
-      props: { post: makePost(), card: null },
-    });
-    expect(wrapper.find(iconBtn('Bewerken')).exists()).toBe(true);
-    expect(wrapper.find(iconBtn('Verzend nu')).exists()).toBe(true);
-    expect(wrapper.find(iconBtn('Annuleren')).exists()).toBe(true);
   });
 
   // A Postvak reply has no card and still answers a thread: `root_id` is what
@@ -531,6 +527,6 @@ describe('QueuedRow send progress', () => {
     });
     const wrapper = mount(QueuedRow, { props: { post, card: null } });
     expect(wrapper.find('[data-test="send-progress"]').exists()).toBe(checking);
-    expect(wrapper.text().includes('Wordt nu verzonden...')).toBe(!checking);
+    expect(wrapper.find('nldd-text[text="Wordt nu verzonden..."]').exists()).toBe(!checking);
   });
 });

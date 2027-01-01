@@ -376,7 +376,7 @@ test.describe('AttachmentPreview multi-attachment rendering', () => {
     await page.keyboard.press('Escape');
     await expect(windows).toHaveCount(0);
 
-    // The time column holds nothing that is lifted, so a click there is the row's.
+    // The time holds nothing that is lifted, so a click there is the row's.
     await row.click({ position: { x: 12, y: 12 } });
     await expect(page.locator('nldd-window[accessible-label^="Kaartdetails"]')).toBeVisible();
     await expect(page.locator('nldd-window[accessible-label^="PDF-voorvertoning"]')).toHaveCount(0);

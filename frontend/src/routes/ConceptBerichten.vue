@@ -358,8 +358,8 @@ function discardRow(r: DraftRow): void {
   color: var(--semantics-content-secondary-color);
 }
 
-/* Original message the draft replies to: same presentation as QueuedRow on
-   the outbox page - italic, secondary, clamped to 2 lines. */
+/* Original message the draft replies to: italic, secondary, clamped to 2
+   lines. */
 .original {
   line-height: 1.4;
   color: var(--semantics-content-secondary-color);

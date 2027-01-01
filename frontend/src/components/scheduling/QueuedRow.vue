@@ -6,7 +6,7 @@
   original-message snippet) so the user can identify what they're queued to
   answer. Clicking the card opens the card modal.
 
-  Action buttons are right-aligned:
+  Actions, below the message:
     - Edit:       change text, attachments and time in place
     - Send now:   bypass the scheduled time and trigger the runner
     - Cancel:     DELETE the schedule (410 once the runner has claimed it)
@@ -14,7 +14,7 @@
                   on its card or in the composer (emit open)
     - Resend:     failed/cancelled rows: "Opnieuw verzenden" (emit
                   resend) queues the row itself again, unchanged
-    - Dismiss:    failed/cancelled rows: "Verwijderen" (emit dismiss)
+    - Dismiss:    failed/cancelled rows: "Niet verzenden" (emit dismiss)
                   for a stop the user has seen and lets go
 -->
 <script setup lang="ts">
@@ -28,13 +28,14 @@ import {
 import { ACTION_ICON } from '../../lib/cardIcons';
 import { useNow } from '../../composables/useNow';
 import { isForgottenEdit } from '../../lib/editHold';
-import { formatScheduleLabel, formatTimeUntil } from '../../lib/scheduledTime';
+import { scheduleLine } from '../../lib/scheduledTime';
 import { sendProgressNote } from '../../lib/sendProgress';
 import type { Card, CardContent, ScheduledPost, ScheduledPostState } from '../../types/api';
 import AttachmentPreview from '../attachments/AttachmentPreview.vue';
 import MmMessagePreview from '../cards/MmMessagePreview.vue';
 import OwnContentBlock from '../overzicht/OwnContentBlock.vue';
 import ExpandableMessage from './ExpandableMessage.vue';
+import WaitingPostActions from './WaitingPostActions.vue';
 
 export interface QueuedRowProps {
   post: ScheduledPost;
@@ -46,7 +47,7 @@ export interface QueuedRowProps {
   /** Show a state tag. Off in the sectioned views, where the section heading
    *  already carries the state; on for the mixed-state outbox page. */
   stateTag?: boolean;
-  /** An "Openen" for this row is under way. */
+  /** A "Bewerken" of this stopped row is under way. */
   opening?: boolean;
 }
 
@@ -148,339 +149,163 @@ function onCardClick(e: MouseEvent) {
 
 <template>
   <nldd-card
-    :class="{ [$style.clickable]: hasCard }"
     :data-state="post.state"
     :background="canRetry ? 'tinted' : 'base'"
     :button="hasCard || undefined"
     :accessible-label="hasCard ? openLabel : undefined"
     @click="onCardClick"
   >
-    <div :class="$style.row">
-      <div :class="$style.timeCol">
+    <nldd-container
+      :class="$style.row"
+      padding="12"
+      gap="8"
+    >
+      <nldd-container
+        layout="row"
+        gap="8"
+        vertical-alignment="center"
+      >
         <nldd-tag
           v-if="stateTag"
-          :class="$style.stateTag"
           :color="STATE_LABEL[post.state].color"
           size="sm"
           :text="STATE_LABEL[post.state].text"
         />
-        <template v-if="post.scheduled_at">
-          <span :class="$style.absolute">{{ formatScheduleLabel(post.scheduled_at) }}</span>
-          <span
-            v-if="isPending"
-            :class="$style.relative"
-          >{{ formatTimeUntil(post.scheduled_at) }}</span>
-        </template>
-      </div>
-      <div :class="$style.bodyCol">
+        <nldd-text
+          v-if="post.scheduled_at"
+          size="sm"
+          color="secondary"
+          :text="scheduleLine(post)"
+        />
+      </nldd-container>
+      <nldd-text
+        size="sm"
+        color="secondary"
+      >
         <!-- No card to open: the stored target is all the context there is. -->
-        <span
-          v-if="!hasCard"
-          :class="$style.context"
-        >
-          <span :class="$style.channel">{{ targetLabel }}</span>
-        </span>
-        <div
-          v-else
-          :class="$style.openBlock"
-        >
-          <span
-            v-if="channelLabel || author"
-            :class="$style.context"
-          >
-            <span
-              v-if="channelLabel"
-              :class="$style.channel"
-            >{{ channelLabel }}</span>
-            <span
-              v-if="author"
-              :class="$style.author"
-            >{{ author }}</span>
-          </span>
-          <span
-            v-else
-            :class="$style.openFallback"
-          >Open kaart</span>
-          <MmMessagePreview
-            v-if="mmContent?.message && card?.source === 'mattermost'"
-            :class="[$style.original, 'wg-prose', 'wg-prose-inline']"
-            :message="mmContent.message"
-            :account-id="card.account_id"
-            :channel-id="card.source_data.channel_id"
-          />
-          <AttachmentPreview
-            :attachments="mmContent?.attachments"
-            :account-id="card?.account_id"
-            :class="$style.attachments"
-          />
-        </div>
-        <OwnContentBlock :label="ownContentLabel">
-          <ExpandableMessage
-            v-if="post.content.trim()"
-            :source="post.content"
-            :account-id="post.account_id ?? card?.account_id"
-          />
-          <p
-            v-else
-            :class="$style.replyText"
-          >
-            <em :class="$style.replyEmpty">(leeg bericht)</em>
-          </p>
-        </OwnContentBlock>
-        <p
-          v-if="forgottenEdit"
-          data-test="forgotten-edit"
-          :class="$style.detail"
-        >
-          <strong :class="$style.detailLabel">Let op:</strong>
-          Wacht op een bewerking die nog openstaat. Sla die op of annuleer hem.
+        <p v-if="!hasCard">
+          <strong>{{ targetLabel }}</strong>
         </p>
-        <p
-          v-if="progressNote"
-          data-test="send-progress"
-          :class="$style.detail"
-        >
-          <strong :class="$style.detailLabel">Let op:</strong>
-          {{ progressNote }}
+        <p v-else-if="channelLabel || author">
+          <strong v-if="channelLabel">{{ channelLabel }}</strong>
+          <template v-if="channelLabel && author"> · </template>
+          <template v-if="author">{{ author }}</template>
         </p>
-        <p
-          v-if="post.cancellation_detail"
-          :class="$style.detail"
-        >
-          <strong :class="$style.detailLabel">Probleem:</strong>
-          {{ post.cancellation_detail }}
-        </p>
-        <p
-          v-if="post.last_error && post.state === 'failed' && post.last_error !== post.cancellation_detail"
-          :class="$style.detail"
-        >
-          <strong :class="$style.detailLabel">Fout:</strong> {{ post.last_error }}
-        </p>
-      </div>
-      <div :class="[$style.actions, { [$style.actionsStacked]: canRetry }]">
-        <span
-          v-if="isSending && !progressNote"
-          :class="$style.muted"
-        >Wordt nu verzonden...</span>
-        <template v-if="isPending">
-          <nldd-icon-button
-            size="sm"
-            appearance="neutral-transparent"
-            icon="pencil"
-            accessible-label="Bewerken"
-            @click="emit('edit')"
-          />
-          <nldd-icon-button
-            size="sm"
-            appearance="neutral-transparent"
-            icon="media-forward-end"
-            accessible-label="Verzend nu"
-            @click="emit('sendNow')"
-          />
-          <nldd-icon-button
-            :class="$style.danger"
-            size="sm"
-            appearance="neutral-transparent"
-            icon="trash"
-            accessible-label="Annuleren"
-            @click="emit('cancel')"
-          />
-        </template>
-        <nldd-tooltip
-          v-if="canRetry"
-          text="Zet het bericht terug als concept om het te lezen of aan te passen"
-        >
+        <p v-else>Open kaart</p>
+      </nldd-text>
+      <template v-if="hasCard">
+        <MmMessagePreview
+          v-if="mmContent?.message && card?.source === 'mattermost'"
+          :class="[$style.original, 'wg-prose', 'wg-prose-inline']"
+          :message="mmContent.message"
+          :account-id="card.account_id"
+          :channel-id="card.source_data.channel_id"
+        />
+        <AttachmentPreview
+          :attachments="mmContent?.attachments"
+          :account-id="card?.account_id"
+        />
+      </template>
+      <OwnContentBlock :label="ownContentLabel">
+        <ExpandableMessage
+          v-if="post.content.trim()"
+          :source="post.content"
+          :account-id="post.account_id ?? card?.account_id"
+        />
+        <nldd-text v-else>
+          <p><em>(leeg bericht)</em></p>
+        </nldd-text>
+      </OwnContentBlock>
+      <nldd-text
+        v-if="forgottenEdit"
+        data-test="forgotten-edit"
+      >
+        <p><strong>Let op:</strong> Wacht op een bewerking die nog openstaat. Sla die op of annuleer hem.</p>
+      </nldd-text>
+      <nldd-text
+        v-if="progressNote"
+        data-test="send-progress"
+        :text="progressNote"
+      />
+      <nldd-text
+        v-else-if="isSending"
+        size="sm"
+        color="secondary"
+        text="Wordt nu verzonden..."
+      />
+      <nldd-text
+        v-if="post.cancellation_detail"
+        color="critical"
+      >
+        <p><strong>Probleem:</strong> {{ post.cancellation_detail }}</p>
+      </nldd-text>
+      <nldd-text
+        v-if="post.last_error && post.state === 'failed' && post.last_error !== post.cancellation_detail"
+        color="critical"
+      >
+        <p><strong>Fout:</strong> {{ post.last_error }}</p>
+      </nldd-text>
+      <WaitingPostActions
+        v-if="isPending"
+        :class="$style.lifted"
+        @edit="emit('edit')"
+        @send-now="emit('sendNow')"
+        @cancel="emit('cancel')"
+      />
+      <nldd-container
+        v-else-if="canRetry"
+        :class="$style.lifted"
+        layout="wrap"
+        width="fit-content"
+        gap="4"
+      >
+        <nldd-tooltip text="Zet het bericht terug als concept om het te lezen of aan te passen">
           <nldd-button
             size="sm"
             appearance="neutral-transparent"
-            width="full"
             :start-icon="ACTION_ICON.edit"
-            text="Openen"
+            text="Bewerken"
             :disabled="opening || undefined"
             @click="emit('open')"
           />
         </nldd-tooltip>
-        <nldd-tooltip
-          v-if="canRetry"
-          text="Verstuur het bericht ongewijzigd opnieuw"
-        >
+        <nldd-tooltip text="Verstuur het bericht ongewijzigd opnieuw">
           <nldd-button
             size="sm"
             appearance="neutral-transparent"
-            width="full"
             :start-icon="ACTION_ICON.resend"
             text="Opnieuw verzenden"
             @click="emit('resend')"
           />
         </nldd-tooltip>
-        <nldd-tooltip
-          v-if="canRetry"
-          text="Haal het bericht weg zonder het te versturen"
-        >
+        <nldd-tooltip text="Haal het bericht weg zonder het te versturen">
           <nldd-button
-            :class="$style.danger"
             size="sm"
             appearance="neutral-transparent"
-            width="full"
             :start-icon="ACTION_ICON.delete"
-            text="Verwijderen"
+            text="Niet verzenden"
             @click="emit('dismiss')"
           />
         </nldd-tooltip>
-      </div>
-    </div>
+      </nldd-container>
+    </nldd-container>
   </nldd-card>
 </template>
 
 <style module>
-.row {
-  display: grid;
-  grid-template-columns: minmax(160px, auto) 1fr auto;
-  align-items: flex-start;
-  gap: var(--primitives-space-12);
-  padding: var(--primitives-space-8) var(--primitives-space-12);
-}
-
-/* Narrow screens: the 3-column grid pushes the actions off-edge, so stack it. */
-@media (max-width: 700px) {
-  .row {
-    grid-template-columns: 1fr;
-    gap: var(--primitives-space-8);
-  }
-  .timeCol {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--primitives-space-8);
-  }
-}
-
-.timeCol {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.stateTag {
-  align-self: flex-start;
-}
-
-.absolute {
-  font-size: var(--primitives-font-size-90);
-  color: var(--semantics-content-color);
-}
-
-.relative {
-  font-size: var(--primitives-font-size-80);
-  color: var(--semantics-content-secondary-color);
-}
-
-.bodyCol {
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-8);
-  /* A grid item's automatic minimum is its min-content width, which a long
-     unbreakable link would otherwise push past the row edge. */
-  min-width: 0;
-}
-
-/* Only card rows open a modal; a new-message row is not clickable. */
-.clickable {
-  cursor: pointer;
-}
-
-/* Above the card's overlay button, so they keep their own clicks. */
-:where(.bodyCol) :is(a, button, nldd-icon-button),
-.actions {
+/* NLDD asks this of a control inside a clickable card: it has to sit above the
+   card's overlay button. */
+.row a,
+.lifted {
   position: relative;
   z-index: 1;
 }
 
-.openBlock {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.openFallback {
-  color: var(--semantics-content-secondary-color);
-  font-size: var(--primitives-font-size-80);
-}
-
-.context {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--primitives-space-8);
-  font-size: var(--primitives-font-size-80);
-  color: var(--semantics-content-secondary-color);
-}
-
-.channel {
-  font-weight: var(--primitives-font-weight-body-bold);
-}
-
-.author::before {
-  content: '·';
-  margin-right: var(--primitives-space-8);
-  color: var(--semantics-content-secondary-color);
-}
-
+/* NLDD has no way to cut a text off after a number of lines. */
 .original {
-  line-height: 1.4;
-  color: var(--semantics-content-secondary-color);
-  font-style: italic;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-}
-
-/* Spacing-only wrapper; visual styling lives in AttachmentPreview. */
-.attachments {
-  margin-top: 4px;
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-4);
-}
-
-.replyText {
-  margin: 0;
-}
-
-.replyEmpty {
-  color: var(--semantics-content-secondary-color);
-}
-
-.detail {
-  color: var(--semantics-content-secondary-color);
-}
-
-.detailLabel {
-  color: var(--semantics-content-critical-color);
-  font-weight: var(--primitives-font-weight-body-bold);
-}
-
-.actions {
-  display: flex;
-  gap: var(--primitives-space-4);
-  align-items: center;
-}
-
-.actionsStacked {
-  flex-direction: column;
-  align-items: stretch;
-}
-
-/* A document rule cannot reach the shadow root, so the red-on-hover comes from
-   the component's own token instead. Resting stays neutral: critical-transparent
-   would paint the trash red at rest, which it never was. */
-.danger:hover {
-  --semantics-buttons-neutral-transparent-is-hovered-content-color: var(--semantics-content-critical-color);
-}
-
-.muted {
-  font-size: var(--primitives-font-size-70);
-  color: var(--semantics-content-secondary-color);
-  font-style: italic;
 }
 </style>
