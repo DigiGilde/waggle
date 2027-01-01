@@ -56,10 +56,10 @@ async def map_status_errors() -> AsyncGenerator[None]:
             yield
         except MattermostTokenInvalidError:
             raise
-        except MattermostError as exc:
+        except (MattermostError, httpx.HTTPError) as exc:
             detail = service.permanent_detail(exc)
             if detail is None:
-                raise
+                raise HTTPException(status_code=502, detail=service.UNANSWERED_DETAIL) from None
             raise HTTPException(status_code=400, detail=detail) from None
 
 
@@ -154,18 +154,22 @@ async def create_planned_statuses(
     did not answer (in time) and Waggle keeps trying, or `failed`.
 
     404 on an account that is not yours, 409 when the period overlaps another
-    planned status on that server, 503 for a status that starts now while the
-    server runs with `WAGGLE_DRY_RUN=1`. Rate limit: 60/minute.
+    planned status on that server or the servers answer too slowly, 503 for a
+    status that starts now while the server runs with `WAGGLE_DRY_RUN=1`. Rate
+    limit: 60/minute.
     """
     start, end = _period(body)
     due = start <= utcnow()
     if due:
         refuse_dry_run(settings)
     created: list[tuple[PlannedStatus, ConnectedAccount]] = []
-    # Slow servers add up: what is left over by then is for the runner.
+    # Slow servers add up. Past this nothing is planned, and what is planned by
+    # then but not set yet is for the runner.
     stop_at = time.monotonic() + service.REQUEST_SECONDS
     # Sorted, so two requests never wait for each other's lock.
     for account_id in sorted(set(body.account_ids)):
+        if time.monotonic() >= stop_at:
+            raise _conflict(service.SLOW_DETAIL)
         account = await _account_or_404(session, user.id, account_id)
         await _lock(session, account_id)
         try:
@@ -210,7 +214,7 @@ async def update_planned_status(
     A failed one is planned again. For one that is running, send `starts_at` as
     it was: the change goes to Mattermost at once, unless the user has set
     something else there since, which answers 409 and leaves that alone. When
-    Mattermost does not answer, it comes back as `scheduled` and Waggle keeps trying.
+    Mattermost does not answer: 502, and the status stays as it was.
 
     Further as for planning one. Rate limit: 60/minute.
     """
@@ -259,18 +263,12 @@ async def _update_running(
             await session.delete(row)
             await session.commit()
             raise _conflict(service.REPLACED_DETAIL)
-        unanswered = False
-        try:
-            await service.put_status(client, body.emoji, body.text)
-        except (MattermostError, httpx.HTTPError) as exc:
-            if isinstance(exc, MattermostTokenInvalidError) or service.permanent_detail(exc):
-                raise
-            unanswered = True
+        # A failure leaves the row as it was: that is what still shows, and what
+        # its end compares with.
+        await service.put_status(client, body.emoji, body.text)
     row.emoji, row.text, row.ends_at = body.emoji, body.text, body.ends_at
     row.attempts = 0
     row.next_attempt_at = None
-    if unanswered:
-        service.retry_later(row)
 
 
 @router.delete("/planned-statuses/{status_id}", status_code=204, responses=RATE_LIMITED)
