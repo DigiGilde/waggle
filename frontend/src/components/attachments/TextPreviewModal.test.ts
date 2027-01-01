@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import TextPreviewModal from './TextPreviewModal.vue';
 
+const importQuietly = vi.hoisted(() => vi.fn(async () => true));
+vi.mock('../../lib/staleBundle', () => ({ importQuietly }));
+
 const MARKDOWN = '# Notulen 12 aug\n\n- punt een\n- punt twee\n';
 
 function stubFetch(body: string | Error, contentRange?: string) {
@@ -182,5 +185,13 @@ describe('TextPreviewModal - a file too big to load unasked', () => {
     const w = await mountModal(BIG);
     const hrefs = w.findAll('nldd-button[href]').map((b) => b.attributes('href') ?? '');
     expect(hrefs.some((h) => h.includes('disposition=attachment'))).toBe(true);
+  });
+
+  it('says so when the code viewer cannot be loaded', async () => {
+    importQuietly.mockResolvedValueOnce(false);
+    stubFetch('een:\n  twee: 3\n');
+    const w = await mountModal({ kind: 'text', filename: 'x.yaml', language: 'yaml' });
+    expect(w.find('nldd-code-viewer').exists()).toBe(false);
+    expect(w.get('nldd-banner').attributes('text')).toBe('Kon de broncode niet tonen');
   });
 });

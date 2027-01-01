@@ -17,7 +17,6 @@ import '@nldd/design-system/card';
 import '@nldd/design-system/cell';
 import '@nldd/design-system/checkbox';
 import '@nldd/design-system/checkbox-field';
-import '@nldd/design-system/code-viewer';
 import '@nldd/design-system/collection';
 import '@nldd/design-system/container';
 import '@nldd/design-system/date-field';
