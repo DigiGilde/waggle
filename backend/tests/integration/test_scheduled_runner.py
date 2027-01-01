@@ -121,6 +121,7 @@ async def _seed_op(
     abort_on_thread_change: bool = False,
     thread_baseline=None,
     files=None,
+    sending_attempts: int = 0,
 ) -> OutgoingPost:
     op = OutgoingPost(
         card_id=card.id,
@@ -133,6 +134,7 @@ async def _seed_op(
         abort_on_thread_change=abort_on_thread_change,
         thread_baseline=thread_baseline,
         files=files or [],
+        sending_attempts=sending_attempts,
     )
     session.add(op)
     await session.flush()
@@ -390,6 +392,28 @@ async def test_transient_failure_retries_with_backoff(shared_session, user_id, m
     assert op.scheduled_at > datetime.now(UTC)
 
 
+@pytest.mark.parametrize(
+    ("earlier_attempts", "minutes"), [(0, 1), (1, 2), (2, 5), (3, 15), (4, 60)]
+)
+async def test_each_retry_waits_longer(
+    shared_session, user_id, monkeypatch, earlier_attempts, minutes
+) -> None:
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
+    op = await _seed_op(shared_session, card, sending_attempts=earlier_attempts)
+    await shared_session.commit()
+
+    _install_create_post_stub(
+        monkeypatch, error=mm_module.MattermostError("create_post failed: HTTP 503")
+    )
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == OutgoingState.SCHEDULED
+    wait = op.scheduled_at - op.last_attempt_at
+    assert abs(wait - timedelta(minutes=minutes)) < timedelta(seconds=5)
+
+
 async def test_permanent_failure_marks_failed_with_dutch_reason(
     shared_session, user_id, monkeypatch
 ) -> None:
@@ -523,7 +547,7 @@ async def test_runner_passes_op_id_as_pending_post_id(shared_session, user_id, m
 
 
 async def test_max_attempts_marks_failed(shared_session, user_id, monkeypatch) -> None:
-    """5 failures -> state=failed."""
+    """The attempt after the last delay fails the row instead of backing off."""
     account = await _seed_account(shared_session, user_id)
     card = await _seed_card(shared_session, user_id, account_id=account.id)
     op = OutgoingPost(
