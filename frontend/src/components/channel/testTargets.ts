@@ -3,6 +3,7 @@ import type { Component } from 'vue';
 import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 
 import type { AccountTarget, AllTargetsState } from '../../api/mmCompose';
+import { rowKey, type PostvakRowData } from '../../api/unread';
 
 export function target(channelId: string, overrides: Partial<AccountTarget> = {}): AccountTarget {
   return {
@@ -19,6 +20,34 @@ export function target(channelId: string, overrides: Partial<AccountTarget> = {}
     accountLabel: 'Rijksoverheid',
     ...overrides,
   };
+}
+
+/** What is unread, as routes/Kanalen.vue hands it to the panels. */
+export function unreadIn(...rows: Partial<PostvakRowData>[]): Map<string, PostvakRowData> {
+  return new Map(
+    rows.map((overrides) => {
+      const row: PostvakRowData = {
+        channel_id: 'algemeen',
+        channel_type: 'O',
+        display_name: 'algemeen',
+        unread_count: 3,
+        mention_count: 0,
+        muted: false,
+        auto_follow_threads: false,
+        participant_ids: [],
+        team_id: 't1',
+        team_display_name: 'Digitale Overheid',
+        team_name: 'digitale-overheid',
+        threads: [],
+        priority: 'top',
+        priority_source: 'default',
+        last_activity_at: 1000,
+        accountId: 'a1',
+        ...overrides,
+      };
+      return [rowKey(row), row];
+    }),
+  );
 }
 
 const CONVERSATION = { kind: 'conversation', team_id: null, team_display_name: null } as const;

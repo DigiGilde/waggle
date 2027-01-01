@@ -2,12 +2,15 @@ import { computed } from 'vue';
 import { useRoute } from 'vue-router';
 
 import { useAllTargets } from '../../api/mmCompose';
+import { rowKey, useUnread } from '../../api/unread';
 import { groupChannels } from '../../lib/channelGroups';
 
 /** What the panels with teams and channels list, and what of that the address has open. */
 export function useChannelGroups() {
   const route = useRoute();
   const targets = useAllTargets();
+  const unreadState = useUnread();
+  const unread = computed(() => new Map(unreadState.value.rows.map((row) => [rowKey(row), row])));
 
   const picked = computed(() => {
     if (route.name === 'channel') return 'channel';
@@ -32,5 +35,5 @@ export function useChannelGroups() {
     return targets.value.accountErrors.some((e) => e.accountId === accountId.value) ? 'failed' : 'not-found';
   });
 
-  return { targets, picked, accountId, channelId, groups, openChannel, openGroup, groupState };
+  return { targets, unread, picked, accountId, channelId, groups, openChannel, openGroup, groupState };
 }

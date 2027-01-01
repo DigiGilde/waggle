@@ -10,7 +10,7 @@ vi.mock('../PageShell.vue', () => ({
 import type { AccountTarget } from '../../api/mmCompose';
 import { groupChannels, type ChannelGroup } from '../../lib/channelGroups';
 import ChannelsPanel from './ChannelsPanel.vue';
-import { channelRouter, GROUP, NOOR, target, targetsState } from './testTargets';
+import { channelRouter, GROUP, NOOR, target, targetsState, unreadIn } from './testTargets';
 
 let router: Router;
 
@@ -32,6 +32,7 @@ function mountPanel(props: Partial<InstanceType<typeof ChannelsPanel>['$props']>
     attrs: {
       group: groupOf([target('algemeen')]),
       state: 'ready',
+      unread: unreadIn(),
       namesServer: false,
       isPage: false,
       isOpened: true,

@@ -4,9 +4,11 @@ import { nextTick, ref, type Ref } from 'vue';
 import type { Router } from 'vue-router';
 
 import type { AllTargetsState } from '../api/mmCompose';
+import type { PostvakRowData } from '../api/unread';
 
-const { useAllTargets } = vi.hoisted(() => ({ useAllTargets: vi.fn() }));
+const { useAllTargets, useUnread } = vi.hoisted(() => ({ useAllTargets: vi.fn(), useUnread: vi.fn() }));
 vi.mock('../api/mmCompose', () => ({ useAllTargets }));
+vi.mock('../api/unread', async (original) => ({ ...(await original<object>()), useUnread }));
 vi.mock('../components/PageBanners.vue', () => ({ default: { name: 'PageBanners', template: '<i />' } }));
 vi.mock('../components/PageShell.vue', () => ({
   default: { name: 'PageShell', props: ['title', 'parent', 'sheetPanel'], template: '<div slot="main"><slot /></div>' },
@@ -14,7 +16,7 @@ vi.mock('../components/PageShell.vue', () => ({
 vi.mock('../components/channel/ChannelView.vue', () => ({
   default: {
     name: 'ChannelView',
-    props: ['accountId', 'channelId', 'hiddenPanels', 'sheetPanel'],
+    props: ['accountId', 'channelId', 'unread', 'hiddenPanels', 'sheetPanel'],
     template: '<div slot="main">{{ channelId }}</div>',
   },
 }));
@@ -28,6 +30,7 @@ import {
   target,
   targetsState,
   TWO_ACCOUNTS,
+  unreadIn,
 } from '../components/channel/testTargets';
 import { hidePanel, isPanelHidden, PANEL_NAME, type PanelId } from '../stores/hiddenPanels';
 import { setSideBySide } from '../stores/menuPanel';
@@ -44,11 +47,13 @@ const CHANNEL = '/kanalen/a1/random';
 
 let router: Router;
 let targets: Ref<AllTargetsState>;
+let unread: PostvakRowData[];
 let measure: (width: number) => Promise<void>;
 
 async function mountPage(path: string, state: Partial<AllTargetsState> = {}) {
   targets = ref(targetsState({ items: ITEMS, ...state })) as Ref<AllTargetsState>;
   useAllTargets.mockReturnValue(targets);
+  useUnread.mockReturnValue(ref({ rows: unread }));
   await router.push(path);
   return mount({ template: '<RouterView />' }, { attachTo: document.body, global: { plugins: [router] } });
 }
@@ -82,6 +87,7 @@ describe('Kanalen', () => {
     for (const panel of Object.keys(PANEL_NAME) as PanelId[]) hidePanel(panel, false);
     setSideBySide(true);
     resetSearchOverlay();
+    unread = [];
     router = channelRouter(Kanalen);
     vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false } as MediaQueryList);
     vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(ALL + MENU);
@@ -121,6 +127,18 @@ describe('Kanalen', () => {
     expect(page.findAll('[current]').map((row) => row.get('nldd-text-cell').attributes('text')))
       .toEqual(['Digitale Overheid', 'random']);
     expect(page.find('[heading-level="1"]').exists()).toBe(false);
+  });
+
+  it('has what is unread in the panels and on the page of the channel', async () => {
+    unread = [...unreadIn({ channel_id: 'random' }, { channel_id: 'ops', unread_count: 2 }).values()];
+    const page = await mountPage(CHANNEL);
+    const counts = (slot: string) => pane(page, slot).findAll('nldd-badge').map((b) => b.attributes('number'));
+    expect(counts('primary-sidebar')).toEqual(['2', '3']);
+    expect(counts('secondary-sidebar')).toEqual(['3']);
+    expect(channel(page).unread).toEqual(unread[0]);
+
+    await go('/kanalen/a1/algemeen');
+    expect(channel(page).unread).toBeUndefined();
   });
 
   it('starts a channel anew when the next one is opened', async () => {

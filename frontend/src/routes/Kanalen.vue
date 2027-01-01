@@ -8,6 +8,7 @@
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
+import { rowKey } from '../api/unread';
 import ChannelsPanel from '../components/channel/ChannelsPanel.vue';
 import ChannelView from '../components/channel/ChannelView.vue';
 import TeamsPanel from '../components/channel/TeamsPanel.vue';
@@ -21,7 +22,7 @@ import { menuBesidePage, widthBesideMenu } from '../stores/menuPanel';
 import { useSearchOverlay } from '../stores/searchOverlay';
 
 const router = useRouter();
-const { targets, picked, accountId, channelId, groups, openChannel, openGroup, groupState } = useChannelGroups();
+const { targets, unread, picked, accountId, channelId, groups, openChannel, openGroup, groupState } = useChannelGroups();
 
 const query = ref('');
 const matchLimit = ref(PAGE_SIZE);
@@ -98,6 +99,7 @@ watch(
       v-model:limit="matchLimit"
       :targets="targets"
       :groups="groups"
+      :unread="unread"
       :open-group="openGroup"
       :open-channel="openChannel"
       :is-page="isAlone"
@@ -110,6 +112,7 @@ watch(
       v-model:limit="channelLimit"
       :group="openGroup"
       :state="groupState"
+      :unread="unread"
       :open-channel="openChannel"
       :names-server="targets.accounts.length > 1"
       :is-page="isAlone"
@@ -126,6 +129,7 @@ watch(
         :key="`${accountId}-${channelId}`"
         :account-id="accountId"
         :channel-id="channelId"
+        :unread="unread.get(rowKey({ accountId, channel_id: channelId }))"
         :hidden-panels="panes.buttons.main"
         :sheet-panel="sheetPanel"
       />

@@ -4,6 +4,7 @@ import { computed, nextTick, onMounted, useTemplateRef, watch } from 'vue';
 import { useRouter, type RouteLocationRaw } from 'vue-router';
 
 import type { AccountTarget } from '../../api/mmCompose';
+import type { PostvakRowData } from '../../api/unread';
 import { channelKindIcon } from '../../lib/cardIcons';
 import type { ChannelGroup } from '../../lib/channelGroups';
 import { channelRoute, conversationText } from '../../lib/channelRows';
@@ -11,12 +12,15 @@ import { isPlainClick } from '../../lib/plainClick';
 import { pageScroller, pageView } from '../../lib/scrollport';
 import type { PanelId } from '../../stores/hiddenPanels';
 import SidePanel from '../panels/SidePanel.vue';
+import UnreadCell from './UnreadCell.vue';
 import { PAGE_SIZE, useMoreRows } from './useMoreRows';
 
 const props = defineProps<{
   /** Not there while it loads, and when that brought no such team. */
   group?: ChannelGroup;
   state: 'loading' | 'ready' | 'failed' | 'not-found';
+  /** The channels with something unread, by rowKey. */
+  unread: Map<string, PostvakRowData>;
   openChannel?: AccountTarget;
   /** Whether there is more than one server to tell apart. */
   namesServer: boolean;
@@ -128,8 +132,13 @@ watch(() => props.openChannel?.channel_id, bringIntoView);
           />
           <nldd-spacer-cell size="12" />
           <nldd-text-cell
+            min-width="0"
             :text="t.display_name"
             :supporting-text="conversationText(t)"
+          />
+          <UnreadCell
+            :channels="[t]"
+            :unread="unread"
           />
         </nldd-list-item>
       </nldd-list>

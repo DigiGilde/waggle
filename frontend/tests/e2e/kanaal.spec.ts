@@ -351,6 +351,60 @@ test.describe('on a phone', () => {
     expect(seen.filter((r) => /\/read(-all)?$/.test(r.path))).toEqual([]);
   });
 
+  test('"Alles gelezen" marks the channel and its threads read, and goes', async ({ page }) => {
+    await stubChannel(page);
+    const lastActivity = Date.now();
+    const writes: { path: string; body: unknown }[] = [];
+    let release = (): void => {};
+    const messagesDrawn = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**/api/mm/unread?*', async (route) => {
+      await messagesDrawn;
+      const row = {
+        channel_id: 'ch-1',
+        channel_type: 'O',
+        display_name: 'algemeen',
+        participant_ids: [],
+        team_id: 't1',
+        team_display_name: 'Digitale Overheid',
+        team_name: 'rijk',
+        unread_count: 4,
+        mention_count: 0,
+        muted: false,
+        auto_follow_threads: false,
+        threads: [{ id: THREAD_ROOT }],
+        priority: 'top',
+        priority_source: 'default',
+        last_activity_at: lastActivity,
+      };
+      await route.fulfill({ json: { items: writes.length === 2 ? [] : [row] } });
+    });
+    await page.route('**/api/mm/unread/**/read*', async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      writes.push({ path, body: route.request().postDataJSON() });
+      await route.fulfill({ json: { channel_id: 'ch-1', previous_last_viewed_at: 0 } });
+    });
+    await page.goto('/kanalen/a1/ch-1');
+    await settledTop(post(page, 'm45'));
+    const composer = page.getByTestId('channel-compose');
+    await expect(composer).toBeInViewport({ ratio: 1 });
+
+    release();
+    const button = page.getByRole('button', { name: 'Alles gelezen' });
+    await expect(button).toBeVisible();
+    await settledTop(composer);
+    await expect(composer).toBeInViewport({ ratio: 1 });
+
+    await button.tap();
+    await expect(button).toHaveCount(0);
+    expect(writes).toEqual([
+      { path: '/api/mm/unread/channels/ch-1/read-all', body: { account_id: 'a1' } },
+      {
+        path: `/api/mm/unread/threads/${THREAD_ROOT}/read`,
+        body: { account_id: 'a1', channel_id: 'ch-1', timestamp: lastActivity },
+      },
+    ]);
+  });
+
   test('long names and long words do not make the page scroll sideways', async ({ page }) => {
     const longName = 'Interbestuurlijke-samenwerkingsovereenkomsten-en-verantwoordingsrapportages';
     const longWord = 'aansprakelijkheidswaardevaststellingsveranderingen'.repeat(4);

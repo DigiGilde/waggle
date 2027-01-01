@@ -7,6 +7,7 @@ import { computed, nextTick, onMounted, useTemplateRef } from 'vue';
 import { useRouter } from 'vue-router';
 
 import type { AccountTarget, AllTargetsState } from '../../api/mmCompose';
+import { rowKey, type PostvakRowData } from '../../api/unread';
 import { useServerTabs } from '../../composables/useServerTabs';
 import { CHANNEL_KIND_ICON, channelKindIcon } from '../../lib/cardIcons';
 import type { ChannelGroup } from '../../lib/channelGroups';
@@ -20,11 +21,14 @@ import { initials } from '../cards/cardViewUtils';
 import SidePanel from '../panels/SidePanel.vue';
 import ServerFailureBanner from '../ServerFailureBanner.vue';
 import ServerTabs from '../ServerTabs.vue';
+import UnreadCell from './UnreadCell.vue';
 import { PAGE_SIZE, useMoreRows } from './useMoreRows';
 
 const props = defineProps<{
   targets: AllTargetsState;
   groups: ChannelGroup[];
+  /** The channels with something unread, by rowKey. */
+  unread: Map<string, PostvakRowData>;
   /** What is open beside it. */
   openGroup?: ChannelGroup;
   openChannel?: AccountTarget;
@@ -125,11 +129,6 @@ const statusText = computed(() => {
   if (count === 0) return emptyText.value;
   return count === 1 ? '1 kanaal of gesprek' : `${count} kanalen en gesprekken`;
 });
-
-// A Mattermost channel id is only unique within its own server.
-function targetKey(t: AccountTarget): string {
-  return `${t.accountId}-${t.channel_id}`;
-}
 
 // A team without a logo answers 404, and the avatar falls back to the initials.
 function teamImageSrc(g: ChannelGroup): string | undefined {
@@ -272,8 +271,14 @@ onMounted(() => {
           </nldd-icon-cell>
           <nldd-spacer-cell size="12" />
           <nldd-text-cell
+            min-width="0"
             :text="g.label"
             :supporting-text="namesServer ? g.accountLabel : undefined"
+          />
+          <UnreadCell
+            :channels="g.items"
+            :unread="unread"
+            brief
           />
           <nldd-icon-cell
             size="20"
@@ -291,7 +296,7 @@ onMounted(() => {
       >
         <nldd-list-item
           v-for="t in shown"
-          :key="targetKey(t)"
+          :key="rowKey(t)"
           :href="router.resolve(channelRoute(t)).href"
           :current="t === openChannel || undefined"
           @click="onMatchClick($event, t)"
@@ -302,8 +307,13 @@ onMounted(() => {
           />
           <nldd-spacer-cell size="12" />
           <nldd-text-cell
+            min-width="0"
             :text="t.display_name"
             :supporting-text="channelMeta(t, namesServer ? t.accountLabel : null)"
+          />
+          <UnreadCell
+            :channels="[t]"
+            :unread="unread"
           />
         </nldd-list-item>
         <nldd-inline-dialog

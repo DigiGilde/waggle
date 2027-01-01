@@ -151,6 +151,7 @@ function mountList(props: Partial<InstanceType<typeof ChannelMessages>['$props']
       accountId: 'a1',
       channel: CHANNEL,
       messages: [message('p1', 40), message('p2', 30), message('p3', 20)],
+      hasUnread: false,
       collapsedThreads: true,
       currentUser: CURRENT_USER,
       hasEarlier: false,
@@ -408,6 +409,20 @@ describe('ChannelMessages', () => {
       });
       await flushPromises();
       expect(scrollIntoView).not.toHaveBeenCalled();
+    });
+
+    it('stays in view when the button for what is unread appears under it', async () => {
+      pageAt(2200);
+      const wrapper = mountList();
+      scrollIntoView.mockClear();
+
+      await wrapper.setProps({ hasUnread: true });
+      await flushPromises();
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+      await wrapper.setProps({ hasUnread: false });
+      await flushPromises();
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
     });
 
     it('does not jump when an older page lands', async () => {

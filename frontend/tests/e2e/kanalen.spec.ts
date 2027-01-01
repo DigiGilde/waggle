@@ -274,6 +274,56 @@ test('a team adds a panel with its channels, and a channel opens beside both', a
   expect(await page.evaluate(() => (window as unknown as { kept?: boolean }).kept)).toBe(true);
 });
 
+test('the panels say how much is unread, without what is only on Meelezen in the team', async ({ page }) => {
+  await stubMattermost(page);
+  const unread = {
+    channel_type: 'O',
+    participant_ids: [],
+    team_id: 't1',
+    team_display_name: 'Digitale Overheid',
+    team_name: 'rijk',
+    mention_count: 0,
+    muted: false,
+    auto_follow_threads: false,
+    threads: [],
+    priority: 'top',
+    priority_source: 'default',
+    last_activity_at: 0,
+  };
+  await page.route('**/api/mm/unread?*', (route) => route.fulfill({
+    json: {
+      items: [
+        { ...unread, channel_id: 'dm-1', display_name: 'Noor Bakker', channel_type: 'D', team_id: null, unread_count: 5, mention_count: 2 },
+        { ...unread, channel_id: 'ch-1', display_name: 'algemeen', unread_count: 120 },
+        { ...unread, channel_id: 'ch-3', display_name: 'random', unread_count: 30, priority: 'feed' },
+      ],
+    },
+  }));
+  await page.route('**/api/mm/targets**', (route) => route.fulfill({
+    json: {
+      items: [
+        { ...target, channel_id: 'ch-1', display_name: 'algemeen' },
+        { ...target, channel_id: 'ch-3', display_name: 'random' },
+        { ...target, channel_id: 'dm-1', kind: 'conversation', channel_type: 'D', display_name: 'Noor Bakker', username: 'noor', team_id: null, team_display_name: null },
+      ],
+    },
+  }));
+  await login(page);
+  await page.goto('/kanalen');
+  await expect(team(page, 'Digitale Overheid').getByRole('link')).toHaveAccessibleName(/120 ongelezen$/);
+  await expect(team(page, 'Directe berichten').getByRole('link')).toHaveAccessibleName(/2 vermeldingen$/);
+
+  await team(page, 'Digitale Overheid').click();
+  const channels = panel(page, 'Kanalen');
+  await expect(channels.getByRole('link', { name: /algemeen/ })).toHaveAccessibleName(/120 ongelezen$/);
+  await expect(channels.getByRole('link', { name: /random/ })).toHaveAccessibleName(/30 ongelezen$/);
+  const sidebar = (await channels.boundingBox())!;
+  for (const row of await rowsOf(page, 'Digitale Overheid').locator('nldd-badge, nldd-text-cell').all()) {
+    const box = (await row.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(sidebar.x + sidebar.width);
+  }
+});
+
 test('each panel hides by itself, stays hidden after a reload, and comes back', async ({ page }) => {
   await stubMattermost(page);
   await login(page);
