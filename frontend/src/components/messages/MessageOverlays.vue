@@ -7,7 +7,7 @@ import ImageLightbox from '../cards/ImageLightbox.vue';
 import MentionProfilePopover from '../cards/MentionProfilePopover.vue';
 
 defineProps<{
-  accountId: string;
+  accountId: string | null;
   mentionPopover: MentionPopoverState | null;
   lightbox: UseImageLightboxResult;
 }>();

@@ -29,7 +29,6 @@ import { initials } from './cardViewUtils';
 import CardContentError from './CardContentError.vue';
 import MmSourceBreadcrumb from './MmSourceBreadcrumb.vue';
 import Modal from '../Modal.vue';
-import ImageLightbox from './ImageLightbox.vue';
 import NotesEditor from './NotesEditor.vue';
 import ReactionBar from '../composer/ReactionBar.vue';
 import { cardReactionTarget } from '../composer/reactionTarget';
@@ -38,8 +37,8 @@ import { cardReplyTarget } from '../composer/replyTarget';
 import CardActions from './CardActions.vue';
 import ChannelContextView from './ChannelContextView.vue';
 import Hint from '../hints/Hint.vue';
+import MessageOverlays from '../messages/MessageOverlays.vue';
 import { buildOnboardingTimeline, isOnboardingCard } from '../../lib/onboardingCard';
-import MentionProfilePopover from './MentionProfilePopover.vue';
 import SafeMarkdown from '../SafeMarkdown.vue';
 
 const props = defineProps<{
@@ -285,15 +284,7 @@ const lightboxImages = computed(() =>
 const fileAttachments = computed(() => attachments.value.filter((a) => attachmentKind(a) !== 'image'));
 
 // --- Lightbox ---
-const {
-  isOpen: lightboxOpen,
-  currentImage,
-  position: lightboxPosition,
-  openImages,
-  next: lightboxNext,
-  prev: lightboxPrev,
-  close: closeLightbox,
-} = useImageLightbox();
+const lightbox = useImageLightbox();
 
 // --- Notes ---
 // cardId comes from NotesEditor's own (frozen-on-unmount) prop, not a live
@@ -468,7 +459,7 @@ watch(
             type="button"
             :class="[$style.thumbButton, $style.attachmentLink]"
             :aria-label="`Afbeelding ${att.name || 'bijlage'} vergroten`"
-            @click.prevent.stop="openImages(lightboxImages, i)"
+            @click.prevent.stop="lightbox.openImages(lightboxImages, i)"
           >
             <img
               :src="`/api/mm/file/${att.id}?account_id=${card.account_id ?? ''}`"
@@ -521,17 +512,6 @@ watch(
         :permalink="sd.permalink"
         :scheme="scheme"
         @shows-saved-message="panelShowsMessage = $event"
-      />
-
-      <!-- Lightbox -->
-      <ImageLightbox
-        v-if="lightboxOpen && currentImage"
-        :src="currentImage.src"
-        :alt="currentImage.alt"
-        :position="lightboxPosition ?? undefined"
-        :on-prev="lightboxPrev"
-        :on-next="lightboxNext"
-        :on-close="closeLightbox"
       />
 
       <!-- Panel toggles: a row of controls on the message above, sitting
@@ -642,12 +622,11 @@ watch(
 
     <!-- Inside the Modal on purpose: a popover outside the open dialog is
          inert, so it would render but not be clickable or reachable by AT. -->
-    <MentionProfilePopover
-      v-if="mentionPopover"
-      :user="mentionPopover.user"
+    <MessageOverlays
       :account-id="card.account_id"
-      :anchor="mentionPopover.anchor"
-      @close="closeMentionPopover"
+      :mention-popover="mentionPopover"
+      :lightbox="lightbox"
+      @close-mention="closeMentionPopover"
     />
   </Modal>
 </template>

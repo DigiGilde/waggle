@@ -29,11 +29,10 @@ import BubbleMenuButton from './BubbleMenuButton.vue';
 import CardShell from './CardShell.vue';
 import MmSourceBreadcrumb from './MmSourceBreadcrumb.vue';
 import OwnContentBlock from '../overzicht/OwnContentBlock.vue';
-import ImageLightbox from './ImageLightbox.vue';
-import MentionProfilePopover from './MentionProfilePopover.vue';
 import { initials } from './cardViewUtils';
 import type { CardRowConfig, CardRowActionCtx, CardRowBuckets, CardRowQuickAction } from './cardListConfig';
 import Hint from '../hints/Hint.vue';
+import MessageOverlays from '../messages/MessageOverlays.vue';
 import { isOnboardingCard } from '../../lib/onboardingCard';
 import SafeMarkdown from '../SafeMarkdown.vue';
 
@@ -68,15 +67,7 @@ const patch = usePatchCard();
 const cancelCleanup = useCancelCleanup();
 const retryCleanup = useRetryCleanup();
 const settings = useSettings();
-const {
-  isOpen: lightboxOpen,
-  currentImage,
-  position: lightboxPosition,
-  openImages,
-  next: lightboxNext,
-  prev: lightboxPrev,
-  close: closeLightbox,
-} = useImageLightbox();
+const lightbox = useImageLightbox();
 
 const scheme = computed(() => mmSchemeFor(settings.data.value?.open_links_in_desktop_app ?? false));
 const meta = useMmSourceMeta(() => props.card, () => scheme.value, () => props.content);
@@ -670,7 +661,7 @@ const stateTag = computed(() => {
         <AttachmentPreview
           :attachments="cardContent?.attachments"
           :account-id="card.account_id"
-          :on-open-images="openImages"
+          :on-open-images="lightbox.openImages"
         />
 
         <nldd-banner
@@ -701,16 +692,6 @@ const stateTag = computed(() => {
         >
           Automatisch voltooid. Bericht verwijderd in Mattermost
         </div>
-
-        <ImageLightbox
-          v-if="lightboxOpen && currentImage"
-          :src="currentImage.src"
-          :alt="currentImage.alt"
-          :position="lightboxPosition ?? undefined"
-          :on-prev="lightboxPrev"
-          :on-next="lightboxNext"
-          :on-close="closeLightbox"
-        />
       </template>
 
       <!-- ------------------------------------------------------------------ -->
@@ -895,12 +876,11 @@ const stateTag = computed(() => {
         <p :class="$style.noteText">{{ card.notes }}</p>
       </OwnContentBlock>
 
-      <MentionProfilePopover
-        v-if="mentionPopover"
-        :user="mentionPopover.user"
+      <MessageOverlays
         :account-id="card.account_id"
-        :anchor="mentionPopover.anchor"
-        @close="closeMentionPopover"
+        :mention-popover="mentionPopover"
+        :lightbox="lightbox"
+        @close-mention="closeMentionPopover"
       />
     </CardShell>
   </Hint>

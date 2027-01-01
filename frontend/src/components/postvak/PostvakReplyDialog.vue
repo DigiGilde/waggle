@@ -11,12 +11,12 @@ import { useImageLightbox } from '../../composables/useImageLightbox';
 import { channelTargetFromPost } from '../../lib/channelLabel';
 import type { ChannelType, Draft } from '../../types/api';
 import Modal from '../Modal.vue';
-import ImageLightbox from '../cards/ImageLightbox.vue';
 import MessageItem from '../cards/MessageItem.vue';
 import ReplyComposer from '../composer/ReplyComposer.vue';
 import { postvakReactionTarget } from '../composer/reactionTarget';
 import { postReplyTarget } from '../composer/replyTarget';
 import MessageList from '../messages/MessageList.vue';
+import MessageOverlays from '../messages/MessageOverlays.vue';
 
 const props = defineProps<{
   /** A Postvak reply concept: account, channel and thread are set. */
@@ -62,15 +62,7 @@ const target = postReplyTarget({
 });
 
 const reactionTarget = postvakReactionTarget(accountId, channelId);
-const {
-  isOpen: lightboxOpen,
-  currentImage,
-  position: lightboxPosition,
-  openImages,
-  next: lightboxNext,
-  prev: lightboxPrev,
-  close: closeLightbox,
-} = useImageLightbox();
+const lightbox = useImageLightbox();
 </script>
 
 <template>
@@ -115,7 +107,7 @@ const {
           :current-user="currentUser"
           :indented="i > 0"
           relative-time
-          @open-images="openImages"
+          @open-images="lightbox.openImages"
         />
       </MessageList>
 
@@ -126,14 +118,10 @@ const {
       />
     </nldd-container>
 
-    <ImageLightbox
-      v-if="lightboxOpen && currentImage"
-      :src="currentImage.src"
-      :alt="currentImage.alt"
-      :position="lightboxPosition ?? undefined"
-      :on-prev="lightboxPrev"
-      :on-next="lightboxNext"
-      :on-close="closeLightbox"
+    <MessageOverlays
+      :account-id="accountId"
+      :mention-popover="null"
+      :lightbox="lightbox"
     />
   </Modal>
 </template>

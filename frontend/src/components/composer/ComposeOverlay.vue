@@ -12,7 +12,6 @@ import { useQueryClient } from '@tanstack/vue-query';
 
 import { ApiError } from '../../api/client';
 import { useMattermostAccounts } from '../../api/hooks';
-import { fetchChannelCandidates, fetchChannelMentionCandidates } from '../../api/mmCompose';
 import {
   cancelDelayedDiscard,
   discardKeyFor,
@@ -42,22 +41,16 @@ import {
   unlockPendingDraft,
 } from '../../lib/pendingDrafts';
 import { useComposer } from '../../stores/composer';
-import type {
-  ChannelCandidate,
-  ChannelSource,
-  MentionCandidate,
-  MentionSource,
-  NewMessageDraft,
-  Target,
-} from '../../types/api';
+import type { NewMessageDraft, Target } from '../../types/api';
 import { notificationBus } from '../notifications';
 import { COMPOSER_WORKSPACE_ROWS } from './composerCommands';
 import MessageEditor from './MessageEditor.vue';
+import { useChannelTypeahead } from './replyTarget';
 import SavedIndicator from './SavedIndicator.vue';
 import SendButton from './SendButton.vue';
 import TargetPicker from './TargetPicker.vue';
-import AttachmentChipList from '../attachments/AttachmentChipList.vue';
 import AttachmentDropOverlay from '../attachments/AttachmentDropOverlay.vue';
+import ComposerAttachments from '../attachments/ComposerAttachments.vue';
 import Modal from '../Modal.vue';
 
 const props = defineProps<{ open: boolean }>();
@@ -85,6 +78,10 @@ const currentDraftId = ref<string | null>(null);
 const { files, seedDone, removeFile, retry, clear, doneRefs, uploadingCount, erroredFiles, attachmentStatus, addFilesUpToCap } =
   useMessageComposer();
 
+function addFiles(incoming: File[]): void {
+  addFilesUpToCap(incoming, (m) => (errorMsg.value = m));
+}
+
 // Drag-and-drop via the shared composable (one implementation for both
 // composers). Destructured so `isDraggingFile` unwraps in the template (a ref
 // read off a plain object does not). resetDropzone() runs on open because
@@ -93,51 +90,17 @@ const {
   isDraggingFile,
   events: dropzoneEvents,
   reset: resetDropzone,
-} = useFileDropzone((incoming) => addFilesUpToCap(incoming, (m) => (errorMsg.value = m)));
+} = useFileDropzone(addFiles);
 
-const fileInputRef = ref<HTMLInputElement | null>(null);
+const attachmentsRef = ref<{ open: () => void } | null>(null);
 function handleFilePick(): void {
-  fileInputRef.value?.click();
+  attachmentsRef.value?.open();
 }
 
-// @-mention candidates scoped to the chosen target channel (a person/DM has no
-// channel to mention within). A stable closure so MessageEditor builds the
-// extension once; it re-reads the current target on each `@`.
-async function mentionFetch(q: string): Promise<MentionCandidate[]> {
-  const t = target.value;
-  const channelId = t && t.kind !== 'person' ? t.channel_id : null;
-  const acct = accountId.value;
-  if (!channelId || !acct) return [];
-  return qc.fetchQuery({
-    queryKey: ['channel-mention-candidates', acct, channelId, q] as const,
-    queryFn: () => fetchChannelMentionCandidates(acct, channelId, q),
-    staleTime: 1_000,
-    retry: false,
-  });
-}
-
-// Mentions are scoped to the chosen target channel.
-const mentions = computed<MentionSource>(() => ({
-  fetch: mentionFetch,
-  accountId: accountId.value,
-}));
-
-// The target only decides which rows are same-team, and so whether a row
-// inserts ~slug or a URL; candidates span every team either way.
-async function channelFetch(q: string): Promise<ChannelCandidate[]> {
-  const t = target.value;
-  const channelId = (t && t.kind !== 'person' ? t.channel_id : null) ?? null;
-  const acct = accountId.value;
-  if (!acct) return [];
-  return qc.fetchQuery({
-    queryKey: ['channel-candidates', acct, channelId, q] as const,
-    queryFn: () => fetchChannelCandidates(acct, channelId, q),
-    staleTime: 1_000,
-    retry: false,
-  });
-}
-
-const channels = computed<ChannelSource>(() => ({ fetch: channelFetch }));
+// A person has no channel, so @ finds nobody then.
+const { mentions, channels } = useChannelTypeahead(accountId, () =>
+  target.value && target.value.kind !== 'person' ? (target.value.channel_id ?? null) : null,
+);
 
 // `@` needs a channel to resolve members against. Not the account: the editor
 // only renders once one is connected.
@@ -493,15 +456,8 @@ watch([content, doneRefs], ([text, refs]) => {
   });
 });
 
-
-function onFileInput(e: Event) {
-  const input = e.target as HTMLInputElement;
-  addFilesUpToCap(Array.from(input.files ?? []), (m) => (errorMsg.value = m));
-  input.value = '';
-}
-
 function onPaste(e: ClipboardEvent): void {
-  takePastedFiles(e, (incoming) => addFilesUpToCap(incoming, (m) => (errorMsg.value = m)));
+  takePastedFiles(e, addFiles);
 }
 
 // Undo or failure: the concept stays behind under Concepten and is editable again.
@@ -718,33 +674,15 @@ function onModalOpen(): void {
             @schedule="openScheduleFromShortcut"
           >
             <template #between>
-              <input
-                ref="fileInputRef"
-                type="file"
-                multiple
-                hidden
-                @change="onFileInput"
-              >
-              <AttachmentChipList
+              <ComposerAttachments
+                ref="attachmentsRef"
                 :files="files"
+                :status="attachmentStatus"
+                :error="errorMsg"
+                @add="addFiles"
                 @remove="removeFile"
                 @retry="retry"
               />
-              <!-- Persistent live region: stays in the DOM so polite announcements fire. -->
-              <p
-                :class="attachmentStatus ? $style.status : 'visually-hidden'"
-                role="status"
-                aria-live="polite"
-              >
-                {{ attachmentStatus }}
-              </p>
-              <p
-                v-if="errorMsg"
-                :class="$style.error"
-                role="alert"
-              >
-                {{ errorMsg }}
-              </p>
             </template>
             <template #actions>
               <SendButton
@@ -787,22 +725,6 @@ function onModalOpen(): void {
 
 .metaField {
   max-width: 32rem;
-}
-
-.status {
-  color: var(--semantics-content-secondary-color);
-  font-size: var(--primitives-font-size-80);
-  margin: 0;
-}
-
-.error {
-  color: var(--semantics-content-critical-color);
-  margin: 0;
-}
-
-.footer {
-  display: flex;
-  justify-content: flex-end;
 }
 
 .notice {

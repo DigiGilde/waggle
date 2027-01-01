@@ -32,9 +32,8 @@ import {
 import { centerInScrollport, scrollParent } from '../../lib/scrollport';
 import type { ThreadMessage } from '../../types/api';
 import { cardReactionTarget } from '../composer/reactionTarget';
-import ImageLightbox from './ImageLightbox.vue';
-import MentionProfilePopover from './MentionProfilePopover.vue';
 import MessageItem from './MessageItem.vue';
+import MessageOverlays from '../messages/MessageOverlays.vue';
 
 const props = defineProps<{
   cardId: string;
@@ -223,7 +222,7 @@ function retry(): void {
   else refetch();
 }
 
-const { isOpen, currentImage, position, openImages, next, prev, close } = useImageLightbox();
+const lightbox = useImageLightbox();
 
 const {
   mentions,
@@ -436,7 +435,7 @@ function afterLoad(
               v-bind="itemProps"
               :msg="group.rows[0].msg"
               :indented="false"
-              @open-images="openImages"
+              @open-images="lightbox.openImages"
             />
 
             <!-- The thread as one element: the tinted block is drawn on this
@@ -456,7 +455,7 @@ function afterLoad(
                   v-bind="itemProps"
                   :msg="row.msg"
                   :indented="row.indented"
-                  @open-images="openImages"
+                  @open-images="lightbox.openImages"
                 />
 
                 <li v-if="hasFailed(group)">
@@ -494,25 +493,13 @@ function afterLoad(
           @click="loadLater"
         />
       </div>
-
-      <!-- Lightbox -->
-      <ImageLightbox
-        v-if="isOpen && currentImage"
-        :src="currentImage.src"
-        :alt="currentImage.alt"
-        :position="position ?? undefined"
-        :on-prev="prev"
-        :on-next="next"
-        :on-close="close"
-      />
     </template>
 
-    <MentionProfilePopover
-      v-if="mentionPopover"
-      :user="mentionPopover.user"
+    <MessageOverlays
       :account-id="accountId"
-      :anchor="mentionPopover.anchor"
-      @close="closeMentionPopover"
+      :mention-popover="mentionPopover"
+      :lightbox="lightbox"
+      @close-mention="closeMentionPopover"
     />
   </div>
 </template>

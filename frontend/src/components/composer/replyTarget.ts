@@ -8,7 +8,7 @@
  * The `use*` members are called inside ReplyComposer's own setup, so they may
  * use composables and query hooks; the factories below must not.
  */
-import { computed, ref, watch, type ComputedRef, type Ref } from 'vue';
+import { computed, ref, toValue, watch, type ComputedRef, type MaybeRefOrGetter, type Ref } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 
 import { useCancelCleanup, useCreateReply, usePatchCard } from '../../api/hooks';
@@ -277,32 +277,42 @@ export interface PostReplyTargetArgs {
   draftId?: string | null;
 }
 
-/** @-mention and ~channel candidates scoped to one channel. */
-function useChannelTypeahead(
-  accountId: string,
-  channelId: string,
+/** @-mention and ~channel candidates scoped to one channel. Read when asked for,
+ *  since a new message can still change its server and channel. Without a channel
+ *  there is nobody to mention, but ~channel spans every team and still works. */
+export function useChannelTypeahead(
+  accountId: MaybeRefOrGetter<string | null>,
+  channelId: MaybeRefOrGetter<string | null>,
 ): { mentions: ComputedRef<MentionSource>; channels: ComputedRef<ChannelSource> } {
   const queryClient = useQueryClient();
+  async function fetchMentions(q: string): Promise<MentionCandidate[]> {
+    const account = toValue(accountId);
+    const channel = toValue(channelId);
+    if (!account || !channel) return [];
+    return queryClient.fetchQuery({
+      queryKey: ['channel-mention-candidates', account, channel, q] as const,
+      queryFn: () => fetchChannelMentionCandidates(account, channel, q),
+      staleTime: 1_000,
+      retry: false,
+    });
+  }
+  async function fetchChannels(q: string): Promise<ChannelCandidate[]> {
+    const account = toValue(accountId);
+    const channel = toValue(channelId);
+    if (!account) return [];
+    return queryClient.fetchQuery({
+      queryKey: ['channel-candidates', account, channel, q] as const,
+      queryFn: () => fetchChannelCandidates(account, channel, q),
+      staleTime: 1_000,
+      retry: false,
+    });
+  }
   return {
     mentions: computed<MentionSource>(() => ({
-      fetch: (q: string) =>
-        queryClient.fetchQuery({
-          queryKey: ['channel-mention-candidates', accountId, channelId, q] as const,
-          queryFn: () => fetchChannelMentionCandidates(accountId, channelId, q),
-          staleTime: 1_000,
-          retry: false,
-        }),
-      accountId,
+      fetch: fetchMentions,
+      accountId: toValue(accountId),
     })),
-    channels: computed<ChannelSource>(() => ({
-      fetch: (q: string) =>
-        queryClient.fetchQuery({
-          queryKey: ['channel-candidates', accountId, channelId, q] as const,
-          queryFn: () => fetchChannelCandidates(accountId, channelId, q),
-          staleTime: 1_000,
-          retry: false,
-        }),
-    })),
+    channels: computed<ChannelSource>(() => ({ fetch: fetchChannels })),
   };
 }
 

@@ -25,8 +25,8 @@ import SavedIndicator from './SavedIndicator.vue';
 import SendButton from './SendButton.vue';
 import Hint from '../hints/Hint.vue';
 import ScheduledStrip from '../scheduling/ScheduledStrip.vue';
-import AttachmentChipList from '../attachments/AttachmentChipList.vue';
 import AttachmentDropOverlay from '../attachments/AttachmentDropOverlay.vue';
+import ComposerAttachments from '../attachments/ComposerAttachments.vue';
 import { notificationBus } from '../notifications';
 import SafeMarkdown from '../SafeMarkdown.vue';
 
@@ -72,7 +72,7 @@ let unmounted = false;
 onUnmounted(() => {
   unmounted = true;
 });
-const fileInputRef = ref<HTMLInputElement | null>(null);
+const attachmentsRef = ref<{ open: () => void } | null>(null);
 
 // A ref to the shared editor so a vanished chip button can hand focus back.
 const editorRef = ref<{ focus: () => void } | null>(null);
@@ -292,7 +292,7 @@ function addFilesUpToCap(incoming: File[]): void {
 }
 
 function handleFilePick(): void {
-  fileInputRef.value?.click();
+  attachmentsRef.value?.open();
 }
 
 // Removing or retrying a chip deletes the focused button; return focus to the
@@ -305,12 +305,6 @@ function onRemoveFile(localId: string): void {
 function onRetryFile(localId: string): void {
   retry(localId);
   editorRef.value?.focus();
-}
-
-function onPickedFiles(e: Event): void {
-  const input = e.target as HTMLInputElement;
-  addFilesUpToCap(Array.from(input.files ?? []));
-  input.value = '';
 }
 
 function onPaste(e: ClipboardEvent): void {
@@ -352,18 +346,18 @@ function openScheduleFromShortcut(): void {
       data-testid="reply-preview"
       :source="lastSent.message"
     />
-    <div
+    <nldd-container
       v-if="lastSent.attachments.length > 0"
-      :class="$style.attachments"
+      layout="wrap"
+      gap="4"
+      padding-inline="8"
     >
-      <span
+      <nldd-tag
         v-for="a in lastSent.attachments"
         :key="a.ref"
-        :class="$style.chip"
-      >
-        {{ a.name }}
-      </span>
-    </div>
+        :text="a.name"
+      />
+    </nldd-container>
     <div :class="$style.footer">
       <nldd-button
         size="sm"
@@ -406,28 +400,15 @@ function openScheduleFromShortcut(): void {
       </template>
 
       <template #between>
-        <AttachmentChipList
+        <ComposerAttachments
+          ref="attachmentsRef"
           :files="files"
+          :status="attachmentStatus"
+          :error="errorMsg || draftStore.notice?.value || null"
+          @add="addFilesUpToCap"
           @remove="onRemoveFile"
           @retry="onRetryFile"
         />
-        <!-- Live regions stay in the DOM (empty -> 0 height) so a screen reader is
-             already observing them before the text appears; toggling text on a
-             freshly-inserted node is not reliably announced. -->
-        <div
-          :class="$style.attachmentStatus"
-          :data-tone="erroredFiles.length > 0 ? 'error' : 'info'"
-          role="status"
-          aria-live="polite"
-        >
-          {{ attachmentStatus }}
-        </div>
-        <div
-          :class="$style.error"
-          role="alert"
-        >
-          {{ errorMsg || draftStore.notice?.value }}
-        </div>
       </template>
       <template #actions>
         <SavedIndicator :error="draftStore.error.value" />
@@ -463,13 +444,6 @@ function openScheduleFromShortcut(): void {
         </Hint>
       </template>
     </MessageEditor>
-    <input
-      ref="fileInputRef"
-      type="file"
-      multiple
-      hidden
-      @change="onPickedFiles"
-    >
   </div>
 </template>
 
@@ -480,38 +454,6 @@ function openScheduleFromShortcut(): void {
   position: relative;
   display: flex;
   flex-direction: column;
-}
-
-.attachments {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--primitives-space-4);
-  padding: 0 var(--primitives-space-8);
-}
-
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--primitives-space-4);
-  padding: 0.125rem var(--primitives-space-8);
-  border-radius: 999px;
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  font-size: 0.85rem;
-}
-
-.attachmentStatus {
-  padding: 0 var(--primitives-space-8);
-  font-size: var(--primitives-font-size-80);
-  color: var(--semantics-content-secondary-color);
-}
-.attachmentStatus[data-tone='error'] {
-  color: var(--semantics-content-critical-color);
-}
-
-.error {
-  color: var(--semantics-content-critical-color);
-  font-size: 0.85rem;
-  padding: 0 var(--primitives-space-8);
 }
 
 .footer {
@@ -533,40 +475,6 @@ function openScheduleFromShortcut(): void {
 
 .wrapper[data-state='sent'] .footer {
   justify-content: flex-end;
-}
-
-.attachBtn,
-.sendBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--primitives-space-4);
-  padding: 0.25rem 0.75rem;
-  border: 1px solid transparent;
-  border-radius: var(--primitives-corner-radius-xs);
-  background: transparent;
-  font-size: 0.9rem;
-  color: var(--semantics-content-secondary-color);
-}
-
-.attachBtn:hover:not(:disabled) {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  color: var(--semantics-content-color);
-}
-
-.sendBtn {
-  background: var(--semantics-links-color);
-  color: var(--color-primary-fg);
-  border-color: var(--semantics-links-color);
-}
-
-.sendBtn:hover:not(:disabled) {
-  background: var(--semantics-links-is-hovered-color);
-}
-
-.sendBtn:disabled,
-.attachBtn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 .preview {
