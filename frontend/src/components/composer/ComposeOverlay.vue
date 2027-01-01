@@ -28,6 +28,7 @@ import {
   useUpdateNewMessageDraft,
 } from '../../api/outgoingPosts';
 import type { PutNewMessageDraftArgs } from '../../api/outgoingPosts';
+import { unreadQk } from '../../api/unread';
 import { useFileDropzone } from '../../composables/useFileDropzone';
 import { useMessageComposer } from '../../composables/useMessageComposer';
 import { scheduleDelayedSend } from '../../lib/delayedSend';
@@ -561,7 +562,7 @@ function handleSend() {
     key: ctx.attempt,
     message: 'Bericht wordt verzonden...',
     fire: async () => {
-      await sendMessage.mutateAsync({
+      const sent = await sendMessage.mutateAsync({
         accountId: acct,
         content: body,
         channelId: isPerson ? null : t.channel_id,
@@ -570,6 +571,7 @@ function handleSend() {
         pendingPostId: ctx.attempt,
       });
       finishAttempt(ctx);
+      void qc.invalidateQueries({ queryKey: unreadQk.channelPosts(acct, sent.channel_id) });
       notificationBus.add({ message: 'Bericht verzonden.', variant: 'success' });
     },
     onCancel: () => releaseAttempt(ctx),

@@ -18,6 +18,7 @@ const inMain = () => {
 const ROUTES = [
   '/',
   '/leeslijst',
+  '/kanalen',
   '/concept-berichten',
   '/uitgaande-post',
   '/notities',

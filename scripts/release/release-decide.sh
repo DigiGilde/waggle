@@ -8,11 +8,12 @@
 #   none -              nothing to tag
 #
 # The release commit is found by walking HEAD's first-parent history back: the
-# newest commit whose newest section is still <tag> and that carries no
-# fragments. A merge after the release PR brings fragments of its own, so it is
-# skipped and waits for the next release; that also lets a tag that failed
-# earlier be set on a later push. Fails when no commit qualifies (the release
-# PR itself carried fragments), or on a malformed heading.
+# newest commit whose newest section is still <tag>, that carries no fragments
+# and that landed on the beta commit the release was prepared from
+# (release-base.sh). A merge after the release PR did not, so it is skipped and
+# waits for the next release; that also lets a tag that failed earlier be set on
+# a later push. Fails when no commit qualifies (something was merged between
+# preparing and merging the release), or on a malformed heading.
 #
 # Reads the committed tree, not the working copy. Assumes full history and tags.
 set -euo pipefail
@@ -32,10 +33,10 @@ newest_in() {
     | awk '!found && /^## \[v/ { sub(/^## \[/, ""); sub(/\].*$/, ""); print; found = 1 }'
 }
 
-# The fragments committed in $1, README.md aside.
+# The fragments committed in $1.
 fragments_in() {
   git ls-tree -r --name-only "$1" -- changelog.d \
-    | command grep -v '^changelog\.d/README\.md$' || true
+    | command grep -vE '^changelog\.d/(README\.md|\.release-base)$' || true
 }
 
 git cat-file -e HEAD:CHANGELOG.md 2>/dev/null || die "HEAD has no CHANGELOG.md"
@@ -56,12 +57,22 @@ if [[ -n "$newest" && ( "$top" == "$newest" || "$(printf '%s\n%s\n' "$top" "$new
   exit 0
 fi
 
+released=""
 while IFS= read -r commit; do
   [[ "$(newest_in "$commit")" == "$top" ]] || break
-  if [[ -z "$(fragments_in "$commit")" ]]; then
+  released="$commit"
+  if [[ -z "$(fragments_in "$commit")" ]] && bash "$scripts/release-base.sh" "$commit" 2>/dev/null; then
     echo "tag $top $commit"
     exit 0
   fi
 done < <(git rev-list --first-parent HEAD)
 
-die "'## [$top]' has no tag, but every commit carrying it also carries fragments: changes that are not in its CHANGELOG section and would reach production unmentioned. Prepare the release again (just release-prepare)"
+# The oldest commit with the section is the merged release PR: say what is wrong
+# with that one.
+left="$(fragments_in "$released")"
+if [[ -n "$left" ]]; then
+  echo "error: fragments still in changelog.d/ at ${released:0:12}, so not in the CHANGELOG section:" >&2
+  printf '%s\n' "$left" | sed 's/^/  /' >&2
+fi
+bash "$scripts/release-base.sh" "$released" || true
+die "'## [$top]' is not tagged: changes that are not in it would reach production unmentioned. Prepare the release again (just release-prepare)"

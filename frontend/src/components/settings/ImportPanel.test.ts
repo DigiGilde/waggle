@@ -322,9 +322,10 @@ describe('ImportPanel', () => {
     const rowCheckbox = wrapper.find('nldd-table nldd-checkbox');
     expect(rowCheckbox.attributes('accessible-label')).toBe('Toepassen: Thema');
 
-    const label = wrapper.find('nldd-table label');
+    expect(wrapper.find('nldd-table label').attributes('for')).toBe(rowCheckbox.attributes('id'));
     const before = rowCheckbox.attributes('checked');
-    await label.trigger('click');
+    rowCheckbox.element.dispatchEvent(new CustomEvent('change', { detail: { checked: before !== 'true' } }));
+    await wrapper.vm.$nextTick();
     expect(rowCheckbox.attributes('checked')).not.toBe(before);
     rowCheckbox.element.dispatchEvent(new CustomEvent('change', { detail: { checked: before === 'true' } }));
     await wrapper.vm.$nextTick();

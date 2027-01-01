@@ -11,7 +11,7 @@ import { applyLink, applyLinkChange, linkAt, removeLink, removeLinkChange } from
 beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }));
 afterEach(() => vi.useRealTimers());
 
-/** Same language config as nldd-text-editor uses, so the tree matches. */
+/** Same language config as nldd-rich-text-editor uses, so the tree matches. */
 function extensions(readOnly = false): Extension[] {
   return readOnly
     ? [markdown({ extensions: GFM }), EditorState.readOnly.of(true)]

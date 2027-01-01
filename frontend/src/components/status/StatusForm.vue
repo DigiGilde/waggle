@@ -47,7 +47,6 @@ const accountIds = computed(() => {
 /** A server's own emoji mean nothing on another one. */
 const singleAccount = computed(() => (accountIds.value.length === 1 ? accountIds.value[0] : null));
 
-// NLDD's checkbox fires `change` twice, so set the state rather than flip it.
 function onAccountChange(id: string, e: Event): void {
   const next = new Set(chosen.value);
   if ((e as CustomEvent<{ checked: boolean }>).detail.checked) next.add(id);

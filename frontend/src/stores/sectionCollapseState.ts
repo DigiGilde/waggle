@@ -1,4 +1,4 @@
-import { reactive, watch } from 'vue';
+import { effectScope, reactive, watch } from 'vue';
 
 /**
  * Single shared collapse-state store for all section-headers across the
@@ -41,11 +41,16 @@ let stopPersist: (() => void) | null = null;
 function ensureInitialized() {
   if (initialized) return;
   Object.assign(open, loadFromStorage());
-  stopPersist = watch(
-    () => ({ ...open }),
-    (v) => saveToStorage(v),
-    { deep: true },
+  // Detached: a watcher made in a component's setup stops when that component unmounts.
+  const scope = effectScope(true);
+  scope.run(() =>
+    watch(
+      () => ({ ...open }),
+      (v) => saveToStorage(v),
+      { deep: true },
+    ),
   );
+  stopPersist = () => scope.stop();
   initialized = true;
 }
 

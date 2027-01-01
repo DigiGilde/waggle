@@ -107,7 +107,7 @@ describe('NLDD a-la-carte imports', () => {
   const used = tagsUsedInSrc();
   const mainSubpaths = nlddImportsIn(MAIN);
   // Registration may also live next to the component that needs it - the
-  // markdown editor subclasses NLDDTextEditor and imports ./text-editor itself.
+  // markdown editor subclasses NLDDRichTextEditor and imports ./rich-text-editor itself.
   // Tests are excluded: they register nothing in the app, and this file names
   // '@nldd/design-system/menu' in its own docs.
   const allSubpaths = new Set(
@@ -147,7 +147,7 @@ describe('NLDD a-la-carte imports', () => {
   });
 
   it('imports nothing in main.ts we never render', () => {
-    // Not cosmetic: ./text-editor alone is ~590 kB of CodeMirror.
+    // Not cosmetic: ./rich-text-editor alone is ~590 kB of CodeMirror.
     const dead = mainSubpaths.filter((sub) => !tagsFromSubpath(sub).some((tag) => used.has(tag)));
     expect(dead).toEqual([]);
   });

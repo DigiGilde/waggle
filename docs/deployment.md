@@ -92,7 +92,8 @@ releases them:
    is on `beta` since this release) on to the new tag. It joins the in-app
    notes into
    `frontend/src/content/releases/<version>.md` (the "Waggle is bijgewerkt"
-   banner), deletes all fragments, commits the lot as "Release <tag>" on
+   banner), deletes all fragments, records the `beta` commit it started from in
+   `changelog.d/.release-base`, commits the lot as "Release <tag>" on
    branch `release/<tag>`, and lists the additions that have no in-app note.
    It then pushes the branch and opens the release PR with
    [`gh`](https://cli.github.com), which needs a login for github.com
@@ -104,21 +105,32 @@ releases them:
    ordinary files on the branch: reword, reorder or merge bullets and notes,
    and push more commits to `release/<tag>` until it reads right.
 
+   Nothing else may be merged into `beta` until this PR is: the release would
+   ship it without mentioning it, so it stops instead. The `release-scripts`
+   check on the PR fails when that has already happened by the time it runs. To
+   take the new changes along, on `release/<tag>`: merge `origin/beta`, move any
+   new fragment into the section and delete it, and record the new starting
+   point with `git rev-parse origin/beta > changelog.d/.release-base`.
+
 3. **Merge it. That is the release.** On every push to `beta`,
    `release-tag.yaml` runs `scripts/release/release-decide.sh`. When the
    newest `## [<tag>]` section has no tag yet and is newer than every tag, it
    finds the **release commit**: walking back along `beta` (first parent), the
-   newest commit that still has that section on top and carries no fragments.
+   newest commit that still has that section on top, carries no fragments and
+   landed directly on the commit in `.release-base` (`release-base.sh`).
    That is the merged release PR, edits made in it included, whether it landed
    as a squash or with a merge commit. The workflow tags that commit, pushes
    the tag and starts `release-and-deploy` on it. Otherwise the route is `none`.
 
    Because it looks for the release commit rather than at the pushed one, a
    tagging that failed is repaired by the next push, and a PR merged in
-   between is neither tagged nor blocks anything: its fragments wait for the
-   next release. The decision fails only when no commit qualifies: the release
-   PR itself carried fragments, or a fragment reached `beta` before a release
-   PR landed on top of it. Prepare the release again then.
+   after the release PR is neither tagged nor blocks anything: it waits for the
+   next release. The decision fails when no commit qualifies: the release PR
+   itself carried fragments, or another PR, with or without a fragment, reached
+   `beta` between preparing and merging the release. `release-tag` then names
+   what was merged and tags nothing. Run `just release-prepare` again: with new
+   fragments it makes a new version, without any it opens a new PR for the same
+   tag that lists what was merged in between.
    An in-app note is never required; this is only about the changelog text
    matching what ships.
 
@@ -127,7 +139,8 @@ releases them:
 
 The tag runs `release-and-deploy.yaml`. First `guard` decides whether the tag
 is a release at all: CalVer format, the newest tag, its commit on `beta`, a
-non-empty `## [<tag>]` section, no fragments left. Only then do `build`
+non-empty `## [<tag>]` section, no fragments left, nothing merged since the
+release was prepared. Only then do `build`
 (`:VERSION` + `:sha`), `release` (the GitHub release from that section) and
 `ci` run, so a tag that fails pushes no image and creates no release. `deploy`
 to `productie` follows once all three pass, checking again that no newer tag
@@ -463,6 +476,11 @@ because the SPA talks exclusively to its own same-origin backend. (The former
 `OIDC_ISSUER` var is gone.)
 
 Probe: `GET /` (port 8080) - nginx serves the SPA index.
+
+The ZAD ingress does not compress. The image therefore holds a `.gz` next to
+every text file, which nginx sends to a browser that accepts it. Check it
+through the ingress with:
+`curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip' https://waggle.rijksapp.nl/ | grep -i content-encoding`
 
 The frontend container has no `proxy_pass` to the backend; ZAD's HAProxy does
 multi-path routing on a single hostname

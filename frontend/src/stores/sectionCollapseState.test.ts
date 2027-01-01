@@ -1,4 +1,6 @@
+import { mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { defineComponent, h, nextTick } from 'vue';
 
 import {
   useSectionCollapseState,
@@ -56,6 +58,22 @@ describe('useSectionCollapseState', () => {
     const { open } = useSectionCollapseState({ backlog: false, voltooid: false });
     expect(open.backlog).toBe(true);
     expect(open.voltooid).toBe(true);
+  });
+
+  it('keeps writing after the first page that used it is gone', async () => {
+    const page = (use: (state: ReturnType<typeof useSectionCollapseState>) => void) =>
+      mount(defineComponent({
+        setup() {
+          use(useSectionCollapseState({}));
+          return () => h('div');
+        },
+      }));
+    page(() => {}).unmount();
+
+    page((state) => state.set('kanalen:a1:t1', true));
+    await nextTick();
+    expect(JSON.parse(localStorage.getItem('waggle:section-collapse-v1')!))
+      .toEqual({ 'kanalen:a1:t1': true });
   });
 
   it('multiple consumers share the same store', () => {

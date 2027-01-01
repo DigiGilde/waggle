@@ -8,7 +8,7 @@ const accountsRef = ref<{ accounts: AccountStatusResponse[] } | undefined>(undef
 const meRef = ref<
   { authenticated: boolean; terms_accepted?: boolean } | undefined
 >(undefined);
-const routePath = ref<string>('/nog-te-doen');
+const routeName = ref<string>('nog-te-doen');
 const push = vi.fn();
 
 vi.mock('../api/hooks', () => ({
@@ -26,7 +26,7 @@ vi.mock('vue-router', async () => {
   const actual = await vi.importActual<typeof import('vue-router')>('vue-router');
   return {
     ...actual,
-    useRoute: () => ({ path: routePath.value }),
+    useRoute: () => ({ name: routeName.value }),
     useRouter: () => ({ push }),
   };
 });
@@ -52,7 +52,7 @@ describe('MmStatusBanner', () => {
   beforeEach(() => {
     accountsRef.value = undefined;
     meRef.value = { authenticated: true };
-    routePath.value = '/nog-te-doen';
+    routeName.value = 'nog-te-doen';
     push.mockReset();
   });
 
@@ -77,7 +77,7 @@ describe('MmStatusBanner', () => {
 
   it('renders expired-message on Nog te doen when MM status is "expired"', async () => {
     accountsRef.value = { accounts: [mkAccount({ status: 'expired' })] };
-    routePath.value = '/nog-te-doen';
+    routeName.value = 'nog-te-doen';
     const wrapper = mount(MmStatusBanner);
     const banner = statusBanner(wrapper);
     expect(banner.exists()).toBe(true);
@@ -90,23 +90,32 @@ describe('MmStatusBanner', () => {
 
   it('renders error-message on ReadingList when MM status is "error"', () => {
     accountsRef.value = { accounts: [mkAccount({ status: 'error' })] };
-    routePath.value = '/leeslijst';
+    routeName.value = 'reading-list';
     const wrapper = mount(MmStatusBanner);
     const banner = statusBanner(wrapper);
     expect(banner.exists()).toBe(true);
     expect(banner.attributes('text')).toMatch(/fout/i);
   });
 
+  it.each(['postvak', 'meelezen', 'nog-te-doen', 'reading-list', 'channels', 'channel'])(
+    'shows on the %s route',
+    (name) => {
+      accountsRef.value = { accounts: [mkAccount({ status: 'expired' })] };
+      routeName.value = name;
+      expect(statusBanner(mount(MmStatusBanner)).exists()).toBe(true);
+    },
+  );
+
   it('hides on /instellingen route even when status is expired', () => {
     accountsRef.value = { accounts: [mkAccount({ status: 'expired' })] };
-    routePath.value = '/instellingen';
+    routeName.value = 'settings';
     const wrapper = mount(MmStatusBanner);
     expect(wrapper.find('nldd-banner').exists()).toBe(false);
   });
 
   it('hides on /inloggen route', () => {
     accountsRef.value = { accounts: [mkAccount({ status: 'expired' })] };
-    routePath.value = '/inloggen';
+    routeName.value = 'login';
     const wrapper = mount(MmStatusBanner);
     expect(wrapper.find('nldd-banner').exists()).toBe(false);
   });
@@ -116,7 +125,7 @@ describe('MmStatusBanner', () => {
     // authenticated, terms accepted, zero connected Mattermost servers.
     meRef.value = { authenticated: true, terms_accepted: true };
     accountsRef.value = { accounts: [] };
-    routePath.value = '/nog-te-doen';
+    routeName.value = 'nog-te-doen';
     const wrapper = mount(MmStatusBanner);
     const banner = noAccountBanner(wrapper);
     expect(banner.exists()).toBe(true);
@@ -128,7 +137,7 @@ describe('MmStatusBanner', () => {
   it('hides the no-server banner while terms are not yet accepted', () => {
     meRef.value = { authenticated: true, terms_accepted: false };
     accountsRef.value = { accounts: [] };
-    routePath.value = '/nog-te-doen';
+    routeName.value = 'nog-te-doen';
     const wrapper = mount(MmStatusBanner);
     expect(wrapper.find('nldd-banner').exists()).toBe(false);
   });
@@ -140,7 +149,7 @@ describe('MmStatusBanner', () => {
         mkAccount({ id: 'a2', label: 'Privé', status: 'expired' }),
       ],
     };
-    routePath.value = '/nog-te-doen';
+    routeName.value = 'nog-te-doen';
     const wrapper = mount(MmStatusBanner);
     const text = statusBanner(wrapper).attributes('text');
     expect(text).toContain('Privé');
@@ -149,7 +158,7 @@ describe('MmStatusBanner', () => {
 
   it('keeps the single-server wording when only one server is connected', () => {
     accountsRef.value = { accounts: [mkAccount({ status: 'expired' })] };
-    routePath.value = '/nog-te-doen';
+    routeName.value = 'nog-te-doen';
     const wrapper = mount(MmStatusBanner);
     const text = statusBanner(wrapper).attributes('text');
     expect(text).toMatch(/verlopen/i);

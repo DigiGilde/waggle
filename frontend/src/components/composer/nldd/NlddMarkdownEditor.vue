@@ -1,5 +1,5 @@
 <!--
-  Markdown editor on NLDD's <nldd-text-editor> (CodeMirror 6), the typing
+  Markdown editor on NLDD's <nldd-rich-text-editor> (CodeMirror 6), the typing
   surface behind MessageEditor. A *source* editor: `value` is the document, so
   there is no parse/serialise round-trip and what you type is what Mattermost
   receives. The syntax markers are hidden by NLDD's `syntax="hidden"`.
@@ -8,7 +8,7 @@
   typeahead popup; composerTypeaheads.ts supplies the data and the inserts.
 -->
 <script setup lang="ts">
-import type { TypeaheadChosenDetail } from '@nldd/design-system/text-editor';
+import type { TypeaheadChosenDetail } from '@nldd/design-system/rich-text-editor';
 import { computed, onMounted, shallowRef, watch } from 'vue';
 
 import { useCustomEmoji } from '../../../api/customEmoji';

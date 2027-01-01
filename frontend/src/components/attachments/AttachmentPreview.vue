@@ -245,13 +245,11 @@ function cardActionHint(att: CardAttachment): string {
       />
     </nldd-container>
 
-    <!-- max-items: past its own page size the collection hides the rest. -->
     <nldd-collection
       v-if="visibleFiles.length > 0"
       :class="[$style.files, $style.lifted]"
       item-min-width="240px"
       gap="8"
-      :max-items="MAX_VISIBLE_ATTACHMENTS"
     >
       <!-- Not an nldd-card with `button`: inside QueuedRow's clickable card it
            lights up that card's focus ring and pressed shade as well. -->

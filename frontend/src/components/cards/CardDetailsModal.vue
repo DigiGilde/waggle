@@ -585,7 +585,7 @@ watch(
         <Hint
           :active="tourStepInDialog === 5"
           text="Antwoorden"
-          :supporting-text="`Je reageert hier, en het antwoord komt gewoon in Mattermost terecht.\nOpmaak, bijlagen en emoji kan via de balk. Markdown wordt ook ondersteund.`"
+          :supporting-text="`Je reageert hier, en het antwoord komt gewoon in Mattermost terecht. Opmaak, bijlagen en emoji kan via de balk. Markdown wordt ook ondersteund.`"
           placement="auto"
           @close="emit('tourClose', $event)"
         >
@@ -624,7 +624,7 @@ watch(
       <Hint
         :active="tourStepInDialog === 6"
         text="Status en acties"
-        :supporting-text="`Hier bepaal je wat er met dit bericht gebeurt: nu doen, later, of er niks meer mee doen (voltooien).\nEn je kunt er notities bij zetten of het naar je leeslijst verplaatsen.`"
+        :supporting-text="`Hier bepaal je wat er met dit bericht gebeurt: nu doen, later, of er niks meer mee doen (voltooien). En je kunt er notities bij zetten of het naar je leeslijst verplaatsen.`"
         placement="auto"
         @close="emit('tourClose', $event)"
       >

@@ -145,10 +145,8 @@ test.describe('Onboarding-rondleiding', () => {
       'Open het gesprek',
     );
 
-    // A click beside the callout, on empty page chrome: NLDD closes with reason
-    // 'ignored'. That used to end the tour for good. Real mouse coordinates, not
-    // locator.click() - a synthetic click takes another path through NLDD and
-    // would not reproduce this at all.
+    // A click beside the callout, on empty page chrome. Real mouse coordinates, not
+    // locator.click() - a synthetic click takes another path through NLDD.
     await page.mouse.click(5, 5);
     await page.waitForTimeout(500);
 
@@ -185,7 +183,7 @@ test.describe('Onboarding-rondleiding', () => {
     await markSeen(page, ['hint.inbox-tour.v1']);
   });
 
-  test('wacht met de stap terwijl je een popover gebruikt', async ({ page }) => {
+  test('laat de stap staan terwijl je een popover gebruikt', async ({ page }) => {
     await login(page, { onboarding: true });
     await seedTodoCard(page);
     await unseeTourOnly(page);
@@ -202,11 +200,20 @@ test.describe('Onboarding-rondleiding', () => {
     const picker = page.getByRole('dialog', { name: 'Plannen', exact: true });
     await expect(picker).toBeVisible();
 
-    // That click lands beside the step. Putting it straight back lifted it over the
-    // popover and pulled focus out of it.
+    // The click lands beside the step, which stays, below the popover and without
+    // pulling focus out of it.
     await page.waitForTimeout(500);
-    await expect(step).toHaveCount(0);
+    await expect(step).toContainText('Secties');
     expect(await picker.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    await expect
+      .poll(() =>
+        picker.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return !!top && el.contains(top);
+        }),
+      )
+      .toBe(true);
 
     await page.keyboard.press('Escape');
     await expect(picker).toHaveCount(0);

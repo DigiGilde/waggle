@@ -30,6 +30,7 @@ from devtools.mattermost_dev import (
     TIMELINE_CHANNEL_ID,
     VARIANT_POST_ID_PREFIX,
     DevMockMattermostClient,
+    _created_posts,
     _timeline_post,
     _timeline_post_id,
     _unread_post_id,
@@ -599,9 +600,16 @@ async def test_create_direct_channel_returns_a_valid_dm_channel() -> None:
 
 async def test_create_post_pretends_to_send() -> None:
     post = await _client().create_post(channel_id=_SAM.id, message="hallo")
-    assert post.id.startswith("dev-post-")
+    assert _MM_ID.match(post.id)
     assert post.message == "hallo"
     assert post.root_id is None
+
+
+async def test_every_created_post_gets_an_id_of_its_own() -> None:
+    client = _client()
+    ids = {(await client.create_post(channel_id=_SAM.id, message="hallo")).id for _ in range(20)}
+    assert len(ids) == 20
+    assert all(_MM_ID.match(pid) for pid in ids)
 
 
 async def test_create_post_preserves_the_thread_root() -> None:
@@ -620,7 +628,11 @@ async def test_the_window_gives_some_neighbours_a_reply_count() -> None:
     from devtools.mattermost_dev import _TIMELINE_REPLIES
 
     client = _client()
-    page = await client.get_channel_posts(_CHANNELS[0].id, per_page=20)
+    # A timeline cursor, as a card's window passes: without one the channel
+    # answers with its own history.
+    page = await client.get_channel_posts(
+        _CHANNELS[0].id, before=_timeline_post_id(_TIMELINE_LEN - 1), per_page=20
+    )
     counts = {p["id"]: p.get("reply_count", 0) for p in page["posts"].values()}
 
     for index, replies in _TIMELINE_REPLIES.items():
@@ -1022,7 +1034,10 @@ async def test_a_non_town_square_channel_window_never_offers_a_neighbour_thread(
     """Neighbour threads are only ever rooted on Town Square (see
     _timeline_neighbour_thread); offering one from another channel's window
     would 400 on expect_channel_id."""
-    page = await _client().get_channel_posts(_DESIGN.id, per_page=_TIMELINE_LEN)
+    page = await _client().get_channel_posts(
+        _DESIGN.id, before=_timeline_post_id(_TIMELINE_LEN - 1), per_page=_TIMELINE_LEN
+    )
+    assert len(page["order"]) == _TIMELINE_LEN - 1
     assert all(p.get("reply_count", 0) == 0 for p in page["posts"].values())
 
 
@@ -1169,3 +1184,68 @@ async def test_custom_status_stays_until_cleared() -> None:
     assert await client.get_custom_status() == MMCustomStatus("house", "Thuis")
     await client.clear_custom_status()
     assert await client.get_custom_status() is None
+
+
+async def test_a_channel_without_a_cursor_answers_with_its_own_history() -> None:
+    """The channel page and the Postvak have to show the same posts."""
+    client = _client()
+    page = await client.get_channel_posts(_PROJECT_X.id, per_page=10, collapsed_threads=True)
+    unread = await client.get_unread_posts(_ME.id, _PROJECT_X.id, limit_before=0, limit_after=200)
+
+    assert len(page["order"]) == 10
+    stamps = [page["posts"][pid]["create_at"] for pid in page["order"]]
+    assert stamps == sorted(stamps, reverse=True)
+    assert unread["order"]
+    assert set(unread["order"]) <= set(page["order"])
+    assert all(p["channel_id"] == _PROJECT_X.id for p in page["posts"].values())
+
+
+async def test_a_channels_history_pages_back_until_it_runs_out() -> None:
+    client = _client()
+    page = await client.get_channel_posts(_PROJECT_X.id, per_page=50)
+    seen = list(page["order"])
+    while page.get("prev_post_id"):
+        oldest = page["order"][-1]
+        page = await client.get_channel_posts(_PROJECT_X.id, before=oldest, per_page=50)
+        assert page["order"]
+        assert not set(page["order"]) & set(seen)
+        seen += page["order"]
+
+    assert len(seen) == len(set(seen)) > 100
+    assert "prev_post_id" not in page
+
+
+async def test_a_channels_history_pages_forward_from_one_of_its_own_posts() -> None:
+    client = _client()
+    newest = await client.get_channel_posts(_PROJECT_X.id, per_page=3)
+    newest_id, middle_id, oldest_id = newest["order"]
+
+    page = await client.get_channel_posts(_PROJECT_X.id, after=oldest_id, per_page=5)
+
+    assert page["order"] == [newest_id, middle_id]
+
+
+async def test_a_post_written_here_ends_the_channels_history() -> None:
+    client = _client()
+    root = await client.create_post(channel_id=_PROJECT_X.id, message="nieuw")
+    await client.create_post(channel_id=_PROJECT_X.id, message="antwoord", root_id=root.id)
+
+    page = await client.get_channel_posts(_PROJECT_X.id, per_page=2)
+
+    assert page["order"][0] == root.id
+    assert all(not p["root_id"] for p in page["posts"].values())
+
+
+async def test_a_channels_history_stays_newest_first_after_reading_it() -> None:
+    """Reading moves the cursor, and the synthetic posts with it, to now."""
+    client = _client()
+    posted = await client.create_post(channel_id=_PROJECT_X.id, message="nieuw")
+    await client.mark_channel_read(_ME.id, _PROJECT_X.id)
+    # Half an hour of synthetic posts now postdates the written one.
+    _created_posts[posted.id]["create_at"] -= 30 * 60_000
+
+    page = await client.get_channel_posts(_PROJECT_X.id, per_page=200)
+
+    stamps = [page["posts"][pid]["create_at"] for pid in page["order"]]
+    assert stamps == sorted(stamps, reverse=True)
+    assert 0 < page["order"].index(posted.id) < len(page["order"]) - 1

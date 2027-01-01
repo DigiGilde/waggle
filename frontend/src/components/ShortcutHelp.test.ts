@@ -302,6 +302,7 @@ describe('ShortcutHelp', () => {
     { label: 'Naar nog te doen', rowDead: true, deadGroups: [] },
     { label: 'Naar meelezen', rowDead: true, deadGroups: [] },
     { label: 'Naar leeslijst', rowDead: true, deadGroups: [] },
+    { label: 'Naar kanalen', rowDead: true, deadGroups: [] },
     { label: 'Naar concepten', rowDead: true, deadGroups: [] },
     { label: 'Naar uitgaande post', rowDead: true, deadGroups: [] },
     { label: 'Naar notities', rowDead: true, deadGroups: [] },

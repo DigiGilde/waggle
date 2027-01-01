@@ -176,6 +176,9 @@ export function useCardKeyboardNav({
     const container = containerRef.value;
     if (!container) return;
 
+    // The shortcut dispatcher runs first and consumed this key: the k of "g k".
+    if (e.defaultPrevented) return;
+
     // Skip when the user is typing in a real editable field within a card
     // (e.g. bubble-menu date-picker). Let the browser handle it.
     if (isEditableTarget(e) && e.key !== 'Escape') {

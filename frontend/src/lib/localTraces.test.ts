@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { clearPersonalLocalStorage } from './localTraces';
+import { clearPersonalLocalStorage, personalSweeps } from './localTraces';
 
 describe('clearPersonalLocalStorage', () => {
   beforeEach(() => {
@@ -32,5 +32,58 @@ describe('clearPersonalLocalStorage', () => {
 
   it('is a no-op on an empty store', () => {
     expect(() => clearPersonalLocalStorage()).not.toThrow();
+  });
+
+  it('counts its sweeps, for a store that has to stop writing after one', () => {
+    const before = personalSweeps();
+    clearPersonalLocalStorage();
+    expect(personalSweeps()).toBe(before + 1);
+  });
+});
+
+describe('reloadWhenRestoredAfterSweep', () => {
+  let reload: ReturnType<typeof vi.fn>;
+
+  /** A fresh page: the count of sweeps starts at zero. */
+  async function freshPage() {
+    vi.resetModules();
+    const traces = await import('./localTraces');
+    const listen = vi.spyOn(window, 'addEventListener').mockImplementation(() => {});
+    traces.reloadWhenRestoredAfterSweep();
+    const [type, listener] = listen.mock.calls[0]!;
+    expect(type).toBe('pageshow');
+    const show = (persisted: boolean) =>
+      (listener as EventListener)(Object.assign(new Event('pageshow'), { persisted }));
+    return { traces, show };
+  }
+
+  beforeEach(() => {
+    reload = vi.fn();
+    vi.stubGlobal('location', { reload });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('starts a page over that comes out of the back-forward cache after a sweep', async () => {
+    const { traces, show } = await freshPage();
+    traces.clearPersonalLocalStorage();
+    show(true);
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('leaves a restored page alone when nothing was swept', async () => {
+    const { show } = await freshPage();
+    show(true);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('leaves an ordinary page load alone, also after a sweep', async () => {
+    const { traces, show } = await freshPage();
+    traces.clearPersonalLocalStorage();
+    show(false);
+    expect(reload).not.toHaveBeenCalled();
   });
 });

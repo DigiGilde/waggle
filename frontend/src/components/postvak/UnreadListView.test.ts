@@ -3,7 +3,9 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { ref } from 'vue';
 
-import type { AccountUnreadError, PostvakRowData, UnreadState } from '../../api/unread';
+import { ApiError } from '../../api/client';
+import type { AccountError } from '../../api/perAccount';
+import type { PostvakRowData, UnreadState } from '../../api/unread';
 
 vi.mock('../composer/MessageEditor.vue', async () => ({
   default: (await import('../composer/messageEditorStub')).default,
@@ -90,7 +92,7 @@ describe('UnreadListView', () => {
   });
 
   it('shows a critical banner instead of the empty state when every account failed', () => {
-    const accountErrors: AccountUnreadError[] = [{ accountId: 'a1', label: 'Rijksoverheid', error: new Error('boom') }];
+    const accountErrors: AccountError[] = [{ accountId: 'a1', label: 'Rijksoverheid', error: new Error('boom') }];
     const wrapper = mountView(state({ isLoading: false, isAllFailed: true, rows: [], accountErrors }));
 
     expect(wrapper.find('nldd-banner').attributes('variant')).toBe('critical');
@@ -99,10 +101,23 @@ describe('UnreadListView', () => {
     expect(wrapper.text()).not.toContain('Niets ongelezen');
   });
 
+  it.each([
+    [new ApiError(502, null, 'x'), 'Mattermost is niet bereikbaar.'],
+    [new ApiError(429, null, 'x'), 'Mattermost limiteert onze aanvragen. Probeer het over een paar minuten opnieuw.'],
+    [new ApiError(401, null, 'x'), 'Ongelezen berichten kunnen niet worden geladen tot de Mattermost-koppeling is hersteld.'],
+    // Once the sync has marked the token expired the server answers 404.
+    [new ApiError(404, null, 'x'), 'Ongelezen berichten kunnen niet worden geladen tot de Mattermost-koppeling is hersteld.'],
+  ])('says why no account answered: %o', (error, text) => {
+    const accountErrors: AccountError[] = [{ accountId: 'a1', label: 'Rijksoverheid', error }];
+    const wrapper = mountView(state({ isLoading: false, isAllFailed: true, rows: [], accountErrors }));
+
+    expect(wrapper.find('nldd-banner').attributes('text')).toBe(text);
+  });
+
   it('never renders the empty and the broken state the same way', () => {
     const empty = mountView(state({ isLoading: false, rows: [] }));
 
-    const accountErrors: AccountUnreadError[] = [{ accountId: 'a1', label: 'Rijksoverheid', error: new Error('boom') }];
+    const accountErrors: AccountError[] = [{ accountId: 'a1', label: 'Rijksoverheid', error: new Error('boom') }];
     const broken = mountView(state({ isLoading: false, isAllFailed: true, rows: [], accountErrors }));
 
     expect(empty.html()).not.toBe(broken.html());
@@ -122,7 +137,7 @@ describe('UnreadListView', () => {
   });
 
   it('shows a non-blocking warning when only some accounts failed, and keeps the list', () => {
-    const accountErrors: AccountUnreadError[] = [{ accountId: 'a2', label: 'Ander team', error: new Error('nope') }];
+    const accountErrors: AccountError[] = [{ accountId: 'a2', label: 'Ander team', error: new Error('nope') }];
     const wrapper = mountView(state({ isLoading: false, rows: [], accountErrors }));
 
     const banner = wrapper.find('nldd-banner');
@@ -141,7 +156,7 @@ describe('UnreadListView', () => {
 
   it('retries via the failed accounts refetch when the retry action fires', async () => {
     const refetch = vi.fn();
-    const accountErrors: AccountUnreadError[] = [{ accountId: 'a1', label: 'Rijksoverheid', error: new Error('boom') }];
+    const accountErrors: AccountError[] = [{ accountId: 'a1', label: 'Rijksoverheid', error: new Error('boom') }];
     const wrapper = mountView(state({ isLoading: false, isAllFailed: true, rows: [], accountErrors, refetch }));
 
     await wrapper.find('nldd-button').trigger('click');

@@ -118,6 +118,12 @@ function listedBlock(group: StreamGroup, rootId: string, choices: BlockChoices):
   };
 }
 
+/** The later of two ISO times, null when neither is there. */
+function laterOf(a: string | null | undefined, b: string | null | undefined): string | null {
+  if (!a || !b) return a || b || null;
+  return Date.parse(b) > Date.parse(a) ? b : a;
+}
+
 function footerBlock(
   item: StreamItem,
   open: boolean,
@@ -136,10 +142,11 @@ function footerBlock(
     root: item,
     earlier,
     fresh: [],
-    // The fetched thread outranks the window's count, which is a snapshot.
-    replyCount: thread ? earlier.length : item.msg.reply_count,
+    // Whichever is ahead: the fetch for a thread just answered in, the
+    // message's own count for a folded thread that has not been fetched since.
+    replyCount: Math.max(earlier.length, item.msg.reply_count),
     newCount: 0,
-    lastReplyAt: item.msg.last_reply_at ?? null,
+    lastReplyAt: laterOf(item.msg.last_reply_at, earlier.at(-1)?.msg.posted_at),
     following: isFollowing(item.msg, choices),
     open,
     pending,

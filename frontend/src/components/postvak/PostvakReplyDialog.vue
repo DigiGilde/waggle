@@ -16,6 +16,7 @@ import MessageItem from '../cards/MessageItem.vue';
 import ReplyComposer from '../composer/ReplyComposer.vue';
 import { postvakReactionTarget } from '../composer/reactionTarget';
 import { postReplyTarget } from '../composer/replyTarget';
+import MessageList from '../messages/MessageList.vue';
 
 const props = defineProps<{
   /** A Postvak reply concept: account, channel and thread are set. */
@@ -100,9 +101,8 @@ const {
           @click="thread.refetch"
         />
       </nldd-banner>
-      <ul
+      <MessageList
         v-else
-        :class="$style.thread"
         aria-label="Draad"
       >
         <MessageItem
@@ -117,7 +117,7 @@ const {
           relative-time
           @open-images="openImages"
         />
-      </ul>
+      </MessageList>
 
       <ReplyComposer
         :target="target"
@@ -137,16 +137,3 @@ const {
     />
   </Modal>
 </template>
-
-<style module>
-/* MessageItem renders an <li>, so the thread needs a list of its own; the same
-   reset the Postvak stream uses (UnreadMessageList .list). */
-.thread {
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-4);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-</style>

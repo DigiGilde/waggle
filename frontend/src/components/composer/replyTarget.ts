@@ -1,13 +1,14 @@
 /**
- * What ReplyComposer answers: a saved card, or a bare Mattermost post in the
- * Postvak. Everything that differs between the two lives here, so the composer
- * itself - drafts, attachments, the undo window, the schedule panel - is one
- * implementation rather than two that drift.
+ * What ReplyComposer writes to: a saved card, a bare Mattermost post in the
+ * Postvak, or a channel that gets a message of its own. Everything that differs
+ * between them lives here, so the composer itself - drafts, attachments, the
+ * undo window, the schedule panel - is one implementation rather than several
+ * that drift.
  *
  * The `use*` members are called inside ReplyComposer's own setup, so they may
  * use composables and query hooks; the factories below must not.
  */
-import { computed, type ComputedRef, type Ref } from 'vue';
+import { computed, ref, watch, type ComputedRef, type Ref } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 
 import { useCancelCleanup, useCreateReply, usePatchCard } from '../../api/hooks';
@@ -22,7 +23,11 @@ import {
 import { useCreatePostvakReply, useCreatePostvakReplyScheduled } from '../../api/postvakReply';
 import { unreadQk } from '../../api/unread';
 import { api } from '../../api/client';
-import { channelTargetFromContent, type ChannelTarget } from '../../lib/channelLabel';
+import {
+  channelTargetFromContent,
+  channelTargetParts,
+  type ChannelTarget,
+} from '../../lib/channelLabel';
 import { scheduleCleanupNotification } from '../../lib/cleanupNotification';
 import { postvakReplyKey } from '../../lib/delayedDiscard';
 import { useServerDraftSync } from '../../composables/useServerDraftSync';
@@ -62,6 +67,8 @@ export interface ReplyDraftStore {
   markConsumed: () => void;
   /** Delete the stored concept. */
   discard: () => void;
+  /** Something the store has to tell the writer, on the composer's error line. */
+  notice?: Ref<string | null>;
 }
 
 export interface ReplyDraftSeed {
@@ -111,6 +118,10 @@ export interface ReplyTarget {
   queueCardId: string | null;
   /** A getter, not a value: the card's content resolves after the first render. */
   channelTarget: () => ChannelTarget | null;
+  /** Raised as a notification when a send fails after the composer is gone.
+   *  For a target whose only copy of the text is the local one: nothing else
+   *  tells the writer that the message did not go out. */
+  failedSendNotice?: string;
   useTypeahead: () => {
     mentions: ComputedRef<MentionSource>;
     channels: ComputedRef<ChannelSource>;
@@ -266,6 +277,35 @@ export interface PostReplyTargetArgs {
   draftId?: string | null;
 }
 
+/** @-mention and ~channel candidates scoped to one channel. */
+function useChannelTypeahead(
+  accountId: string,
+  channelId: string,
+): { mentions: ComputedRef<MentionSource>; channels: ComputedRef<ChannelSource> } {
+  const queryClient = useQueryClient();
+  return {
+    mentions: computed<MentionSource>(() => ({
+      fetch: (q: string) =>
+        queryClient.fetchQuery({
+          queryKey: ['channel-mention-candidates', accountId, channelId, q] as const,
+          queryFn: () => fetchChannelMentionCandidates(accountId, channelId, q),
+          staleTime: 1_000,
+          retry: false,
+        }),
+      accountId,
+    })),
+    channels: computed<ChannelSource>(() => ({
+      fetch: (q: string) =>
+        queryClient.fetchQuery({
+          queryKey: ['channel-candidates', accountId, channelId, q] as const,
+          queryFn: () => fetchChannelCandidates(accountId, channelId, q),
+          staleTime: 1_000,
+          retry: false,
+        }),
+    })),
+  };
+}
+
 export function postReplyTarget(args: PostReplyTargetArgs): ReplyTarget {
   const { accountId, channelId, postId } = args;
   const draftTarget: PostvakReplyDraftTarget = { accountId, channelId, ...args.draft };
@@ -279,30 +319,7 @@ export function postReplyTarget(args: PostReplyTargetArgs): ReplyTarget {
     options: { destination: true, abortOnThreadChange: true, completion: null },
     queueCardId: null,
     channelTarget: () => args.channelTarget,
-    useTypeahead() {
-      const queryClient = useQueryClient();
-      return {
-        mentions: computed<MentionSource>(() => ({
-          fetch: (q: string) =>
-            queryClient.fetchQuery({
-              queryKey: ['channel-mention-candidates', accountId, channelId, q] as const,
-              queryFn: () => fetchChannelMentionCandidates(accountId, channelId, q),
-              staleTime: 1_000,
-              retry: false,
-            }),
-          accountId,
-        })),
-        channels: computed<ChannelSource>(() => ({
-          fetch: (q: string) =>
-            queryClient.fetchQuery({
-              queryKey: ['channel-candidates', accountId, channelId, q] as const,
-              queryFn: () => fetchChannelCandidates(accountId, channelId, q),
-              staleTime: 1_000,
-              retry: false,
-            }),
-        })),
-      };
-    },
+    useTypeahead: () => useChannelTypeahead(accountId, channelId),
     // Kept on the server rather than in the row: marking the message read
     // closes the row, and the concept has to outlive it (Concepten reopens it).
     useDraftStore(seed) {
@@ -385,6 +402,123 @@ export function postReplyTarget(args: PostReplyTargetArgs): ReplyTarget {
         isScheduling: computed(
           () => createScheduled.isPending.value || scheduleToChannel.isPending.value,
         ),
+        complete: () => {},
+      };
+    },
+  };
+}
+
+export interface ChannelMessageTargetArgs {
+  accountId: string;
+  channelId: string;
+  /** Named in the editor's accessible name. */
+  channelTarget: ChannelTarget;
+}
+
+/** The undo-window key of a channel's own message field. */
+export function channelMessageKey(accountId: string, channelId: string): string {
+  return `channel:${accountId}:${channelId}`;
+}
+
+// Under the reply-draft prefix, so signing out sweeps it with the texts.
+const UNKEPT_FILES_PREFIX = 'waggle:draft:reply:files:';
+
+/** Attachments of a target without a stored concept live in the composer
+ *  alone. This remembers that there were some, so the composer can say so on
+ *  return instead of showing the text as if it were the whole message. */
+function useUnkeptFilesNotice(
+  key: string,
+  fileRefs: Ref<string[]>,
+): { notice: Ref<string | null>; forget: () => void } {
+  const storageKey = `${UNKEPT_FILES_PREFIX}${key}`;
+  function forget(): void {
+    try {
+      window.localStorage.removeItem(storageKey);
+    } catch {
+      // Private mode: nothing was stored either.
+    }
+  }
+  let lost = 0;
+  try {
+    lost = Number(window.localStorage.getItem(storageKey)) || 0;
+  } catch {
+    // Private mode.
+  }
+  forget();
+  const notice = ref<string | null>(null);
+  if (lost === 1) notice.value = 'De bijlage is niet bewaard. Voeg die opnieuw toe.';
+  if (lost > 1) notice.value = 'De bijlagen zijn niet bewaard. Voeg ze opnieuw toe.';
+  watch(fileRefs, (refs) => {
+    if (refs.length === 0) {
+      forget();
+      return;
+    }
+    notice.value = null;
+    try {
+      window.localStorage.setItem(storageKey, String(refs.length));
+    } catch {
+      // Private mode: the notice is lost with the attachments.
+    }
+  });
+  return { notice, forget };
+}
+
+/** A message of its own in a channel or conversation: it answers nothing. */
+export function channelMessageTarget(args: ChannelMessageTargetArgs): ReplyTarget {
+  const { accountId, channelId } = args;
+  const where = channelTargetParts(args.channelTarget);
+  const key = channelMessageKey(accountId, channelId);
+  return {
+    key,
+    // No concept is stored for this target, so the local copy is the only one.
+    keepLocalCopy: true,
+    accessibleLabel: where?.name ? `Bericht ${where.lead} ${where.name}` : 'Bericht',
+    placeholder: 'Schrijf een bericht...',
+    options: SCHEDULE_ONLY,
+    queueCardId: null,
+    channelTarget: () => null,
+    failedSendNotice: where?.name
+      ? `Verzenden ${where.lead} ${where.name} is mislukt. Je tekst staat daar nog in het berichtveld.`
+      : 'Verzenden is mislukt. Je tekst staat nog in het berichtveld.',
+    useTypeahead: () => useChannelTypeahead(accountId, channelId),
+    useDraftStore(seed) {
+      const files = useUnkeptFilesNotice(key, seed.fileRefs);
+      return {
+        error: ref(null),
+        savedAt: ref(null),
+        markConsumed: files.forget,
+        discard: files.forget,
+        notice: files.notice,
+      };
+    },
+    useSender() {
+      const queryClient = useQueryClient();
+      const sendMessage = useSendMessage();
+      const createScheduled = useCreateNewMessageScheduled();
+      return {
+        send: async (a) => {
+          const res = await sendMessage.mutateAsync({
+            accountId,
+            channelId,
+            content: a.message,
+            fileRefs: a.fileRefs,
+            pendingPostId: a.idempotencyKey,
+          });
+          void queryClient.invalidateQueries({
+            queryKey: unreadQk.channelPosts(accountId, channelId),
+          });
+          return res;
+        },
+        schedule: (a) =>
+          createScheduled.mutateAsync({
+            accountId,
+            channelId,
+            content: a.message,
+            fileRefs: a.fileRefs,
+            idempotencyKey: a.idempotencyKey,
+            scheduledAt: a.scheduledAt,
+          }),
+        isScheduling: createScheduled.isPending,
         complete: () => {},
       };
     },

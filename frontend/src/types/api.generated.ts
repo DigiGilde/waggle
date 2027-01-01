@@ -978,6 +978,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mm/channels/{channel_id}/posts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mm Channel Posts
+         * @description One page of a channel or conversation, oldest message first.
+         *
+         *     Without `before_id` it is the newest `limit` messages. With it, the `limit`
+         *     messages straight before that one. Page back by handing in the id of the
+         *     oldest message you hold, for as long as `has_earlier` is true. `channel`
+         *     says what the page shows: a direct message is named after the other person
+         *     and a group conversation after the others in it. When that lookup fails, the
+         *     messages still come and `channel` holds an empty name and no team.
+         *
+         *     With Collapsed Reply Threads on (`collapsed_threads`), replies stay out of
+         *     `messages` and a root carries its thread's count, last reply and follow
+         *     state. Fetch the replies from the thread endpoint. With it off, replies sit
+         *     in `messages` in time order, each naming its root in `root_id`.
+         *
+         *     Nothing here moves a read cursor. Shaped like the thread and Postvak
+         *     endpoints, so one client component renders all of them. 401 when the linked
+         *     token no longer works, 404 when the account is not yours, you are not in
+         *     this channel or Mattermost refuses its messages, 422 on an id that is not a
+         *     Mattermost id, 502 when Mattermost cannot be reached or answers with
+         *     something unreadable.
+         *
+         *     Rate limit: 60/minute.
+         */
+        get: operations["mm_channel_posts_api_mm_channels__channel_id__posts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mm/context/{card_id}": {
         parameters: {
             query?: never;
@@ -2779,6 +2820,28 @@ export interface components {
             /** Saved Post Id */
             saved_post_id: string;
         };
+        /**
+         * ChannelHeader
+         * @description Which channel or conversation the page shows.
+         */
+        ChannelHeader: {
+            /** Channel Id */
+            channel_id: string;
+            channel_type: components["schemas"]["ChannelType"];
+            /** Display Name */
+            display_name: string;
+            /**
+             * Participant Ids
+             * @default []
+             */
+            participant_ids: string[];
+            /** Team Display Name */
+            team_display_name?: string | null;
+            /** Team Id */
+            team_id: string | null;
+            /** Team Name */
+            team_name?: string | null;
+        };
         /** ChannelMentionQuery */
         ChannelMentionQuery: {
             /**
@@ -2799,6 +2862,20 @@ export interface components {
              * @default
              */
             q: string;
+        };
+        /**
+         * ChannelPostsResponse
+         * @description One page of a channel's messages, oldest first.
+         */
+        ChannelPostsResponse: {
+            channel: components["schemas"]["ChannelHeader"];
+            /** Collapsed Threads */
+            collapsed_threads: boolean;
+            current_user: components["schemas"]["ThreadReactor"];
+            /** Has Earlier */
+            has_earlier: boolean;
+            /** Messages */
+            messages: components["schemas"]["ThreadMessage"][];
         };
         /** ChannelReadAllRequest */
         ChannelReadAllRequest: {
@@ -4178,7 +4255,9 @@ export type CardSourceData = components['schemas']['CardSourceData'];
 export type CardTrack = components['schemas']['CardTrack'];
 export type ChannelCandidate = components['schemas']['ChannelCandidate'];
 export type ChannelContextResponse = components['schemas']['ChannelContextResponse'];
+export type ChannelHeader = components['schemas']['ChannelHeader'];
 export type ChannelMentionQuery = components['schemas']['ChannelMentionQuery'];
+export type ChannelPostsResponse = components['schemas']['ChannelPostsResponse'];
 export type ChannelReadAllRequest = components['schemas']['ChannelReadAllRequest'];
 export type ChannelReadAllResponse = components['schemas']['ChannelReadAllResponse'];
 export type ChannelReadRequest = components['schemas']['ChannelReadRequest'];
@@ -5685,6 +5764,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MentionCandidatesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    mm_channel_posts_api_mm_channels__channel_id__posts_get: {
+        parameters: {
+            query: {
+                account_id: string;
+                before_id?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelPostsResponse"];
                 };
             };
             /** @description Validation Error */

@@ -1,4 +1,4 @@
-import type { Typeahead, TypeaheadCandidate } from '@nldd/design-system/text-editor';
+import type { Typeahead, TypeaheadCandidate } from '@nldd/design-system/rich-text-editor';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { recentChannels, recentMentions } from '../../../lib/recentPicks';

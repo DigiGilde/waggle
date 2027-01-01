@@ -498,9 +498,9 @@ Both are pass-through: fetched on request, rendered, not stored. The channel
 window only leaves on a button press. The thread is fetched for every card you
 open, because the saved message shows its reactions before either panel is.
 
-The channel endpoint is the only Mattermost read endpoint carrying a rate limit,
-at 60 per minute per user. Its siblings do not, because they make one request per
-card you open, where this one paginates on click and has no ceiling of its own. A
+Of the two, only the channel panel carries a rate limit, at 60 per minute per
+user. The thread panel does not, because it makes one request per card you open,
+where the channel panel paginates on click and has no ceiling of its own. A
 window request fans out to five Mattermost calls, so the limit is a brake on a
 runaway loop rather than a quota: it sits far enough above deliberate clicking
 that paging back through a channel cannot reach it.
@@ -512,8 +512,40 @@ you have a card". Your own token can already reach those messages through
 Mattermost itself; the difference only counts for a hijacked session, which the
 session cookie, the Origin check and the same rate limit stand against.
 
-Source: `backend/waggle/api/mm_context.py`, `backend/waggle/api/mm_thread.py` and
-`_assert_post_in_card_channel` in `backend/waggle/api/reactions.py`.
+The channel page (`/kanalen`) is a third reader, and not tied to a card: it
+fetches the messages of any channel or conversation you are a member of, the
+newest 30 and 30 older ones per click. Pass-through like the panels, and
+looking is read-only: no read it makes moves a Mattermost read cursor, so a
+channel stays as unread as it was (`kanaal.spec.ts` fails on any write made
+while looking around). The channel id is checked against your own memberships
+before any other lookup names it, and a channel you are not in answers 404, the
+same as one that does not exist. It carries the 60 per minute limit too.
+
+Writing on that page is the "Nieuw bericht" send, addressed to the open
+channel. Mattermost marks a channel as viewed for whoever posts a message of
+their own in it (`CreatePostAsUser` in `app/post.go`), so sending there ends
+the unread state. Looking does not.
+
+That takes the reach of a hijacked session from channels holding a card or an
+unread message to every channel of that user, back to its first message. The
+token could always read those. The session cookie, the Origin check and the
+rate limit are what stand in between. The page's own address carries the
+account and channel id, so the edge's request log shows which channel was
+opened on a page load too, not only in the API path.
+
+Mattermost can record these reads itself. With post delivery tracking switched
+on (a feature flag plus a setting, both off by default), the server writes an
+audit record per message of someone else it hands out over the REST API,
+naming the reader, the message and the channel. It does so only in the
+channels it is set to track, and never in a direct or group conversation.
+Reads by Waggle count like any other, this page included. Read in the server
+source: `app/delivery_tracking.go`, `api4/post.go` and
+`store/sqlstore/delivery_tracking_store.go`, `mattermost/mattermost` master
+at `0d64fc2f7` on 2026-12-23.
+
+Source: `backend/waggle/api/mm_context.py`, `backend/waggle/api/mm_thread.py`,
+`backend/waggle/api/mm_channels.py` and `_assert_post_in_card_channel` in
+`backend/waggle/api/reactions.py`.
 
 ## Response caching, browser storage and access logs
 
@@ -536,10 +568,13 @@ lines outlive it at the edge. Three rules keep those surfaces small:
   segment and nothing else, and showing the real name there weighs heavier
   than keeping filenames out of the edge log.
 - **Logout and session expiry sweep the browser's own traces**: the TanStack
-  query cache, the mention cache, the local copy of a card reply's draft,
-  per-card visibility keys and the recent-mention/emoji lists. Theme and layout
-  preferences stay (theme rehydrates from the settings table). The logout
-  response additionally sends `Clear-Site-Data: "cache", "storage"`, which
+  query cache, the mention cache, the local copy of a card reply's draft and
+  of a message being written on a channel page, per-card visibility keys and
+  the recent-mention/emoji lists. A field that still holds text at that moment
+  writes no copy back, not on the way out of the page either. Theme and layout
+  preferences stay (theme rehydrates from the settings table). They name a
+  server or a team by its id only, as in the folded teams of the channel list.
+  The logout response additionally sends `Clear-Site-Data: "cache", "storage"`, which
   purges the origin's HTTP disk cache and DOM storage in Chromium and
   Firefox; elsewhere the JS sweep and the one-hour image ceiling bound what
   remains.

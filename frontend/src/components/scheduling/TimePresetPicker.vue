@@ -32,7 +32,6 @@
 import { computed, ref, watch, onMounted, onBeforeUnmount, onUnmounted, nextTick, useId } from 'vue';
 
 import { deepActiveElement } from '../../lib/deepActiveElement';
-import { loopTab } from '../../lib/loopTab';
 import { toLocalDatetimeInput, type CustomMoment, type TimePreset } from '../../lib/scheduledTime';
 import { overlayHost } from '../../stores/overlayHost';
 
@@ -323,7 +322,6 @@ onUnmounted(() => {
       @click.stop
       @close="onPopoverClose"
       @keydown.esc.capture.self="stepBack"
-      @keydown.tab.capture="rootRef && loopTab(rootRef, $event)"
     >
       <nldd-container
         padding="16"

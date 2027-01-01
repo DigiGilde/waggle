@@ -6,6 +6,7 @@
 #   that text would never reach a release section.
 # - The [unreleased] comparison starts at the newest version.
 # - A new, untagged version section comes only from a release/<tag> branch.
+# - That release PR was prepared from beta as it is now (release-base.sh).
 # - No unreleased.md from before changelog.d: the release no longer reads it.
 # Run from the repository root.
 set -euo pipefail
@@ -36,6 +37,12 @@ fi
 # Merging an untagged version section releases it (release-decide.sh), so only
 # the PR release-prepare.sh opened may bring one. HEAD_REF is the PR's branch;
 # outside a PR there is nothing to check.
+if [[ -n "$newest" && "${HEAD_REF:-}" == "release/$newest" ]] \
+  && ! git rev-parse -q --verify "refs/tags/$newest" >/dev/null \
+  && ! bash "$(dirname "$0")/release-base.sh" HEAD; then
+  echo "error: merge beta into $HEAD_REF, move any new fragment into the section, and record it: git rev-parse origin/beta > changelog.d/.release-base (docs/deployment.md#releasing)" >&2
+  fail=1
+fi
 if [[ -n "${HEAD_REF:-}" && -n "$newest" ]] \
   && ! git rev-parse -q --verify "refs/tags/$newest" >/dev/null \
   && [[ "$HEAD_REF" != "release/$newest" ]]; then
