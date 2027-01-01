@@ -22,9 +22,7 @@ Covers:
 - `_patch_peer_baselines_after_send` idempotency on re-send.
 - `_detect_thread_change` no-baseline / replies-removed / reply-deleted /
   reply-edited returns.
-- `recover_interrupted_sends` no-op branch on empty DB.
-- `scheduled_loop` dry-run-disabled, recover-failure swallowing, generic
-  tick-error swallowing, and cancellation handling.
+- `scheduled_loop` dry-run-disabled, generic tick-error swallowing, and cancellation handling.
 """
 
 from __future__ import annotations
@@ -749,7 +747,7 @@ async def test_file_upload_reuses_existing_mm_file_id(
     captured: dict = {}
 
     async def fake_create(
-        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None, marker=None
     ):
         captured["file_ids"] = list(file_ids or [])
         return MMPost(
@@ -810,7 +808,7 @@ async def test_file_upload_not_repeated_after_post_retry(
         }
 
     async def create_fails(
-        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None, marker=None
     ):
         raise mm_module.MattermostError("create failed: HTTP 500")
 
@@ -832,7 +830,7 @@ async def test_file_upload_not_repeated_after_post_retry(
     captured: dict = {}
 
     async def create_ok(
-        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None, marker=None
     ):
         captured["file_ids"] = list(file_ids or [])
         return MMPost(
@@ -899,7 +897,7 @@ async def test_file_upload_skips_entry_without_ref(shared_session, user_id, monk
     captured: dict = {}
 
     async def fake_create(
-        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None, marker=None
     ):
         captured["file_ids"] = list(file_ids or [])
         return MMPost(
@@ -1000,7 +998,7 @@ async def test_resolve_thread_root_fetch_and_persist(
     captured: dict = {}
 
     async def fake_create(
-        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None, marker=None
     ):
         captured["root_id"] = root_id
         return MMPost(
@@ -1054,7 +1052,7 @@ async def test_resolve_thread_root_falls_back_to_source_id_when_no_root_in_order
     captured: dict = {}
 
     async def fake_create(
-        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None, marker=None
     ):
         captured["root_id"] = root_id
         return MMPost(
@@ -1138,7 +1136,7 @@ async def test_create_post_generic_exception_retries(
     await shared_session.commit()
 
     async def kaboom(
-        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None, marker=None
     ):
         raise RuntimeError("connection reset")
 
@@ -1194,7 +1192,7 @@ async def test_settle_sent_skips_files_without_ref(
     await shared_session.commit()
 
     async def fake_create(
-        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None, marker=None
     ):
         return MMPost(
             id="p",
@@ -1428,13 +1426,7 @@ async def test_detect_thread_change_reply_edited(shared_session, user_id) -> Non
     assert out == "een eerdere reactie is bewerkt"
 
 
-# ---------- recover_interrupted_sends + scheduled_loop ---------------------
-
-
-async def test_recover_interrupted_sends_no_rows(shared_session) -> None:
-    """Cover line 612 - empty DB returns without logging."""
-    await scheduled_runner.recover_interrupted_sends()
-    # No exception, no rows touched.
+# ---------- scheduled_loop -------------------------------------------------
 
 
 async def test_scheduled_loop_disabled_when_dry_run_set(monkeypatch) -> None:
@@ -1450,14 +1442,12 @@ async def test_scheduled_loop_disabled_when_dry_run_set(monkeypatch) -> None:
         get_settings.cache_clear()
 
 
-async def test_scheduled_loop_swallows_recover_failure_and_runs_tick(
+async def test_scheduled_loop_swallows_a_failing_tick(
     monkeypatch,
     tmp_path,
 ) -> None:
-    """Cover lines 629-643 (recover-error catch + tick error-catch + cancel).
-
-    We run the loop with dry_run=False (to get past the early-return),
-    inject failures into recover_interrupted_sends and run_one_tick, then
+    """We run the loop with dry_run=False (to get past the early-return),
+    inject a failure into run_one_tick, then
     cancel the loop to exercise the asyncio.CancelledError re-raise via the
     sleep branch.
     """
@@ -1469,17 +1459,12 @@ async def test_scheduled_loop_swallows_recover_failure_and_runs_tick(
     get_settings.cache_clear()
     reset_engine_for_tests()
 
-    # Make recover fail (line 632) and tick fail (line 639); shorten sleep.
-    async def boom_recover():
-        raise RuntimeError("recover boom")
-
     tick_calls = {"n": 0}
 
     async def boom_tick():
         tick_calls["n"] += 1
         raise RuntimeError("tick boom")
 
-    monkeypatch.setattr(scheduled_runner, "recover_interrupted_sends", boom_recover)
     monkeypatch.setattr(scheduled_runner, "run_one_tick", boom_tick)
     monkeypatch.setattr(scheduled_runner, "SCHEDULED_TICK_SECONDS", 0)
 
@@ -1510,13 +1495,9 @@ async def test_scheduled_loop_propagates_cancel_during_tick(
     get_settings.cache_clear()
     reset_engine_for_tests()
 
-    async def noop_recover():
-        return None
-
     async def cancelling_tick():
         raise asyncio.CancelledError
 
-    monkeypatch.setattr(scheduled_runner, "recover_interrupted_sends", noop_recover)
     monkeypatch.setattr(scheduled_runner, "run_one_tick", cancelling_tick)
     monkeypatch.setattr(scheduled_runner, "SCHEDULED_TICK_SECONDS", 0)
 
@@ -1587,7 +1568,7 @@ async def test_settle_sent_keeps_a_ref_that_a_live_draft_still_shares(
     await shared_session.commit()
 
     async def fake_create(
-        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None, marker=None
     ):
         return MMPost(
             id="sent-post",
@@ -1665,7 +1646,7 @@ async def test_new_message_row_is_sent_using_its_own_channel(
     captured: dict = {}
 
     async def fake_create(
-        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None, marker=None
     ):
         captured["channel_id"] = channel_id
         captured["root_id"] = root_id

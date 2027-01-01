@@ -42,6 +42,13 @@ from ..config import MAX_FILE_REFS
 log = structlog.get_logger(__name__)
 
 
+# Our own id on a scheduled post, in its `props`.
+POST_MARKER_PROP = "waggle_post_id"
+
+# What the server caps `GET /channels/{id}/posts?since=` at (GetPostsSince).
+POSTS_SINCE_LIMIT = 1000
+
+
 class MattermostError(Exception):
     """A non-401 Mattermost failure. `status_code` carries the upstream HTTP
     status when there was one (None for network/timeout errors), so the runner
@@ -1109,6 +1116,7 @@ class MattermostClient:
         root_id: str | None = None,
         file_ids: list[str] | None = None,
         pending_post_id: str | None = None,
+        marker: str | None = None,
     ) -> MMPost:
         """Create a post via `POST /posts`.
 
@@ -1119,6 +1127,7 @@ class MattermostClient:
         `pending_post_id` makes the create idempotent: Mattermost dedupes a repeat
         create with the same pending_post_id (short server-side cache) and returns
         the existing post, so a retry after a lost response does not double-post.
+        `marker` is stored on the post itself, for `find_marked_post`.
         """
         if file_ids and len(file_ids) > MAX_FILE_REFS:
             raise ValueError(f"max {MAX_FILE_REFS} file_ids per post, got {len(file_ids)}")
@@ -1129,6 +1138,8 @@ class MattermostClient:
             body["file_ids"] = list(file_ids)
         if pending_post_id:
             body["pending_post_id"] = pending_post_id
+        if marker:
+            body["props"] = {POST_MARKER_PROP: marker}
         async with self._client() as client:
             r = await client.post("/posts", json=body)
             if r.status_code == 401:
@@ -1150,6 +1161,44 @@ class MattermostClient:
                 reply_count=int(p.get("reply_count") or 0),
                 update_at_ms=int(p.get("update_at") or 0),
             )
+
+    async def find_marked_post(
+        self, channel_id: str, marker: str, *, since: datetime
+    ) -> MMPost | None:
+        """The post `create_post` made with this marker, or None when there is none.
+
+        `since` also returns thread replies and posts deleted in the meantime.
+        Reading it leaves the channel's read state alone. Raises when the answer
+        is cut off at Mattermost's limit, because then a missing post says nothing.
+        """
+        async with self._client() as client:
+            r = await client.get(
+                f"/channels/{channel_id}/posts",
+                params={
+                    "since": str(int(since.timestamp() * 1000)),
+                    "skipFetchThreads": "true",
+                },
+            )
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            r.raise_for_status()
+            data = r.json()
+        for p in data["posts"].values():
+            # An edit leaves a copy of the old version behind, props included.
+            if p.get("original_id") or (p.get("props") or {}).get(POST_MARKER_PROP) != marker:
+                continue
+            return MMPost(
+                id=p["id"],
+                channel_id=p["channel_id"],
+                user_id=p["user_id"],
+                message=p.get("message", ""),
+                create_at_ms=int(p.get("create_at") or 0),
+                root_id=p.get("root_id") or None,
+                update_at_ms=int(p.get("update_at") or 0),
+            )
+        if len(data["order"]) >= POSTS_SINCE_LIMIT:
+            raise MattermostError("too many posts since the send to find it")
+        return None
 
     async def add_reaction(self, *, user_id: str, post_id: str, emoji_name: str) -> None:
         body = {"user_id": user_id, "post_id": post_id, "emoji_name": emoji_name}

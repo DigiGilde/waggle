@@ -18,7 +18,7 @@ from typing import Any
 
 import httpx
 import structlog
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, func, or_, select, update
 
 from .. import crypto
 from ..config import get_settings
@@ -64,8 +64,8 @@ _ACCOUNT_UNREADABLE_DETAIL = (
 
 # Transport failures where the request may have reached MM but the response was
 # lost (timeout or reset after send). A backoff retry lands outside MM's ~30s
-# pending_post_id dedupe window and could double-post, so these settle as failed
-# - same reasoning as recover_interrupted_sends. Connect-phase failures
+# pending_post_id dedupe window and could double-post, so the row stays 'sending'
+# until _check_delivery has looked in the channel. Connect-phase failures
 # (ConnectError/ConnectTimeout) never reached MM and stay on the retry path.
 _AMBIGUOUS_TRANSPORT_ERRORS = (
     httpx.ReadTimeout,
@@ -76,9 +76,21 @@ _AMBIGUOUS_TRANSPORT_ERRORS = (
 )
 
 _DELIVERY_UNCERTAIN_DETAIL = (
-    "Verbinding verbroken tijdens verzenden; het is onzeker of het bericht is "
-    "afgeleverd. Controleer het kanaal voordat je opnieuw verstuurt."
+    "De verbinding viel weg tijdens het verzenden en Waggle kon niet nagaan of het "
+    "bericht is aangekomen. Controleer het kanaal voordat je opnieuw verstuurt."
 )
+
+_INTERRUPTED_DETAIL = "Het verzenden is onderbroken."
+
+# How long after handing a post over we look whether it arrived. Longer than our
+# own timeouts plus the time Mattermost may still be working on the request.
+DELIVERY_CHECK_AFTER = timedelta(minutes=2)
+
+# How long we keep looking while Mattermost cannot be asked.
+DELIVERY_CHECK_GIVE_UP = timedelta(hours=1)
+
+# Mattermost's clock may run behind ours.
+_CLOCK_MARGIN = timedelta(minutes=5)
 
 # Per-card serialization gap to avoid hammering MM.
 PER_CARD_SEND_GAP_SECONDS = 1.0
@@ -159,10 +171,94 @@ async def _try_claim(s, op_id: uuid.UUID) -> bool:
             OutgoingPost.state == OutgoingState.SCHEDULED,
             _not_held(utcnow()),
         )
-        .values(state=OutgoingState.SENDING, updated_at=utcnow())
+        # Empty until the post is handed to Mattermost, see _mark_handed_over.
+        .values(state=OutgoingState.SENDING, last_attempt_at=None, updated_at=utcnow())
         .execution_options(synchronize_session=False)
     )
     return res.rowcount == 1
+
+
+async def _mark_handed_over(op_id: uuid.UUID) -> bool:
+    """Record, before the request, that Mattermost may have this post from now on.
+
+    A 'sending' row without last_attempt_at was certainly not sent. False when the
+    row is no longer ours to send.
+    """
+    async with session_scope() as s:
+        res = await s.execute(
+            update(OutgoingPost)
+            .where(
+                OutgoingPost.id == op_id,
+                OutgoingPost.state == OutgoingState.SENDING,
+                OutgoingPost.last_attempt_at.is_(None),
+            )
+            .values(last_attempt_at=utcnow())
+            .returning(OutgoingPost.id)
+            .execution_options(synchronize_session=False)
+        )
+        return res.scalar_one_or_none() is not None
+
+
+# ---------- Delivery check --------------------------------------------------
+
+
+async def _check_deliveries() -> None:
+    """Settle the rows whose send was cut off: a lost connection or a restart."""
+    async with session_scope() as s:
+        q = select(OutgoingPost.id).where(
+            OutgoingPost.state == OutgoingState.SENDING,
+            func.coalesce(OutgoingPost.last_attempt_at, OutgoingPost.updated_at)
+            <= utcnow() - DELIVERY_CHECK_AFTER,
+        )
+        ids = list((await s.execute(q)).scalars().all())
+    sem = asyncio.Semaphore(MAX_PARALLEL_CARDS)
+
+    async def _worker(op_id: uuid.UUID) -> None:
+        async with sem:
+            await _check_delivery(op_id)
+
+    await asyncio.gather(*[_worker(op_id) for op_id in ids], return_exceptions=True)
+
+
+async def _check_delivery(op_id: uuid.UUID) -> None:
+    """Sent when the post is in the channel, retried when it is not or when it was
+    never handed over.
+
+    While Mattermost cannot be asked the row stays 'sending', so the next tick
+    looks again and nothing is sent or edited in the meantime.
+    """
+    async with session_scope() as s:
+        op = await s.get(OutgoingPost, op_id)
+        if op is None:
+            return
+        handed_over_at = op.last_attempt_at
+        files = list(op.files or [])
+        user_id = op.user_id
+        last_error = op.last_error
+        card = await s.get(Card, op.card_id) if op.card_id else None
+        channel_id = (card.source_data or {}).get("channel_id") if card else op.channel_id
+
+    if handed_over_at is None:
+        await _settle_retry(op_id, _INTERRUPTED_DETAIL, exhausted_detail=_INTERRUPTED_DETAIL)
+        return
+    try:
+        client = await _build_mm_client_for_row(op_id, get_settings().secret_key.get_secret_value())
+        if client is None or not channel_id:
+            raise _ClientUnavailableError("no usable account or channel")
+        post = await client.find_marked_post(
+            channel_id, str(op_id), since=handed_over_at - _CLOCK_MARGIN
+        )
+    except Exception as exc:  # noqa: BLE001 - whatever went wrong, we still do not know
+        log.warning("scheduled_delivery_unknown", op_id=op_id, error=_sanitize_error(exc))
+        if utcnow() - handed_over_at >= DELIVERY_CHECK_GIVE_UP:
+            await _settle_failed(op_id, _DELIVERY_UNCERTAIN_DETAIL, CancellationReason.MM_FAILURE)
+        return
+
+    log.info("scheduled_delivery_checked", op_id=op_id, arrived=post is not None)
+    if post is None:
+        await _settle_retry(op_id, last_error or _INTERRUPTED_DETAIL)
+    else:
+        await _settle_sent(op_id, post.id, post.update_at_ms, files, user_id, post.root_id)
 
 
 # ---------- Phase 2: per-row send -------------------------------------------
@@ -417,6 +513,8 @@ async def _process_one(
             await _settle_retry(op_id, _sanitize_error(exc))
             return
 
+    if not await _mark_handed_over(op_id):
+        return
     try:
         post = await client.create_post(
             channel_id=channel_id,
@@ -426,6 +524,7 @@ async def _process_one(
             # Stable per row, so a fast re-send after an interrupted attempt dedupes
             # at Mattermost (short cache) instead of double-posting.
             pending_post_id=str(op_id),
+            marker=str(op_id),
         )
     except MattermostTokenInvalidError:
         await _handle_token_invalid([op_id])
@@ -435,13 +534,13 @@ async def _process_one(
         await _settle_mm_error(op_id, exc)
         return
     except _AMBIGUOUS_TRANSPORT_ERRORS as exc:
-        # The post may exist server-side; refuse the auto-retry.
-        await _settle_failed(
-            op_id,
-            _DELIVERY_UNCERTAIN_DETAIL,
-            CancellationReason.MM_FAILURE,
-            last_error=_sanitize_error(exc),
-        )
+        # Stays 'sending': _check_delivery finds out whether it arrived.
+        async with session_scope() as s:
+            await s.execute(
+                update(OutgoingPost)
+                .where(OutgoingPost.id == op_id)
+                .values(last_error=_sanitize_error(exc))
+            )
         return
     except Exception as exc:  # noqa: BLE001 - one bad op must not stop the tick
         await _settle_retry(op_id, _sanitize_error(exc))
@@ -516,8 +615,8 @@ async def _settle_sent(
                 sent_update_at_ms=sent_update_at_ms,
             )
     # File cleanup runs only after OutgoingState.SENT has committed. If it ran inside the
-    # transaction and the process died before the commit, recover_interrupted_sends
-    # would mark this (already-sent) row FAILED while its bytes were already gone, so
+    # transaction and the process died before the commit, _check_delivery
+    # could put this (already-sent) row back in the queue while its bytes were already gone, so
     # a resend could never find them. Anything left behind is a plain orphan the sweep
     # reaps. Not an unconditional delete: a still-scheduled draft may share a ref, and
     # this row is now terminal, so _delete_orphan_refs spares a ref still in use.
@@ -808,37 +907,8 @@ async def _detect_thread_change(client: MattermostClient, baseline: dict[str, An
 async def run_one_tick() -> None:
     """One-shot for tests + manual triggers; serialized via lock."""
     async with _scheduled_lock:
+        await _check_deliveries()
         await _process_due_rows()
-
-
-async def recover_interrupted_sends() -> None:
-    """Reset rows orphaned in state='sending' from a crashed runner.
-
-    A row enters 'sending' when the runner claims it and stays there until
-    _settle_sent / _settle_retry / _settle_failed runs. If the process dies
-    in between, the row sticks and never gets picked up again (the tick-loop
-    only scans 'scheduled' rows).
-
-    On startup we don't know whether the MM POST went through before the
-    crash (the kill could have happened between the API call returning and
-    the DB write). The safe action is to mark these rows 'failed' with
-    cancellation_reason='mm_failure' so the user sees them in
-    Verzendproblemen and can decide whether to recover via 'Bewerk +
-    opnieuw plannen'. Auto-rescheduling would risk a double-send.
-    """
-    async with session_scope() as s:
-        q = select(OutgoingPost).where(OutgoingPost.state == OutgoingState.SENDING)
-        rows = list((await s.execute(q)).scalars().all())
-        if not rows:
-            return
-        for op in rows:
-            op.state = OutgoingState.FAILED
-            op.cancellation_reason = CancellationReason.MM_FAILURE
-            op.cancellation_detail = "onderbroken door herstart"
-            op.last_error = "onderbroken door herstart"
-            op.last_attempt_at = utcnow()
-            op.updated_at = utcnow()
-        log.info("scheduled_recover_interrupted", rows=len(rows))
 
 
 async def scheduled_loop() -> None:
@@ -847,10 +917,6 @@ async def scheduled_loop() -> None:
         log.info("scheduled_loop_disabled_dry_run")
         return
     log.info("scheduled_loop_started", interval=SCHEDULED_TICK_SECONDS)
-    try:
-        await recover_interrupted_sends()
-    except Exception as exc:
-        log.exception("scheduled_recover_failed", error=_sanitize_error(exc))
     while True:
         try:
             await run_one_tick()
@@ -870,7 +936,6 @@ __all__ = [
     "SCHEDULED_TICK_SECONDS",
     "FileMissingOnDiskError",
     "build_client_for_account",
-    "recover_interrupted_sends",
     "run_one_tick",
     "scheduled_loop",
 ]
