@@ -86,6 +86,7 @@ export type CardRowMetaDate = { kind: 'posted' } | { kind: 'bubble-aware' };
 
 export interface CardRowConfig {
   ariaLabel: (m: { author: string; channel: string }) => string;
+  /** Never applies to a card in Nieuw: that one waits for a choice. */
   markViewedOnOpen: boolean;
   bodyClamp: 'none' | 'measure';
   bodyStyleVariant: 'todo' | 'reading-list';
@@ -186,7 +187,13 @@ const todoQuickActions: CardRowQuickAction[] = [
     show: ({ buckets }) =>
       !buckets.isNew && (buckets.isDoeNu || buckets.isBubbleFuture || buckets.isCompleted),
     run: ({ card, patch }) =>
-      patch.mutate({ id: card.id, started_at: null, completed_at: null, bubble_up_at: null }),
+      patch.mutate({
+        id: card.id,
+        started_at: null,
+        completed_at: null,
+        bubble_up_at: null,
+        ...leaveNieuwFields(card),
+      }),
     disabled: ({ patch }) => patch.isPending.value,
   },
   {
@@ -295,7 +302,7 @@ export const notesCardRowConfig: CardRowConfig = {
 // Nog te doen section-builder + config
 // ---------------------------------------------------------------------------
 
-import { partitionTodoSections } from '../../lib/nogTeDoenSections';
+import { partitionTodoSections, leaveNieuwFields } from '../../lib/nogTeDoenSections';
 
 function buildTodoSections(filtered: Card[], nowMs: number): Record<string, Card[]> {
   const s = partitionTodoSections(filtered, nowMs);

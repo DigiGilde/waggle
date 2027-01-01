@@ -241,10 +241,7 @@ export function useMarkViewed() {
   const qc = useQueryClient();
   return useMutation<Card, Error, string, { prevCards: CardList | undefined }>({
     mutationFn: (id: string) => api.post<Card>(`/api/cards/${id}/mark-viewed`),
-    // Optimistic update: set viewed_at synchronously so the card-detail modal
-    // (which renders against the cached card) opens with the post-view state.
-    // Otherwise activeStage in CardActions briefly resolves to 'nieuw' before
-    // the server response lands, causing a Nieuw->Backlog flicker on open.
+    // Optimistic update: "Naar backlog" moves the card at once.
     onMutate: (id) => {
       const prevCards = qc.getQueryData<CardList>(qk.cards);
       const nowIso = new Date().toISOString();

@@ -26,6 +26,15 @@ export interface FocusSections {
 }
 
 /**
+ * Patch fields that take a card out of Nieuw. A move that leaves started_at empty
+ * needs them, or a card that never left Nieuw falls back into it.
+ */
+export function leaveNieuwFields(card: Card): { viewed_at?: string } {
+  if (card.track !== 'todo' || card.viewed_at !== null) return {};
+  return { viewed_at: new Date().toISOString() };
+}
+
+/**
  * Partition todo cards into the five Focus-view sections.
  *
  * Precedence rules (first match wins):
@@ -33,7 +42,7 @@ export interface FocusSections {
  * 2. bubble_up_at in the future -> bubbleUp
  * 3. bubble_up_at in the past (due) -> doeNu
  * 4. started_at != null -> doeNu
- * 5. viewed_at == null -> nieuw
+ * 5. viewed_at == null -> nieuw (no choice made yet, opening it changes nothing)
  * 6. fallback -> backlog
  *
  * Sort order per section:

@@ -187,6 +187,27 @@ describe('BubbleMenuButton', () => {
       wrapper.unmount();
     });
 
+    // Planning a moment is a choice, so the card does not return to Nieuw.
+    it.each([
+      ['a card in Nieuw', mockCard, true],
+      ['a card that left Nieuw before', { ...mockCard, viewed_at: '2026-04-27T00:00:00Z' }, false],
+      ['a reading-list card', { ...mockCard, track: 'reading_list' as const }, false],
+    ])('on %s, a preset records the choice only when it is new', async (_name, card, leaves) => {
+      const wrapper = mount(BubbleMenuButton, {
+        props: { card, variant: 'full' },
+        attachTo: document.body,
+        ...makeWrapper(),
+      });
+      await wrapper.find('nldd-button').trigger('click');
+      document.querySelector('[data-menu-item]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await flushPromises();
+
+      const call = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'PATCH')!;
+      expect(Object.keys(JSON.parse(call[1]!.body as string)))
+        .toEqual(leaves ? ['bubble_up_at', 'viewed_at'] : ['bubble_up_at']);
+      wrapper.unmount();
+    });
+
     it('emits confirmed(null) when Pop! clears the bubble', async () => {
       const bubbledCard = { ...mockCard, bubble_up_at: new Date(Date.now() + 86_400_000).toISOString() };
       const wrapper = mount(BubbleMenuButton, {
