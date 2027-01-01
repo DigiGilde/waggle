@@ -16,6 +16,7 @@ import { computed, nextTick, onMounted, shallowRef, watch } from 'vue';
 
 import { useCustomEmoji } from '../../../api/customEmoji';
 import { useSettings } from '../../../api/hooks';
+import { loadDutchEmoji } from '../../../lib/dutchEmoji';
 import type { ChannelSource, MentionSource } from '../../../types/api';
 import { composerTypeaheads, recordTypeaheadChoice } from './composerTypeaheads';
 import { loadTextEditor, retryTextEditor, textEditorFailed, textEditorLoaded } from './loadTextEditor';
@@ -187,6 +188,7 @@ onMounted(() => {
   props.onChange(props.value);
   setUpEditor();
   if (!textEditorLoaded.value) void loadTextEditor();
+  void loadDutchEmoji();
 });
 
 watch(textEditorLoaded, async () => {

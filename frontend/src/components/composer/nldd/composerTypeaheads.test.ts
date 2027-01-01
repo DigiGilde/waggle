@@ -10,6 +10,7 @@ import {
   emojiStarterSet,
   recordTypeaheadChoice,
 } from './composerTypeaheads';
+import { loadDutchEmoji } from '../../../lib/dutchEmoji';
 import { loadRecents } from './emojiRecents';
 
 /** The element anchors a list's query the same way: whole text after the trigger. */
@@ -60,6 +61,7 @@ describe('queries', () => {
   it('keeps a shortcode lower case, so :D and :P stay kaomoji', () => {
     expect(accepts(EMOJI_QUERY, '+1')).toBe(true);
     expect(accepts(EMOJI_QUERY, 'smile_cat')).toBe(true);
+    expect(accepts(EMOJI_QUERY, 'cafeïne')).toBe(true);
     expect(accepts(EMOJI_QUERY, 'D')).toBe(false);
     expect(accepts(EMOJI_QUERY, 'P')).toBe(false);
   });
@@ -90,6 +92,15 @@ describe('emoji', () => {
     expect(first.text).toBe('+1:');
     expect(first.symbol).toBe('👍');
     expect(insert(emoji(), first)).toBe('👍 ');
+  });
+
+  it('finds an emoji by its Dutch name, shows that name and inserts the emoji', async () => {
+    await loadDutchEmoji();
+    const [first] = await rows(emoji(), 'bedankt');
+    expect(first).toMatchObject({ text: 'pray:', supportingText: 'bedankt', symbol: '🙏' });
+    expect(insert(emoji(), first)).toBe('🙏 ');
+    recordTypeaheadChoice(first);
+    expect(loadRecents()[0]).toBe('pray');
   });
 
   it('closes without a word when nothing matches', () => {

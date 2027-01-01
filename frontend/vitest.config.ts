@@ -2,6 +2,8 @@ import { defineConfig } from 'vitest/config';
 import vue from '@vitejs/plugin-vue';
 import path from 'node:path';
 
+import { dutchEmojiPlugin } from './dutchEmojiPlugin.ts';
+
 export default defineConfig({
   plugins: [
     vue({
@@ -11,6 +13,7 @@ export default defineConfig({
         },
       },
     }),
+    dutchEmojiPlugin(),
   ],
   resolve: {
     alias: { '@': path.resolve(import.meta.dirname, 'src') },

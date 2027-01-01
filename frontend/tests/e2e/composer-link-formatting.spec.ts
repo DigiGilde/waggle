@@ -10,6 +10,7 @@ import os from 'os';
 import path from 'path';
 import { ensureCardContentStub } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
+import { letTypeaheadTakeKeys } from './fixtures/typeahead';
 
 /**
  * Import a one-card bundle and open its card, so a test has a live reply
@@ -505,6 +506,24 @@ test('Tab indents inside a code fence but never the fence itself', async ({ page
   await page.keyboard.press('Tab');
   await expect.poll(source).toBe('```\nimport test');
   await expect(dialog.locator('[data-testid="fmt-heading"]')).toBeFocused();
+});
+
+test('finds an emoji by its Dutch name and sends the emoji itself', async ({ page }) => {
+  await login(page);
+  const dialog = await seedCardAndOpenComposer(page, 'dutch-emoji');
+  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const source = () => editor.evaluate((el: Element) => (el as { value?: string }).value ?? '');
+
+  await editor.locator('.cm-content').click();
+  // The list loads in the background, and is searched on the next key.
+  await expect(async () => {
+    await page.keyboard.press('ControlOrMeta+KeyA');
+    await page.keyboard.type('Top :bedankt');
+    await expect(dialog.getByRole('option').first()).toContainText('pray', { timeout: 1_000 });
+  }).toPass();
+  await letTypeaheadTakeKeys(page);
+  await page.keyboard.press('Enter');
+  await expect.poll(source).toBe('Top \u{1F64F} ');
 });
 
 /**

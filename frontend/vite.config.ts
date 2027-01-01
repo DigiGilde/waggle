@@ -4,6 +4,7 @@ import type { Plugin } from 'vite';
 import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
 
+import { dutchEmojiPlugin } from './dutchEmojiPlugin.ts';
 import { emojiNamesPlugin } from './emojiNamesPlugin.ts';
 
 /**
@@ -110,6 +111,7 @@ export default defineConfig({
       },
     }),
     fontTuningPlugin(),
+    dutchEmojiPlugin(),
     emojiNamesPlugin(),
   ],
   resolve: {

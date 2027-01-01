@@ -112,3 +112,14 @@ describe('EmojiPicker custom emoji', () => {
     expect(picked.unicode).toBeTruthy();
   });
 });
+
+describe('EmojiPicker in Dutch', () => {
+  it('finds an emoji by a Dutch word, and hands over its English shortcode', async () => {
+    const wrapper = mountPicker(null);
+    await search(wrapper, 'bedankt');
+    await vi.waitFor(() => expect(wrapper.find('[role="option"]').exists()).toBe(true));
+    expect(wrapper.get('[role="option"]').attributes('aria-label')).toBe('bedankt, pray');
+    await wrapper.get('[role="option"]').trigger('click');
+    expect(wrapper.emitted('select')).toEqual([[{ name: 'pray', unicode: '🙏' }]]);
+  });
+});
