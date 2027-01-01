@@ -6,6 +6,8 @@ MattermostError.status_code.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import httpx
 import pytest
 
@@ -71,6 +73,71 @@ async def test_create_post_omits_pending_post_id_when_absent() -> None:
 
     await _make_client(handler).create_post(channel_id="c1", message="hi")
     assert "pending_post_id" not in captured
+
+
+def _channel_posts(*posts: dict) -> MattermostClient:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path.endswith("/channels/c1/posts")
+        assert request.url.params["since"] == "1767225600000"
+        return httpx.Response(
+            200, json={"order": [p["id"] for p in posts], "posts": {p["id"]: p for p in posts}}
+        )
+
+    return _make_client(handler)
+
+
+def _post(post_id: str, marker: str | None = None, **extra) -> dict:
+    props = {"waggle_post_id": marker} if marker else {}
+    return {"id": post_id, "channel_id": "c1", "user_id": "u1", "props": props, **extra}
+
+
+_SINCE = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+@pytest.mark.asyncio
+async def test_create_post_stores_the_marker_on_the_post() -> None:
+    captured: dict[str, object] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        import json
+
+        captured.update(json.loads(request.content))
+        return httpx.Response(201, json={"id": "p1", "channel_id": "c1", "user_id": "u1"})
+
+    await _make_client(handler).create_post(channel_id="c1", message="hi", marker="m-1")
+    assert captured["props"] == {"waggle_post_id": "m-1"}
+
+
+@pytest.mark.asyncio
+async def test_find_marked_post_skips_other_posts_and_old_versions() -> None:
+    client = _channel_posts(
+        _post("other"),
+        _post("another", "m-2"),
+        _post("old-version", "m-1", original_id="p1"),
+        _post("p1", "m-1", root_id="r1", update_at=7),
+    )
+    post = await client.find_marked_post("c1", "m-1", since=_SINCE)
+    assert post is not None
+    assert (post.id, post.root_id, post.update_at_ms) == ("p1", "r1", 7)
+    assert await client.find_marked_post("c1", "m-3", since=_SINCE) is None
+
+
+@pytest.mark.asyncio
+async def test_find_marked_post_does_not_call_a_cut_off_answer_a_no() -> None:
+    client = _channel_posts(*[_post(f"p{i}") for i in range(1000)])
+    with pytest.raises(MattermostError):
+        await client.find_marked_post("c1", "m-1", since=_SINCE)
+
+
+@pytest.mark.asyncio
+async def test_find_marked_post_raises_on_a_refusal() -> None:
+    for status, error in ((401, MattermostTokenInvalidError), (403, httpx.HTTPStatusError)):
+
+        async def handler(request: httpx.Request, status=status) -> httpx.Response:
+            return httpx.Response(status)
+
+        with pytest.raises(error):
+            await _make_client(handler).find_marked_post("c1", "m-1", since=_SINCE)
 
 
 @pytest.mark.asyncio

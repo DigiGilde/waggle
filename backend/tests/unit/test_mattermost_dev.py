@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -615,6 +616,16 @@ async def test_every_created_post_gets_an_id_of_its_own() -> None:
 async def test_create_post_preserves_the_thread_root() -> None:
     post = await _client().create_post(channel_id=_SAM.id, message="reply", root_id="root-1")
     assert post.root_id == "root-1"
+
+
+async def test_a_marked_post_is_found_again() -> None:
+    client = _client()
+    post = await client.create_post(channel_id=_SAM.id, message="hallo", marker="m-1")
+    since = datetime.now(UTC)
+    found = await client.find_marked_post(_SAM.id, "m-1", since=since)
+    assert found is not None
+    assert found.id == post.id
+    assert await client.find_marked_post(_SAM.id, "m-2", since=since) is None
 
 
 async def test_upload_file_pretends_to_park_the_bytes() -> None:

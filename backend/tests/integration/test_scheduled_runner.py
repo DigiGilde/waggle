@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -149,10 +150,11 @@ def _install_create_post_stub(
     seen: dict | None = None,
 ):
     async def fake_create(
-        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None, marker=None
     ):
         if seen is not None:
             seen["pending_post_id"] = pending_post_id
+            seen["marker"] = marker
             seen["root_id"] = root_id
             seen["channel_id"] = channel_id
         if error is not None:
@@ -168,6 +170,32 @@ def _install_create_post_stub(
         )
 
     monkeypatch.setattr(mm_module.MattermostClient, "create_post", fake_create)
+
+
+def _install_find_stub(
+    monkeypatch,
+    *,
+    found: str | None = None,
+    error: BaseException | None = None,
+    seen: dict | None = None,
+):
+    async def fake_find(self, channel_id, marker, *, since):
+        if seen is not None:
+            seen.update(marker=marker, since=since)
+        if error is not None:
+            raise error
+        if found is None:
+            return None
+        return MMPost(
+            id=found,
+            channel_id=channel_id,
+            user_id="u1",
+            message="msg",
+            create_at_ms=1,
+            root_id=None,
+        )
+
+    monkeypatch.setattr(mm_module.MattermostClient, "find_marked_post", fake_find)
 
 
 def _install_upload_file_stub(monkeypatch, *, file_id: str = "file-x"):
@@ -268,29 +296,23 @@ async def test_mark_card_done_on_send_transitions_card(
     assert card.cleanup_scheduled_at is not None
 
 
-async def test_recover_interrupted_sends_marks_them_failed(shared_session, user_id) -> None:
-    """A row stuck in 'sending' (e.g. process killed mid-send) must be
-    rescued on next startup; otherwise it stays invisible to the tick-loop
-    forever. Recovery marks the row failed with reason='mm_failure' so the
-    user sees it in Verzendproblemen and can recover via 'Bewerk + opnieuw
-    plannen'."""
+@pytest.mark.parametrize(
+    ("minutes_ago", "state"), [(1, OutgoingState.SENDING), (3, OutgoingState.SCHEDULED)]
+)
+async def test_a_send_interrupted_before_the_handover_is_retried(
+    shared_session, user_id, monkeypatch, minutes_ago, state
+) -> None:
+    """Claimed but never handed to Mattermost: nothing to look for, so try again."""
     card = await _seed_card(shared_session, user_id)
-    op = OutgoingPost(
-        card_id=card.id,
-        user_id=card.user_id,
-        state="sending",
-        content="hangt vast",
-        scheduled_at=datetime.now(UTC) - timedelta(minutes=5),
-    )
-    shared_session.add(op)
+    op = await _seed_op(shared_session, card, state=OutgoingState.SENDING)
+    op.updated_at = datetime.now(UTC) - timedelta(minutes=minutes_ago)
     await shared_session.commit()
 
-    await scheduled_runner.recover_interrupted_sends()
+    _install_find_stub(monkeypatch, error=AssertionError("nothing was sent"))
+    await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == OutgoingState.FAILED
-    assert op.cancellation_reason == CancellationReason.MM_FAILURE
-    assert "onderbroken" in (op.cancellation_detail or "")
+    assert op.state == state
 
 
 async def test_mark_card_done_on_send_marks_reading_list_as_read(
@@ -462,27 +484,124 @@ async def test_transient_5xx_with_status_retries(shared_session, user_id, monkey
         httpx.RemoteProtocolError("connection reset"),
     ],
 )
-async def test_ambiguous_transport_error_fails_without_retry(
+async def test_a_lost_response_leaves_the_row_sending(
     shared_session, user_id, monkeypatch, error
 ) -> None:
-    """A timeout/reset after the request was sent leaves delivery uncertain: a
-    backoff retry would land outside MM's ~30s pending_post_id dedupe window and
-    could double-post, so the row fails with a Dutch delivery-uncertain reason
-    instead of rescheduling."""
+    """Mattermost may have the post, so nothing is sent again until we looked."""
     account = await _seed_account(shared_session, user_id)
     card = await _seed_card(shared_session, user_id, account_id=account.id)
     op = await _seed_op(shared_session, card)
     await shared_session.commit()
 
-    _install_create_post_stub(monkeypatch, error=error)
+    seen: dict = {}
+    _install_create_post_stub(monkeypatch, error=error, seen=seen)
+    _install_find_stub(monkeypatch, error=AssertionError("too soon to look"))
+    await scheduled_runner.run_one_tick()
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == OutgoingState.FAILED
-    assert op.cancellation_reason == CancellationReason.MM_FAILURE
-    assert op.cancellation_detail == scheduled_runner._DELIVERY_UNCERTAIN_DETAIL
+    assert op.state == OutgoingState.SENDING
+    assert op.last_attempt_at is not None
     assert op.last_error is not None
-    assert op.sending_attempts == 0  # no retry consumed; the row is terminal
+    assert seen["marker"] == str(op.id)
+
+
+async def _seed_cut_off_op(session, user_id, *, minutes_ago: int, **kwargs) -> OutgoingPost:
+    account = await _seed_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=account.id)
+    op = await _seed_op(session, card, state=OutgoingState.SENDING, **kwargs)
+    op.last_attempt_at = datetime.now(UTC) - timedelta(minutes=minutes_ago)
+    op.last_error = "ReadTimeout"
+    await session.commit()
+    return op
+
+
+async def test_a_cut_off_send_that_arrived_is_marked_sent(
+    shared_session, user_id, monkeypatch
+) -> None:
+    op = await _seed_cut_off_op(shared_session, user_id, minutes_ago=3)
+    handed_over_at = op.last_attempt_at
+    seen: dict = {}
+    _install_create_post_stub(monkeypatch, error=AssertionError("would post twice"))
+    _install_find_stub(monkeypatch, found="p-arrived", seen=seen)
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == OutgoingState.SENT
+    assert op.sent_post_id == "p-arrived"
+    assert op.last_error is None
+    assert seen["marker"] == str(op.id)
+    assert seen["since"] < handed_over_at
+
+
+async def test_a_cut_off_send_that_did_not_arrive_is_retried(
+    shared_session, user_id, monkeypatch
+) -> None:
+    op = await _seed_cut_off_op(shared_session, user_id, minutes_ago=3)
+    _install_find_stub(monkeypatch, found=None)
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == OutgoingState.SCHEDULED
+    assert op.sending_attempts == 1
+    assert op.scheduled_at > datetime.now(UTC)
+    assert op.last_error == "ReadTimeout"
+
+
+@pytest.mark.parametrize(
+    ("minutes_ago", "state"), [(59, OutgoingState.SENDING), (61, OutgoingState.FAILED)]
+)
+async def test_a_send_we_cannot_check_waits_an_hour_before_it_fails(
+    shared_session, user_id, monkeypatch, minutes_ago, state
+) -> None:
+    op = await _seed_cut_off_op(shared_session, user_id, minutes_ago=minutes_ago)
+    _install_create_post_stub(monkeypatch, error=AssertionError("would post blindly"))
+    _install_find_stub(monkeypatch, error=httpx.ConnectError("down"))
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == state
+    if state == OutgoingState.FAILED:
+        assert op.cancellation_detail == scheduled_runner._DELIVERY_UNCERTAIN_DETAIL
+
+
+async def test_a_send_whose_account_is_gone_waits_too(shared_session, user_id, monkeypatch) -> None:
+    op = await _seed_cut_off_op(shared_session, user_id, minutes_ago=3)
+    account = await shared_session.get(ConnectedAccount, op.account_id)
+    account.status = "expired"
+    await shared_session.commit()
+    _install_find_stub(monkeypatch, error=AssertionError("no client to ask with"))
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == OutgoingState.SENDING
+
+
+async def test_a_row_settled_during_the_upload_is_not_handed_over(
+    shared_session, user_id, monkeypatch
+) -> None:
+    """Another process can settle the row while this one is still uploading."""
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
+    op = await _seed_op(shared_session, card)
+    await shared_session.commit()
+
+    async def settle_meanwhile(*_args):
+        await scheduled_runner._settle_retry(op.id, "elsewhere")
+        return []
+
+    monkeypatch.setattr(scheduled_runner, "_upload_files_for_post", settle_meanwhile)
+    seen: dict = {}
+    _install_create_post_stub(monkeypatch, seen=seen)
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == OutgoingState.SCHEDULED
+    assert seen == {}
+
+
+async def test_checking_a_row_that_is_gone_does_nothing(shared_session) -> None:
+    await scheduled_runner._check_delivery(uuid.uuid4())
 
 
 async def test_connect_error_still_retries(shared_session, user_id, monkeypatch) -> None:
@@ -775,7 +894,7 @@ async def test_files_uploaded_then_attached_to_post(shared_session, user_id, mon
         )
 
     async def fake_create(
-        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None, marker=None
     ):
         captured["create"] = {"file_ids": list(file_ids or [])}
         return MMPost(
@@ -815,7 +934,7 @@ async def test_multi_per_card_sequence_order(shared_session, user_id, monkeypatc
     sent_messages: list[str] = []
 
     async def fake_create(
-        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None, marker=None
     ):
         sent_messages.append(message)
         return MMPost(
@@ -889,7 +1008,7 @@ async def test_abort_on_thread_change_ignores_own_in_batch_replies(
     sent_counter = {"n": 0}
 
     async def fake_create(
-        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None, marker=None
     ):
         sent_counter["n"] += 1
         n = sent_counter["n"]
@@ -985,7 +1104,7 @@ async def test_settle_sent_patches_peer_baselines(shared_session, user_id, monke
     )
 
     async def fake_create(
-        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None, marker=None
     ):
         return MMPost(
             id="p-now",

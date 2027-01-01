@@ -102,7 +102,10 @@ out signs in, and drops it at the first page after that.
 - **The Mattermost server** the user connected: Waggle reads from it and
   posts to it on the user's behalf, including scheduled messages sent and
   planned statuses set later without the user present. Waggle does not restrict which server: a user can
-  enter any URL, so where the data goes depends on that choice.
+  enter any URL, so where the data goes depends on that choice. A scheduled
+  message carries an id of Waggle's own in its `props` (`waggle_post_id`), to
+  find it again after a lost connection. The Mattermost API shows it to
+  everyone who can read the message.
 - **The identity provider** (Keycloak): sign-in, session revalidation and
   back-channel logout.
 - **The hosting platform** that runs the pod, the database and the volume.

@@ -28,10 +28,12 @@ import re
 import time
 import uuid
 from collections.abc import Callable, Coroutine
+from datetime import datetime
 from typing import Any
 
 from devtools.fake_files import png_bytes
 from waggle.integrations.mattermost import (
+    POST_MARKER_PROP,
     MattermostClient,
     MMChannel,
     MMChannelBrief,
@@ -1557,6 +1559,7 @@ class DevMockMattermostClient(MattermostClient):
         root_id: str | None = None,
         file_ids: list[str] | None = None,
         pending_post_id: str | None = None,
+        marker: str | None = None,
     ) -> MMPost:
         post_id = uuid.uuid4().hex[:26]
         create_at = int(time.time() * 1000)
@@ -1567,6 +1570,7 @@ class DevMockMattermostClient(MattermostClient):
             "message": message,
             "create_at": create_at,
             "root_id": root_id or "",
+            "props": {POST_MARKER_PROP: marker} if marker else {},
             "metadata": _metadata(post_id, create_at, None, ()),
         }
         return MMPost(
@@ -1577,6 +1581,21 @@ class DevMockMattermostClient(MattermostClient):
             create_at_ms=create_at,
             root_id=root_id,
         )
+
+    async def find_marked_post(
+        self, channel_id: str, marker: str, *, since: datetime
+    ) -> MMPost | None:
+        for p in _created_posts.values():
+            if p["channel_id"] == channel_id and p["props"].get(POST_MARKER_PROP) == marker:
+                return MMPost(
+                    id=p["id"],
+                    channel_id=channel_id,
+                    user_id=p["user_id"],
+                    message=p["message"],
+                    create_at_ms=p["create_at"],
+                    root_id=p["root_id"] or None,
+                )
+        return None
 
     async def upload_file(
         self, *, channel_id: str, filename: str, content: bytes
