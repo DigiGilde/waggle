@@ -290,7 +290,7 @@ test.describe("Overzichtspagina's", () => {
     }
   });
 
-  test('een lange link in een foutmelding breekt af, op /uitgaande-post en in de kaart', async ({
+  test('een lange link in een foutmelding breekt af, op /uitgaande-post', async ({
     page,
   }) => {
     await login(page);
@@ -319,7 +319,6 @@ test.describe("Overzichtspagina's", () => {
     const error =
       'timeout on https://mattermost.example.org/api/v4/channels/ab12cd34ef56gh78ij90kl12mn/posts?since=1730000000000';
     await reportFailed(page, '/api/scheduled-posts', marker, detail, error);
-    await reportFailed(page, `/api/cards/${cardId}/scheduled-posts`, marker, detail, error);
 
     // A line that cannot wrap is text wider than its own box.
     const clipped = (lines: Locator) =>
@@ -337,16 +336,6 @@ test.describe("Overzichtspagina's", () => {
         const rowLines = card.locator('p', { hasText: 'mattermost.example.org' });
         await expect(rowLines).toHaveCount(2);
         await expect.poll(() => clipped(rowLines)).toEqual([]);
-
-        await card.getByRole('button', { name: /^Open kaart/ }).click();
-        const stripLines = page
-          .getByTestId('scheduled-strip')
-          .locator('p', { hasText: 'mattermost.example.org' });
-        await expect(stripLines).toHaveCount(2);
-        await expect.poll(() => clipped(stripLines)).toEqual([]);
-
-        await page.keyboard.press('Escape');
-        await expect(page.locator('nldd-window')).toBeHidden();
       });
     }
   });

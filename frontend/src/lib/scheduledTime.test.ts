@@ -3,8 +3,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   atTime,
   bubblePresets,
+  formatScheduleLabel,
   formatTimeUntil,
   nextWeekday,
+  scheduleLine,
   schedulePresets,
   toLocalDatetimeInput,
 } from './scheduledTime';
@@ -187,5 +189,25 @@ describe.each([
         else expect(tomorrow.getDay() === 1 || now.getDay() === 1, at).toBe(true);
       }
     }
+  });
+});
+
+describe('scheduleLine', () => {
+  const inTwoHours = () => new Date(Date.now() + 2 * 3_600_000 + 30_000).toISOString();
+
+  it('adds the time left while the message waits', () => {
+    const scheduled_at = inTwoHours();
+    expect(scheduleLine({ state: 'scheduled', scheduled_at })).toBe(
+      `${formatScheduleLabel(scheduled_at)}, over 2u`,
+    );
+  });
+
+  it('gives only the time once it no longer waits', () => {
+    const scheduled_at = inTwoHours();
+    expect(scheduleLine({ state: 'sending', scheduled_at })).toBe(formatScheduleLabel(scheduled_at));
+  });
+
+  it('is empty without a time', () => {
+    expect(scheduleLine({ state: 'sent', scheduled_at: null })).toBe('');
   });
 });

@@ -4,7 +4,7 @@
   an explicit user action.
 
   "Gelezen, verberg" clears sent + cancelled + failed rows in one shot;
-  the banner disappears once nothing is left. Per row, "Openen" takes the
+  the banner disappears once nothing is left. Per row, "Bewerken" takes the
   message back as a draft (see useOpenStoppedPost) and "Opnieuw verzenden"
   queues it again unchanged.
 -->

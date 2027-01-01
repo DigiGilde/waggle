@@ -1,5 +1,5 @@
 /**
- * "Verwijderen" for a failed or cancelled message the user has seen and lets
+ * "Niet verzenden" for a failed or cancelled message the user has seen and lets
  * go: the row is removed, so it stops counting as unsent everywhere.
  */
 import { useDismissScheduled } from '../api/outgoingPosts';
@@ -12,11 +12,11 @@ export function useDismissStoppedPost() {
   function dismiss(post: ScheduledPost): void {
     mutation.mutate(post.id, {
       onSuccess: () => {
-        notificationBus.add({ message: 'Het bericht is verwijderd.', variant: 'success' });
+        notificationBus.add({ message: 'Het bericht is verwijderd en wordt niet verzonden.', variant: 'success' });
       },
       onError: (err) => {
         notificationBus.add({
-          message: err.message || 'Verwijderen is mislukt. Probeer het opnieuw.',
+          message: err.message || 'Het bericht kon niet worden verwijderd. Probeer het opnieuw.',
           variant: 'critical',
         });
       },
