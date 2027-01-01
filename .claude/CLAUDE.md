@@ -61,15 +61,33 @@ auth and no `set-password` command.
 
 ### Working with NLDD
 
-**Search NLDD before you write a single line of CSS for a new UI element.** A
-banner, a bar, a pill, a list row: look it up in the skill's `reference.md`
-first, and only hand-build what NLDD has no component for. The beta bar was
-first built as a styled `<p>` while `nldd-status-bar` already did exactly that.
+The `nldd-design-system` skills hold the components, the patterns, the design
+guidelines and the upgrade steps. Load `nldd-design-build` before you build or
+change UI, and search it before you write a line of CSS: the beta bar was first
+built as a styled `<p>` while `nldd-status-bar` already did exactly that. Run
+`npx nldd lint src` in `frontend/` when you are done.
 
-Invoke the `nldd-design` skill before building UI. It carries the component
-reference, the changelog and the design guidelines, generated from the design
-system itself. What follows here is only what the skill cannot know: Waggle's
-own conventions, and the traps we hit in this codebase.
+This file holds only what the skills cannot know. Do not copy from them here: a
+copy goes stale silently.
+
+**Where Waggle differs from the skills:**
+
+- **Components are imported one by one** in `main.ts`, not through the main
+  entry (WDR-0017). One without its import draws nothing.
+- **The font is `system-ui`**, not RijksSans and not the `open-font` the skills
+  suggest instead. See "The font-family override" below.
+- **A Mattermost message takes our own prose CSS**, not `nldd-rich-text`
+  (WDR-0012).
+- **A dialog with a form keeps "Annuleren" beside its main button.** The
+  guidelines and a lint hint want it further away.
+- **Older code has more CSS of its own than NLDD allows**, such as a class on an
+  NLDD component or `.body nldd-card > *` for padding. Do not take it as an
+  example: use attributes, and `nldd-container` for padding and gaps.
+
+**An upgrade arrives as a pull request from the design system.** Dependabot's
+cooldown does not cover it, so merge it three days after the release at the
+earliest. Look at "Nog te doen", Instellingen in its error state and an open
+menu.
 
 ### Collapsible headers / sections
 
@@ -77,11 +95,6 @@ A `<button>` with `:aria-expanded` and a caret before the label:
 `chevron-right-small` closed, `chevron-down-small` open, both with `size="16"`.
 `SortableSection.vue` and `AccountPanel.vue` are the examples. No native
 `<details>`/`<summary>`, no hand-drawn triangles.
-
-### Emoji vs icons
-
-Every icon that means something is an `<nldd-icon>`, never an emoji. There is no
-second icon set.
 
 ### Card icons come from one mapping
 
@@ -95,40 +108,9 @@ there must not be able to drift apart.
 als gelezen" are verbs and keep a check-mark, while the *state* they lead to is
 an archive box - one flat map would promise "archive this" on the button.
 
-Verify a new name against the NLDD icon registry
-(`@nldd/design-system/dist/components/content/icon/icon-registry.js`). The `icon`
-field is typed `string` and `<nldd-icon>` fails silently on an unknown name, so a
-typo compiles and then renders an empty box.
-
-### Icon sizes are NLDD's pixel scale, not t-shirt sizes
-
-`size` takes a **pixel string** from NLDD's scale, 16 and up. `size="sm"` and
-friends are not valid on an icon, only on `nldd-button` and `nldd-icon-button`.
-
-**An icon next to text always needs an explicit `size`.** Without one it fills
-its parent: 300x300 in a 114px button. The default suits an icon that owns a
-sized box of its own.
-
-Pick the step below the surrounding text, not the one above: `size="16"` next to
-18px content.
-
-### `nldd-activity-indicator` is a placeholder, not an icon
-
-`size` sets the diameter of the circle, while the **host** fills its parent and
-centres the circle inside it. So in a flex row next to a label it eats every
-pixel of free space, and in an `inline-flex` chip it collapses to no height.
-
-**A spinner with a label next to it is `show-text` + `text`, not a flex row you
-build yourself.** The component then draws the label under the circle, as its own
-`role="status"` live region. The label wraps at 240px.
-
-Only when the label cannot come from the component (it sits in a chip, a button,
-a table cell) does it need a box of its own: `flex: none` plus an explicit
-`width`/`height`, as in `SaveStatus.vue`. Add `timing="instant"` there: the
-default holds the circle back for a second.
-
-A test asserting on the loading copy has to read the `text` attribute: the label
-lives in the component, not in the DOM text.
+A wrong name draws nothing and the `icon` field is typed `string`, so a new map of
+icons goes into `iconNames.test.ts`. Every icon that means something is an
+`<nldd-icon>`, never an emoji.
 
 ### Template types catch invalid attribute values
 
@@ -165,12 +147,6 @@ Use an **ASCII hyphen `-`** in all generated text (UI strings, PR descriptions,
 code comments, commit messages, issue bodies), never an em dash `—` or en dash
 `–`. This applies to Dutch UI text and English code comments alike.
 
-### Labels and headers: normal case, no uppercase
-
-UI labels and section headers use sentence case, never
-`text-transform: uppercase`. The only intentional uppercase is avatar initials:
-that is data, not a label.
-
 ### Code comments: short, English, only when needed
 
 Comments in English, short, and only where they add something the code itself
@@ -203,6 +179,8 @@ and a settings panel or a card is content.
 
 **Meta is for text that labels other text**: timestamps, counts, channel and
 author names, file sub-labels. Not for anything the user reads as a sentence.
+The same goes for `--semantics-content-secondary-color`: a greyed-out warning is
+the bug this rule prevents.
 
 Headings still use raw size primitives in a few places; `nldd-title` is the
 intended home for them.
@@ -210,20 +188,18 @@ intended home for them.
 #### The page frame is NLDD's: no font, colour or background of our own
 
 `App.vue` puts `nldd-shell` around the router view, and every route renders an
-`nldd-page` in it (`PageShell.vue`, or the route itself). That pair sets the
-background, the minimum height, the landmarks, and through
-`html:has(nldd-shell) body` in NLDD's `document-reset.css` the document font
-(18px / 1.5) and content colour. Without the shell the app falls back to Times
-at 16px; `document-typography.spec.ts` guards that. Do not add a `body` rule or
-a page background.
+`nldd-page` in it (`PageShell.vue`, or the route itself). Font, colour and
+background all inherit from there, so do not restate them: no `body` rule, no
+page background, no `color` on ordinary text. `document-typography.spec.ts`
+guards this.
+
+**A dialog is the one exception.** `nldd-window` and `nldd-modal-dialog` hold a
+native `<dialog>`, whose UA `color: CanvasText` beats the inherited colour, so
+`nldd-window > *, nldd-modal-dialog > *` in `base.css` restates it. That rule
+looks deletable and is not.
 
 The status bars sit above the shell, not in an `nldd-bar-split-view`: that
 component pins its bars while the document scrolls, and ours scroll away.
-
-Inline code takes NLDD's own size, `--semantics-code-inline-font-size` (0.85em,
-what `rich-text.css` uses too). Monospace faces carry a larger x-height and a
-wider advance at the same nominal size, so at 1em they read as bigger than the
-prose around them. `em`, not px, so it tracks whatever it sits in.
 
 #### The font-family override is a licence control, not a style choice
 
@@ -235,7 +211,7 @@ because NLDD's own value starts with RijksSans and Waggle may not use or ship it
 - **`fontTuningPlugin`** (`vite.config.ts`) strips the `@font-face` rules and the
   woff2 files from the bundle, and errors if a RijksSans face survives.
 
-Do not delete the override. `@nldd/design-system/styles/system-font` is no gain
+Do not delete the override. `@nldd/design-system/styles/open-font` is no gain
 either: it bundles Inter, about 276 kB the `system-ui` stack never uses.
 
 ### Keyboard navigation
@@ -248,42 +224,6 @@ a click opens them: never `role="button"`, which flattens the links and buttons
 inside a card. The section or list around such cards takes
 `aria-describedby="card-open-hint"` (the hidden "Enter opent een kaart" in
 `App.vue`), once per section rather than on every card.
-
-### NLDD components (preferred over custom CSS)
-
-**Look the API up, do not memorise it here.** Check the skill's `reference.md`,
-or the `.d.ts` in `node_modules/@nldd/design-system/dist/components/`: a copy in
-this file goes stale silently.
-
-Do not set `icon` on `nldd-banner`: its variant supplies one. Prefer `nldd-list`
-with `nldd-list-item` over a hand-rolled `<ul>`: its empty state is built in.
-
-Two things the skill does not cover, because they are about our code:
-
-- **The content colour inherits; do not restate it.** NLDD's content colour is
-  `var(--semantics-content-color)`, `oklch(0.348 0.02 257.4)`, and it is not pure
-  black. But you do not need a colour rule to get it: `nldd-shell` puts it on
-  `body` and every element inherits. Measured on a `<p>` whose only rule is
-  `margin: 0` - it resolves to the token, not to `rgb(0,0,0)`.
-
-  **A dialog is the one exception.** `nldd-window` and `nldd-modal-dialog` hold
-  a native `<dialog>`, whose UA `color: CanvasText` beats the inherited token,
-  so `nldd-window > *, nldd-modal-dialog > *` in `base.css` restates it. That
-  rule looks deletable and is not. The font is unaffected. Both are asserted in
-  `document-typography.spec.ts`.
-
-  Reach for `--semantics-content-secondary-color` only for text that labels other
-  text: timestamps, counts, channel and author names, file sub-labels. Not for a
-  sentence the user reads. A greyed-out warning is the bug this rule exists to
-  prevent.
-- **`<h2 slot="header">` on a child of an NLDD component is valid** - they are
-  Lit web components, not Vue ones. Vue's `vue/no-deprecated-slot-attribute` is
-  disabled for `nldd-*` parents in `eslint.config.js`.
-
-Layout helpers in custom CSS where NLDD has no primitive:
-- "padding + flex column + gap inside a card" → a single rule
-  `.body nldd-card > *` in the page (e.g. `Settings.vue`) rather than a
-  `.panel` class per panel. It selects the slotted child of every card.
 
 ## Mattermost authentication
 
@@ -615,22 +555,13 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
 
 ## Gotchas (session learnings)
 
-- **A dead `var()` is silent, and NLDD retires tokens.** A `var()` pointing at a
-  custom property nobody defines drops the whole declaration, without a warning.
-  A removed font token once put the whole app on Times at 16px while every gate
-  stayed green. `src/styles/nlddTokens.test.ts` now fails on that, and on a
-  property we set (`--_avatar-*`, `--_box-*`) that NLDD no longer defines.
-- **A design-system bump needs eyes, not only gates.** A token that keeps its name
-  can still change its value, and a component can move a border into its shadow
-  root. No name check sees that. Build it, serve it, and look at "Nog te doen",
-  Instellingen in its error state, and an open menu.
-- **`nldd-icon` takes `--context-content-color`, not the `color` around it.** A
-  `color` rule on the icon itself still wins, but one on an ancestor does not
-  reach it, silently. Where our CSS colours a button or row that holds an icon,
-  set `--context-content-color` to the same value beside the `color`.
 - **CSS modules spec order**: an `@media` rule *before* a generic `.foo` rule in
   the same stylesheet loses on source order at equal specificity. Put it after,
   or use higher specificity inside the media query.
+- **A loading text is an attribute**: a test reads `text` on
+  `nldd-activity-indicator`, because the label is not in the DOM text.
+- **`<h2 slot="header">` inside an `nldd-*` element is valid**: it is the web
+  component's slot, not Vue's old syntax. `eslint.config.js` allows it.
 - **NLDD web components in Vitest**: `<nldd-radio-button-field>` and friends are
   Lit elements that do not boot in happy-dom. Test by dispatching a
   `CustomEvent('change', { detail: { value/checked, ... } })` straight at the host
