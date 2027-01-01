@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue';
+import { computed } from 'vue';
+import { useRouter } from 'vue-router';
 
 import { useNotedCards } from '../api/hooks';
 import { useCardsContent } from '../api/cardContent';
@@ -8,21 +9,14 @@ import CardRow from '../components/cards/CardRow.vue';
 import { notesCardRowConfig } from '../components/cards/cardListConfig';
 import OverzichtShell from '../components/overzicht/OverzichtShell.vue';
 import PageShell from '../components/PageShell.vue';
-import { useSelectedCard } from '../composables/useSelectedCard';
 import { OVERVIEW_ICON } from '../lib/cardIcons';
+import { messageRoute } from '../lib/messageRoute';
 
-// See NogTeDoen.vue: modal is async-loaded so CodeMirror stays out of the
-// eagerly-loaded shared chunk.
-const CardDetailsModal = defineAsyncComponent(
-  () => import('../components/cards/CardDetailsModal.vue'),
-);
-
+const router = useRouter();
 const cards = useNotedCards();
 
 const items = computed(() => cards.data.value?.items ?? []);
 const cardContent = useCardsContent(computed(() => items.value.map((c) => c.id)));
-
-const { selected, open: openCard, close: closeCard } = useSelectedCard(() => items.value);
 </script>
 
 <template>
@@ -43,15 +37,10 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(() => ite
         :card="c"
         :config="notesCardRowConfig"
         :content="cardContent"
-        :on-open="() => openCard(c.id)"
+        :on-open="() => router.push(messageRoute('notes', c.id))"
         :pos-in-set="i + 1"
         :set-size="items.length"
       />
     </OverzichtShell>
-    <CardDetailsModal
-      v-if="selected"
-      :card="selected"
-      :on-close="closeCard"
-    />
   </PageShell>
 </template>

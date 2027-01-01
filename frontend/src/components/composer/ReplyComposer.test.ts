@@ -159,7 +159,7 @@ import {
 } from '../../lib/delayedDiscard';
 import { _resetNotificationsForTests, useNotificationList } from '../../components/notifications/useNotifications';
 
-// Every mount answers a card, built the way CardDetailsModal builds it.
+// Every mount answers a card, built the way CardDetails builds it.
 function cardTarget(
   cardId: string,
   extra: {

@@ -10,8 +10,11 @@ import os from 'os';
 import path from 'path';
 import { ensureCardContentStub } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
-import { scrollPageTo, scrollTop } from './fixtures/page';
+import { messagePage, scrollPageTo, scrollPageToEnd, scrollTop } from './fixtures/page';
 import { letTypeaheadTakeKeys } from './fixtures/typeahead';
+
+// A message with the page to itself. Beside its list the toolbar moves buttons to "Meer".
+test.use({ viewport: { width: 960, height: 720 } });
 
 /**
  * Import a one-card bundle and open its card, so a test has a live reply
@@ -93,9 +96,9 @@ async function seedCardAndOpenComposer(page: Page, tag: string, message = 'Een b
   await expect(card).toBeVisible();
   await card.click();
 
-  const dialog = page.locator('nldd-window');
-  await expect(dialog).toBeVisible();
-  return dialog;
+  const opened = messagePage(page);
+  await expect(opened).toBeVisible();
+  return opened;
 }
 
 test('typed markdown link is sent as clean markdown; toolbar + Cmd/Ctrl+K work', async ({
@@ -111,24 +114,24 @@ test('typed markdown link is sent as clean markdown; toolbar + Cmd/Ctrl+K work',
     await route.fulfill({ json: { ok: true } });
   });
 
-  const dialog = await seedCardAndOpenComposer(page, 'link');
+  const opened = await seedCardAndOpenComposer(page, 'link');
 
   {
     // A source editor: the assertions read the element's `value`, not rendered
     // HTML. Notes are collapsed on a card without them, so this is the only
-    // editor in the dialog.
-    const editorHost = dialog.locator('waggle-text-editor');
+    // editor on the page.
+    const editorHost = opened.locator('waggle-text-editor');
     const replyEditor = editorHost.locator('.cm-content');
     const source = () => editorHost.evaluate((el: Element) => (el as { value?: string }).value ?? '');
     await replyEditor.click();
 
     // 1. Footer toolbar is present.
-    await expect(dialog.locator('[role="toolbar"][aria-label="Opmaak"]')).toBeVisible();
-    await expect(dialog.locator('[data-testid="fmt-bold"]')).toBeVisible();
+    await expect(opened.locator('[role="toolbar"][aria-label="Opmaak"]')).toBeVisible();
+    await expect(opened.locator('[data-testid="fmt-bold"]')).toBeVisible();
 
     // 2. Heading dropdown (Paragraaf/Kop 1-6) applies a heading to the line.
     await page.keyboard.type('Een kop');
-    await dialog.locator('[data-testid="fmt-heading"]').click();
+    await opened.locator('[data-testid="fmt-heading"]').click();
     await page.getByText('Kop 2', { exact: true }).click();
     await expect.poll(source).toBe('## Een kop');
     // Move the caret off the line: the marker is only shown on the construct
@@ -166,14 +169,14 @@ test('typed markdown link is sent as clean markdown; toolbar + Cmd/Ctrl+K work',
     //    is in.
     await replyEditor.click();
     await page.keyboard.press('ControlOrMeta+KeyK');
-    const urlField = dialog.getByLabel('URL');
+    const urlField = opened.getByLabel('URL');
     await expect(urlField).toBeVisible();
     await expect(urlField).toHaveValue('https://example.com');
     await page.keyboard.press('Escape');
     await expect(urlField).toBeHidden();
 
     // 6. Send -> the outgoing message is clean markdown, not escaped.
-    await dialog.getByRole('button', { name: 'Verzend' }).click();
+    await opened.getByRole('button', { name: 'Verzend' }).click();
     await expect.poll(() => sentMessage, { timeout: 15_000 }).not.toBeNull();
     expect(sentMessage).toBe('[Klik hier](https://example.com)');
     expect(sentMessage).not.toContain('\\[');
@@ -187,8 +190,8 @@ test('typed markdown link is sent as clean markdown; toolbar + Cmd/Ctrl+K work',
  */
 test('a click on the composer padding puts the caret where you clicked', async ({ page }) => {
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'caret');
-  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const opened = await seedCardAndOpenComposer(page, 'caret');
+  const editor = opened.locator('waggle-text-editor[accessible-label="Antwoord"]');
 
   await editor.locator('.cm-content').click();
   await page.keyboard.type('regel een');
@@ -197,7 +200,7 @@ test('a click on the composer padding puts the caret where you clicked', async (
   // Caret back to the very start, so a restore-the-old-caret focus is visible.
   await page.keyboard.press('ControlOrMeta+Home');
 
-  const box = dialog.locator('.field-box').first();
+  const box = opened.locator('.field-box').first();
   const lastLine = editor.locator('.cm-line').last();
   const target = await lastLine.boundingBox();
   const boxBox = await box.boundingBox();
@@ -220,9 +223,9 @@ test('a click on the composer padding puts the caret where you clicked', async (
  */
 test('a Mattermost composer refuses the notes-only marks, notes accept them', async ({ page }) => {
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'marks');
+  const opened = await seedCardAndOpenComposer(page, 'marks');
 
-  const reply = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const reply = opened.locator('waggle-text-editor[accessible-label="Antwoord"]');
   await reply.locator('.cm-content').click();
   await page.keyboard.type('belangrijk');
   await reply.evaluate((el: Element) => {
@@ -232,10 +235,10 @@ test('a Mattermost composer refuses the notes-only marks, notes accept them', as
     .poll(() => reply.evaluate((el: Element) => (el as { value?: string }).value ?? ''))
     .toBe('belangrijk');
   // No button for it either.
-  await expect(dialog.locator('[data-testid="fmt-underline"]')).toHaveCount(0);
+  await expect(opened.locator('[data-testid="fmt-underline"]')).toHaveCount(0);
 
-  await dialog.getByRole('button', { name: /toon mijn notities/i }).click();
-  const notes = dialog.locator('waggle-text-editor[accessible-label="Notities"]');
+  await opened.getByRole('button', { name: /toon mijn notities/i }).click();
+  const notes = opened.locator('waggle-text-editor[accessible-label="Notities"]');
   await notes.locator('.cm-content').click();
   await page.keyboard.type('belangrijk');
   // With a collapsed caret a mark toggle inserts an empty pair, the way bold
@@ -247,7 +250,7 @@ test('a Mattermost composer refuses the notes-only marks, notes accept them', as
   await expect
     .poll(() => notes.evaluate((el: Element) => (el as { value?: string }).value ?? ''))
     .toBe('<u>belangrijk</u>');
-  await expect(dialog.locator('[data-testid="fmt-underline"]')).toHaveCount(1);
+  await expect(opened.locator('[data-testid="fmt-underline"]')).toHaveCount(1);
 
   // The tags show while you are in the pair, and hide once focus leaves the text.
   const line = notes.locator('.cm-line').first();
@@ -261,8 +264,8 @@ test('a Mattermost composer refuses the notes-only marks, notes accept them', as
 /** Mattermost does not render `==`, so the editor must not show it as a highlight. */
 test('== stays plain text in the composer', async ({ page }) => {
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'equals');
-  const reply = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const opened = await seedCardAndOpenComposer(page, 'equals');
+  const reply = opened.locator('waggle-text-editor[accessible-label="Antwoord"]');
   await reply.locator('.cm-content').click();
   await page.keyboard.type('dit ==blijft== staan');
   await page.keyboard.press('Enter');
@@ -273,14 +276,13 @@ test('== stays plain text in the composer', async ({ page }) => {
  * The typing surface is capped so the toolbar stays next to the text, and the
  * cap follows the room available rather than a fixed height. Measured under the
  * old fixed 24rem: the toolbar 168px below the fold in the new-message window at
- * 560px tall, and here a 451px composer inside the 388px this dialog can show.
- * The 480px viewport is deliberate - at 560 the card modal still just fits.
+ * 560px tall, and on the page of a message in one of 480px.
  */
-test('a long draft never pushes the toolbar out of the dialog', async ({ page }) => {
+test('a long draft never pushes the toolbar out of view', async ({ page }) => {
   await login(page);
   await page.setViewportSize({ width: 1200, height: 480 });
-  const dialog = await seedCardAndOpenComposer(page, 'height');
-  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const opened = await seedCardAndOpenComposer(page, 'height');
+  const editor = opened.locator('waggle-text-editor[accessible-label="Antwoord"]');
 
   await editor.evaluate((el: Element) => {
     (el as { value?: string }).value = Array.from(
@@ -291,20 +293,17 @@ test('a long draft never pushes the toolbar out of the dialog', async ({ page })
   const fits = await editor.evaluate((el: Element) => {
     const box = el.closest('.field-box') as HTMLElement;
     const scroll = el.parentElement!.parentElement as HTMLElement;
-    // Modal.vue makes the dialog body the single scroll region.
-    let body: HTMLElement | null = box.parentElement;
-    while (body && getComputedStyle(body).overflowY !== 'auto') body = body.parentElement;
-    if (!body) throw new Error('no scroll region found');
+    const bar = el.closest('nldd-page')!.querySelector(':scope > [slot="header"]')!;
     return {
       composer: Math.round(box.getBoundingClientRect().height),
-      visible: body.clientHeight,
+      visible: window.innerHeight - Math.round(bar.getBoundingClientRect().bottom),
       capBinds: scroll.scrollHeight > scroll.clientHeight + 1,
     };
   });
 
   // Text and toolbar visible at once: the composer fits the room it has.
   expect(fits.composer,
-    `composer ${fits.composer}px does not fit the ${fits.visible}px the dialog shows`)
+    `composer ${fits.composer}px does not fit the ${fits.visible}px the page shows`)
     .toBeLessThanOrEqual(fits.visible);
   expect(fits.capBinds, 'the cap never engaged, so the fit above proves nothing').toBe(true);
 });
@@ -317,8 +316,8 @@ test('a long draft never pushes the toolbar out of the dialog', async ({ page })
  */
 test('the browser-owned indent keys cannot corrupt the markdown', async ({ page }) => {
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'indent');
-  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const opened = await seedCardAndOpenComposer(page, 'indent');
+  const editor = opened.locator('waggle-text-editor[accessible-label="Antwoord"]');
   const source = () => editor.evaluate((el: Element) => (el as { value?: string }).value ?? '');
 
   await editor.locator('.cm-content').click();
@@ -335,11 +334,11 @@ test('the browser-owned indent keys cannot corrupt the markdown', async ({ page 
  */
 test('the toolbar nests and un-nests a list item', async ({ page }) => {
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'toolbar-indent');
-  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const opened = await seedCardAndOpenComposer(page, 'toolbar-indent');
+  const editor = opened.locator('waggle-text-editor[accessible-label="Antwoord"]');
   const source = () => editor.evaluate((el: Element) => (el as { value?: string }).value ?? '');
-  const indent = dialog.locator('[data-testid="fmt-indent"]');
-  const outdent = dialog.locator('[data-testid="fmt-outdent"]');
+  const indent = opened.locator('[data-testid="fmt-indent"]');
+  const outdent = opened.locator('[data-testid="fmt-outdent"]');
 
   // toBeDisabled() only understands native controls, and these are custom
   // elements: the host carries the attribute but Playwright reads it as enabled.
@@ -368,8 +367,8 @@ test('the toolbar nests and un-nests a list item', async ({ page }) => {
  */
 test('the open-link badge is one Tab away from the editor', async ({ page }) => {
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'badge-tab');
-  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const opened = await seedCardAndOpenComposer(page, 'badge-tab');
+  const editor = opened.locator('waggle-text-editor[accessible-label="Antwoord"]');
 
   await editor.locator('.cm-content').click();
   await page.keyboard.type('[docs](https://voorbeeld.nl)');
@@ -397,8 +396,8 @@ test('the open-link badge is one Tab away from the editor', async ({ page }) => 
  */
 test('a double-click selects the word under it', async ({ page }) => {
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'dblclick');
-  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const opened = await seedCardAndOpenComposer(page, 'dblclick');
+  const editor = opened.locator('waggle-text-editor[accessible-label="Antwoord"]');
 
   await editor.locator('.cm-content').click();
   await page.keyboard.type('dubbelklik op dit woord alsjeblieft');
@@ -417,8 +416,8 @@ test('a double-click selects the word under it', async ({ page }) => {
  */
 test('Escape peels one layer per press and never traps the keyboard', async ({ page }) => {
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'escape');
-  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const opened = await seedCardAndOpenComposer(page, 'escape');
+  const editor = opened.locator('waggle-text-editor[accessible-label="Antwoord"]');
   const editable = editor.locator('.cm-content');
 
   const focusIsInEditor = () =>
@@ -427,22 +426,22 @@ test('Escape peels one layer per press and never traps the keyboard', async ({ p
   // Layer 1: the link bar. Escape closes it and puts the caret back.
   await editable.click();
   await page.keyboard.press('ControlOrMeta+KeyK');
-  await expect(dialog.getByLabel('URL')).toBeVisible();
+  await expect(opened.getByLabel('URL')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(dialog.getByLabel('URL')).toBeHidden();
-  await expect(dialog).toBeVisible();
+  await expect(opened.getByLabel('URL')).toBeHidden();
+  await expect(opened).toBeVisible();
   expect(await focusIsInEditor(), 'closing the link bar dropped focus out of the editor').toBe(true);
 
   // Layer 2: Escape leaves the field. On a list or code line Tab indents instead
   // of moving focus, so without this the editor is a keyboard trap there.
   await page.keyboard.press('Escape');
-  await expect(dialog).toBeVisible();
+  await expect(opened).toBeVisible();
   expect(await focusIsInEditor(), 'Escape did not release the editor').toBe(false);
-  await expect(dialog.locator('[data-testid="fmt-heading"]')).toBeFocused();
+  await expect(opened.locator('[data-testid="fmt-heading"]')).toBeFocused();
 
   // Layer 3: outside the editor, Escape closes the card as it always did.
   await page.keyboard.press('Escape');
-  await expect(dialog).toHaveCount(0);
+  await expect(opened).toHaveCount(0);
 });
 
 /**
@@ -452,8 +451,8 @@ test('Escape peels one layer per press and never traps the keyboard', async ({ p
  */
 test('Tab nests a list item and still leaves the field from a paragraph', async ({ page }) => {
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'tab-indent');
-  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const opened = await seedCardAndOpenComposer(page, 'tab-indent');
+  const editor = opened.locator('waggle-text-editor[accessible-label="Antwoord"]');
   const source = () => editor.evaluate((el: Element) => (el as { value?: string }).value ?? '');
 
   await editor.locator('.cm-content').click();
@@ -471,7 +470,7 @@ test('Tab nests a list item and still leaves the field from a paragraph', async 
   await page.keyboard.type('gewoon een zin');
   await page.keyboard.press('Tab');
   await expect.poll(source).toBe('gewoon een zin');
-  await expect(dialog.locator('[data-testid="fmt-heading"]')).toBeFocused();
+  await expect(opened.locator('[data-testid="fmt-heading"]')).toBeFocused();
 });
 
 /**
@@ -480,8 +479,8 @@ test('Tab nests a list item and still leaves the field from a paragraph', async 
  */
 test('Tab indents inside a code fence but never the fence itself', async ({ page }) => {
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'code-indent');
-  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const opened = await seedCardAndOpenComposer(page, 'code-indent');
+  const editor = opened.locator('waggle-text-editor[accessible-label="Antwoord"]');
   const source = () => editor.evaluate((el: Element) => (el as { value?: string }).value ?? '');
 
   await editor.locator('.cm-content').click();
@@ -494,7 +493,7 @@ test('Tab indents inside a code fence but never the fence itself', async ({ page
 
   // Nothing left to remove: Shift+Tab is the way back out rather than a no-op.
   await page.keyboard.press('Shift+Tab');
-  await expect(dialog.locator('[data-testid="fmt-heading"]')).not.toBeFocused();
+  await expect(opened.locator('[data-testid="fmt-heading"]')).not.toBeFocused();
   expect(
     await editor.evaluate(
       (el: Element) => el.shadowRoot?.activeElement?.classList.contains('cm-content') ?? false,
@@ -506,13 +505,13 @@ test('Tab indents inside a code fence but never the fence itself', async ({ page
   await page.keyboard.press('ControlOrMeta+Home');
   await page.keyboard.press('Tab');
   await expect.poll(source).toBe('```\nimport test');
-  await expect(dialog.locator('[data-testid="fmt-heading"]')).toBeFocused();
+  await expect(opened.locator('[data-testid="fmt-heading"]')).toBeFocused();
 });
 
 test('finds an emoji by its Dutch name and sends the emoji itself', async ({ page }) => {
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'dutch-emoji');
-  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const opened = await seedCardAndOpenComposer(page, 'dutch-emoji');
+  const editor = opened.locator('waggle-text-editor[accessible-label="Antwoord"]');
   const source = () => editor.evaluate((el: Element) => (el as { value?: string }).value ?? '');
 
   await editor.locator('.cm-content').click();
@@ -520,7 +519,7 @@ test('finds an emoji by its Dutch name and sends the emoji itself', async ({ pag
   await expect(async () => {
     await page.keyboard.press('ControlOrMeta+KeyA');
     await page.keyboard.type('Top :bedankt');
-    await expect(dialog.getByRole('option').first()).toContainText('pray', { timeout: 1_000 });
+    await expect(opened.getByRole('option').first()).toContainText('pray', { timeout: 1_000 });
   }).toPass();
   await letTypeaheadTakeKeys(page);
   await page.keyboard.press('Enter');
@@ -534,17 +533,17 @@ test('finds an emoji by its Dutch name and sends the emoji itself', async ({ pag
  */
 test('no emoji typeahead inside a code block', async ({ page }) => {
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'code-emoji');
-  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const opened = await seedCardAndOpenComposer(page, 'code-emoji');
+  const editor = opened.locator('waggle-text-editor[accessible-label="Antwoord"]');
   const source = () => editor.evaluate((el: Element) => (el as { value?: string }).value ?? '');
 
   await editor.locator('.cm-content').click();
   await page.keyboard.type('let x = 1 :smi');
-  await expect(dialog.getByRole('listbox')).toBeVisible();
+  await expect(opened.getByRole('listbox')).toBeVisible();
 
   await page.keyboard.press('ControlOrMeta+KeyA');
   await page.keyboard.type('```\nlet x = 1 :smi');
-  await expect(dialog.getByRole('listbox')).toBeHidden();
+  await expect(opened.getByRole('listbox')).toBeHidden();
 
   await page.keyboard.press('Tab');
   await expect.poll(source).toBe('```\n  let x = 1 :smi');
@@ -552,8 +551,8 @@ test('no emoji typeahead inside a code block', async ({ page }) => {
 
 test('a smiley stays as typed inside a code block', async ({ page }) => {
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'code-kaomoji');
-  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const opened = await seedCardAndOpenComposer(page, 'code-kaomoji');
+  const editor = opened.locator('waggle-text-editor[accessible-label="Antwoord"]');
   const source = () => editor.evaluate((el: Element) => (el as { value?: string }).value ?? '');
 
   await editor.locator('.cm-content').click();
@@ -572,8 +571,8 @@ test('a smiley stays as typed inside a code block', async ({ page }) => {
  */
 test('a code block keeps its language as a label once its fences are hidden', async ({ page }) => {
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'fence-label');
-  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const opened = await seedCardAndOpenComposer(page, 'fence-label');
+  const editor = opened.locator('waggle-text-editor[accessible-label="Antwoord"]');
 
   const head = () =>
     editor.evaluate((el: Element) => {
@@ -600,8 +599,8 @@ test('a code block keeps its language as a label once its fences are hidden', as
  */
 test('every line of a code block is reachable with the arrow keys', async ({ page }) => {
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'fence-nav');
-  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const opened = await seedCardAndOpenComposer(page, 'fence-nav');
+  const editor = opened.locator('waggle-text-editor[accessible-label="Antwoord"]');
 
   const caretLine = () =>
     editor.evaluate((el: Element) => {
@@ -631,13 +630,13 @@ test('every line of a code block is reachable with the arrow keys', async ({ pag
  */
 test('link, bijlage and emoji stay reachable at every composer width', async ({ page }) => {
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'widths');
-  const toolbar = dialog.locator('[role="toolbar"][aria-label="Opmaak"]');
+  const opened = await seedCardAndOpenComposer(page, 'widths');
+  const toolbar = opened.locator('[role="toolbar"][aria-label="Opmaak"]');
   await expect(toolbar).toBeVisible();
 
   // The container query keys on the toolbar slot, not the viewport, so drive it
   // directly - the alternative is guessing which viewport yields which slot.
-  const slot = dialog.locator('.composer-toolbar-slot');
+  const slot = opened.locator('.composer-toolbar-slot');
   for (const width of [700, 576, 500, 460, 400, 320]) {
     await slot.evaluate((el: HTMLElement, w: number) => {
       el.style.width = `${w}px`;
@@ -673,10 +672,11 @@ test('link, bijlage and emoji stay reachable at every composer width', async ({ 
  */
 test('the emoji list and the picker stay on screen when the page is scrolled', async ({ page }) => {
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'popup-place');
-  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const opened = await seedCardAndOpenComposer(page, 'popup-place', 'Een regel.\n\n'.repeat(20));
+  const editor = opened.locator('waggle-text-editor[accessible-label="Antwoord"]');
 
-  await scrollPageTo(page, 400);
+  await expect(editor).toBeVisible();
+  await scrollPageToEnd(page);
   const scrolled = Math.round(await scrollTop(page));
   expect(scrolled, 'the page did not scroll, so this test cannot see the bug').toBeGreaterThan(0);
 
@@ -693,9 +693,9 @@ test('the emoji list and the picker stay on screen when the page is scrolled', a
 
   await editor.locator('.cm-content').click();
   await page.keyboard.type('hoi :smi');
-  await expect(dialog.getByRole('listbox')).toBeVisible();
+  await expect(opened.getByRole('listbox')).toBeVisible();
   // The list lives in the editor's shadow root, out of reach of querySelector.
-  const pop = await dialog.getByRole('listbox').boundingBox();
+  const pop = await opened.getByRole('listbox').boundingBox();
   const viewport = page.viewportSize();
   if (!pop || !viewport) throw new Error('no layout');
   expect(
@@ -713,8 +713,8 @@ test('the emoji list and the picker stay on screen when the page is scrolled', a
   expect(Math.round(pop.y - caretBottom), 'the suggestion list is not under the caret').toBeLessThan(20);
 
   await page.keyboard.press('Escape');
-  await dialog.locator('[data-testid="fmt-emoji"]').click();
-  await expect(dialog.getByRole('dialog', { name: 'Emoji kiezen' })).toBeVisible();
+  await opened.locator('[data-testid="fmt-emoji"]').click();
+  await expect(opened.getByRole('dialog', { name: 'Emoji kiezen' })).toBeVisible();
   const picker = await onScreen('[class*="_emojiPop_"]');
   expect(picker?.fits, `picker ${picker?.rect}`).toBe(true);
 
@@ -729,19 +729,16 @@ test('the emoji list and the picker stay on screen when the page is scrolled', a
 /**
  * `r` puts the caret in the reply field. On a long card that field is far below
  * the fold, and focus alone does not move the page - CodeMirror scrolls its own
- * inner scroller, not the dialog's. Measured before the fix: focused, and at
- * y=1641 in an 801px window.
+ * inner scroller, not the page's.
  */
 test('r scrolls the reply field into view on a long card', async ({ page }) => {
   await login(page);
   const long = Array.from({ length: 60 }, (_, i) => `Regel ${i} van een lang bericht.`).join('\n\n');
-  const dialog = await seedCardAndOpenComposer(page, 'reply-scroll', long);
-  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const opened = await seedCardAndOpenComposer(page, 'reply-scroll', long);
+  const editor = opened.locator('waggle-text-editor[accessible-label="Antwoord"]');
 
   // Back to the top of the card, the way it opens.
-  await page.evaluate(() =>
-    document.querySelector('nldd-window')?.shadowRoot?.querySelector('dialog')?.scrollTo(0, 0),
-  );
+  await scrollPageTo(page, 0);
   const before = await editor.evaluate((el: Element) => el.getBoundingClientRect().top);
   expect(before, 'the seeded card is too short for this test to mean anything').toBeGreaterThan(
     await page.evaluate(() => window.innerHeight),
@@ -769,19 +766,19 @@ test('r scrolls the reply field into view on a long card', async ({ page }) => {
  */
 test('Escape closes the link bar from its buttons too', async ({ page }) => {
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'linkbar-escape');
-  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const opened = await seedCardAndOpenComposer(page, 'linkbar-escape');
+  const editor = opened.locator('waggle-text-editor[accessible-label="Antwoord"]');
 
   await editor.locator('.cm-content').click();
   await page.keyboard.press('ControlOrMeta+KeyK');
-  await expect(dialog.getByLabel('URL')).toBeVisible();
+  await expect(opened.getByLabel('URL')).toBeVisible();
 
   await page.keyboard.press('Tab');
-  await expect(dialog.locator('[data-testid="linkbar-apply"]')).toBeFocused();
+  await expect(opened.locator('[data-testid="linkbar-apply"]')).toBeFocused();
 
   await page.keyboard.press('Escape');
-  await expect(dialog.getByLabel('URL')).toBeHidden();
-  await expect(dialog).toBeVisible();
+  await expect(opened.getByLabel('URL')).toBeHidden();
+  await expect(opened).toBeVisible();
 });
 
 /**
@@ -792,8 +789,8 @@ test('Escape closes the link bar from its buttons too', async ({ page }) => {
  */
 test('the list and quote buttons work on an empty line', async ({ page }) => {
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'blank-line-format');
-  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const opened = await seedCardAndOpenComposer(page, 'blank-line-format');
+  const editor = opened.locator('waggle-text-editor[accessible-label="Antwoord"]');
   const source = () => editor.evaluate((el: Element) => (el as { value?: string }).value ?? '');
 
   for (const [testid, marker] of [
@@ -807,7 +804,7 @@ test('the list and quote buttons work on an empty line', async ({ page }) => {
     await page.keyboard.press('Backspace');
     await expect.poll(source).toBe('');
 
-    await dialog.locator(`[data-testid="${testid}"]`).click();
+    await opened.locator(`[data-testid="${testid}"]`).click();
     await expect.poll(source, { message: `${testid} did nothing` }).toBe(marker);
 
     // And the caret is behind the marker, ready to type.
@@ -816,7 +813,7 @@ test('the list and quote buttons work on an empty line', async ({ page }) => {
 
     // The second click still goes to the design system's own toggle: the line
     // is no longer blank, so the shortcut above must not claim it.
-    await dialog.locator(`[data-testid="${testid}"]`).click();
+    await opened.locator(`[data-testid="${testid}"]`).click();
     await expect.poll(source).toBe('tekst');
   }
 });
@@ -829,10 +826,10 @@ test('the list and quote buttons work on an empty line', async ({ page }) => {
  */
 test('the line-marker buttons switch and toggle off', async ({ page }) => {
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'marker-switch');
-  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const opened = await seedCardAndOpenComposer(page, 'marker-switch');
+  const editor = opened.locator('waggle-text-editor[accessible-label="Antwoord"]');
   const source = () => editor.evaluate((el: Element) => (el as { value?: string }).value ?? '');
-  const press = (id: string) => dialog.locator(`[data-testid="${id}"]`).click();
+  const press = (id: string) => opened.locator(`[data-testid="${id}"]`).click();
 
   const clear = async () => {
     await editor.locator('.cm-content').click();
@@ -882,8 +879,8 @@ test('the line-marker buttons switch and toggle off', async ({ page }) => {
  */
 test('the reply composer offers a paperclip', async ({ page }) => {
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'attach-button');
-  const toolbar = dialog.locator('[role="toolbar"][aria-label="Opmaak"]');
+  const opened = await seedCardAndOpenComposer(page, 'attach-button');
+  const toolbar = opened.locator('[role="toolbar"][aria-label="Opmaak"]');
   await expect(toolbar.locator('[data-testid="fmt-attach"]')).toBeVisible();
 });
 
@@ -891,8 +888,8 @@ test('the composer spell-checks prose but not code, and follows the setting', as
   await login(page);
   const settings = await (await page.context().request.get('/api/settings')).json();
   expect(settings.spellcheck_enabled).toBe(true);
-  const dialog = await seedCardAndOpenComposer(page, 'spellcheck');
-  const content = dialog.locator('waggle-text-editor .cm-content');
+  const opened = await seedCardAndOpenComposer(page, 'spellcheck');
+  const content = opened.locator('waggle-text-editor .cm-content');
 
   await expect(content).toHaveAttribute('spellcheck', 'true');
   // NLDD's choice since 0.8.94: autocorrect and autocapitalize follow the
@@ -909,7 +906,7 @@ test('the composer spell-checks prose but not code, and follows the setting', as
     const cardId = await findCardIdBySourceId(request, `e2e-src-spellcheck-${process.pid}`);
     await page.goto('/leeslijst');
     await page.locator(`nldd-card[data-card-id="${cardId}"]`).click();
-    const off = page.locator('nldd-window waggle-text-editor .cm-content');
+    const off = messagePage(page).locator('waggle-text-editor .cm-content');
     await expect(off).toHaveAttribute('spellcheck', 'false');
     await expect(off).toHaveAttribute('autocorrect', 'on');
     await off.click();

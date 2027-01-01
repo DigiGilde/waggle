@@ -11,6 +11,16 @@ vi.mock('../PageShell.vue', () => ({
   },
 }));
 
+vi.mock('./CardPage.vue', () => ({
+  default: {
+    name: 'CardPage',
+    props: ['cardId', 'parent', 'hiddenPanels', 'sheetPanel', 'previous', 'next', 'tourStep'],
+    emits: ['step', 'tourClose'],
+    template: '<div slot="main"><slot /></div>',
+  },
+}));
+
+import type { CardContentLookup } from '../../api/cardContent';
 import { installDocumentTitle } from '../../lib/documentTitle';
 import { hidePanel, PANEL_NAME, type PanelId } from '../../stores/hiddenPanels';
 import { setSideBySide } from '../../stores/menuPanel';
@@ -24,7 +34,13 @@ const MENU = 249;
 const BOTH = 248 + 1 + 721;
 
 const doeNu = { started_at: '2026-01-01T00:00:00Z', completed_at: null, bubble_up_at: null, is_bubbled: false, position: 1 };
-const CARDS = [{ ...doeNu, id: 'a' }, { ...doeNu, id: 'b' }] as Card[];
+const CARDS = ['a', 'b'].map((id, i) => ({
+  ...doeNu, id, position: -i, account_id: 'acc', source_data: { channel_name: 'algemeen' },
+})) as Card[];
+const CONTENT = {
+  content: (id: string) => ({ message: `bericht ${id}`, author_display_name: id.toUpperCase(), attachments: [] }),
+  isMissing: () => false,
+} as unknown as CardContentLookup;
 const DOE_NU = sectionBySlug(nogTeDoenCardListConfig, '');
 const BACKLOG = sectionBySlug(nogTeDoenCardListConfig, 'backlog');
 
@@ -34,7 +50,7 @@ let measure: (width: number) => Promise<void>;
 async function mountPanes(props: Record<string, unknown> = {}, path = '/nog-te-doen') {
   await router.push(path);
   return mount(CategoryPanes, {
-    props: { title: 'Nog te doen', config: nogTeDoenCardListConfig, category: DOE_NU, cards: CARDS, ...props },
+    props: { title: 'Nog te doen', config: nogTeDoenCardListConfig, category: DOE_NU, cards: CARDS, content: CONTENT, query: '', ...props },
     slots: { default: '<p>de kaarten</p>' },
     attachTo: document.body,
     global: { plugins: [router] },
@@ -46,6 +62,8 @@ const panel = (panes: Panes) => panes.find('nldd-page[slot="primary-sidebar"]');
 const rows = (panes: Panes) =>
   panes.findAll('nldd-list-item').map((row) => row.findAll('nldd-text-cell').map((c) => c.attributes('text')).join(' '));
 const shell = (panes: Panes) => panes.getComponent({ name: 'PageShell' }).props();
+const messages = (panes: Panes) => panes.find('nldd-page[slot="secondary-sidebar"]');
+const cardPage = (panes: Panes) => panes.getComponent({ name: 'CardPage' });
 const buttonsIn = (panes: Panes) =>
   panel(panes).findAll('[data-panel-button]').map((b) => b.attributes('data-panel-button'));
 
@@ -60,6 +78,7 @@ describe('CategoryPanes', () => {
       history: createMemoryHistory(),
       routes: [
         { path: '/nog-te-doen/:category?', name: 'nog-te-doen', component: { template: '<i />' }, meta: { title: 'Nog te doen' } },
+        { path: '/nog-te-doen/:category/:cardId', name: 'nog-te-doen-message', component: { template: '<i />' }, meta: { title: 'Bericht - Nog te doen', parent: 'nog-te-doen' } },
         { path: '/leeslijst/:category?', name: 'reading-list', component: { template: '<i />' } },
         { path: '/', component: { template: '<i />' } },
       ],
@@ -174,6 +193,98 @@ describe('CategoryPanes', () => {
     hidePanel('categories', true);
     await nextTick();
     expect(shell(panes).hiddenPanels).toEqual(['menu', 'categories']);
+  });
+
+  describe('with a message open', () => {
+    const WIDE = 248 + 1 + 320 + 1 + 480;
+    const open = (props: Record<string, unknown> = {}) =>
+      mountPanes({ openId: 'a', ...props }, '/nog-te-doen/doe-nu/a');
+
+    it('shows that, with the other messages of the category beside it', async () => {
+      const panes = await open();
+      await measure(WIDE);
+      expect(panes.findComponent({ name: 'PageShell' }).exists()).toBe(false);
+      expect(panel(panes).exists()).toBe(true);
+      expect(messages(panes).findAll('nldd-list-item').map((row) => row.attributes('href')))
+        .toEqual(['/nog-te-doen/doe-nu/a', '/nog-te-doen/doe-nu/b']);
+      expect(messages(panes).findAll('nldd-list-item[current]')).toHaveLength(1);
+      expect(cardPage(panes).props()).toMatchObject({
+        cardId: 'a', parent: { text: 'Doe nu', to: { name: 'nog-te-doen' } }, previous: undefined, next: 'b',
+      });
+    });
+
+    it('gives up the categories first, and then the messages', async () => {
+      const panes = await open();
+      await measure(WIDE - 1);
+      expect([panel(panes).exists(), messages(panes).exists()]).toEqual([false, true]);
+      await measure(320 + 1 + 480 - 1);
+      expect([panel(panes).exists(), messages(panes).exists()]).toEqual([false, false]);
+    });
+
+    it('goes to another one in its place, so that back leads to the list', async () => {
+      const panes = await open();
+      const replace = vi.spyOn(router, 'replace');
+      cardPage(panes).vm.$emit('step', 'b');
+      await flushPromises();
+      expect(replace).toHaveBeenCalledOnce();
+      expect(router.currentRoute.value.path).toBe('/nog-te-doen/doe-nu/b');
+      await panes.setProps({ openId: 'b' });
+      expect(cardPage(panes).props()).toMatchObject({ cardId: 'b', previous: 'a', next: undefined });
+    });
+
+    it('goes through what the list is narrowed down to', async () => {
+      const panes = await open({ query: 'bericht a' });
+      expect(messages(panes).findAll('nldd-list-item')).toHaveLength(1);
+      expect(cardPage(panes).props('next')).toBeUndefined();
+    });
+
+    it('has none before or after one that is not in the category', async () => {
+      const panes = await open({ openId: 'weg' });
+      expect(cardPage(panes).props()).toMatchObject({ previous: undefined, next: undefined });
+    });
+
+    it('leads back to the list from its category', async () => {
+      const panes = await open();
+      await measure(WIDE);
+      await panel(panes).get('nldd-list-item[href="/nog-te-doen"]').trigger('click');
+      await flushPromises();
+      expect(router.currentRoute.value.path).toBe('/nog-te-doen');
+    });
+
+    it('has the categories over it only where the menu is not beside it', async () => {
+      const panes = await open();
+      await measure(WIDE - 1);
+      expect(cardPage(panes).props('sheetPanel')).toBeUndefined();
+      setSideBySide(false);
+      await nextTick();
+      expect(cardPage(panes).props('sheetPanel')).toBe('categories');
+    });
+
+    it('leads back to the list from its category over the page', async () => {
+      setSideBySide(false);
+      mount(TestSheet, { global: { plugins: [router] } });
+      await open();
+      openSheet('categories');
+      await flushPromises();
+      await click(step().querySelector('nldd-list-item[href="/nog-te-doen"]')!);
+      expect(isSheetOpen.value).toBe(false);
+      expect(router.currentRoute.value.path).toBe('/nog-te-doen');
+    });
+
+    // The sender of the message stays out of the history of the browser.
+    it('leaves the title of the browser tab to the address', async () => {
+      installDocumentTitle(router);
+      await open();
+      await nextTick();
+      expect(document.title).toBe('Bericht - Nog te doen - Waggle');
+    });
+
+    it('passes on the tour', async () => {
+      const panes = await open({ tourStep: 5 });
+      expect(cardPage(panes).props('tourStep')).toBe(5);
+      cardPage(panes).vm.$emit('tourClose', 'dismissed');
+      expect(panes.emitted('tourClose')).toEqual([['dismissed']]);
+    });
   });
 
   describe('without room beside the page', () => {

@@ -37,6 +37,8 @@ const emit = defineEmits<{
   actionsHintClose: [reason: string];
   rowHintClose: [reason: string];
 }>();
+/** What the search narrows the list down to. Kept by the page, for when the reader returns from a message. */
+const query = defineModel<string>('query', { required: true });
 
 // ---------------------------------------------------------------------------
 // Search
@@ -46,8 +48,7 @@ const emit = defineEmits<{
 // word costs one pass over a long list instead of one per letter. SearchRow gets
 // the applied term: binding `input` would re-render the whole list per key.
 const SEARCH_DEBOUNCE_MS = 150;
-const input = ref('');
-const query = ref('');
+const input = ref(query.value);
 let applyTimer: ReturnType<typeof setTimeout> | undefined;
 watch(input, (v) => {
   clearTimeout(applyTimer);

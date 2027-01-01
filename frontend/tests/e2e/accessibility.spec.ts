@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 
 import type { Card, CardList, ChannelPostsResponse, ThreadMessage } from '../../src/types/api';
-import { menu, sheet } from './fixtures/page';
+import { menu, messagePage, sheet } from './fixtures/page';
 import { expect, test } from './fixtures/stack';
 import { ensureCardContentStub } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
@@ -403,17 +403,17 @@ test('cards, Postvak rows and queued posts are clean on axe-core', async ({ page
   expect(await axeViolations(page), 'route /nog-te-doen').toEqual([]);
 
   await card.click();
-  const modal = page.locator('nldd-window');
-  const status = modal.getByRole('group', { name: 'Status' });
+  const opened = messagePage(page);
+  const status = opened.getByRole('group', { name: 'Status' });
   const current = status.getByRole('button', { pressed: true });
   await expect(current).toHaveAccessibleName('Doe nu D');
   await current.focus();
   await expect(current).toBeFocused();
   await expect(status.getByRole('button', { pressed: true })).toHaveCount(1);
-  const notes = modal.getByRole('button', { name: 'Toon mijn notities' });
+  const notes = opened.getByRole('button', { name: 'Toon mijn notities' });
   await expect(notes).toBeVisible();
   await expect(notes).not.toHaveAttribute('aria-pressed', /.*/);
-  expect(await axeViolations(page), 'open card on /nog-te-doen').toEqual([]);
+  expect(await axeViolations(page), 'an open message on /nog-te-doen').toEqual([]);
   await page.keyboard.press('Escape');
 
   await page.goto('/uitgaande-post');

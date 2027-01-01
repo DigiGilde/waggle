@@ -21,6 +21,11 @@ export function mainPage(page: Page): Locator {
   return page.locator('nldd-page[slot="main"]');
 }
 
+/** The page of a saved message, once that is the one on screen. */
+export function messagePage(page: Page): Locator {
+  return mainPage(page).filter({ has: page.getByRole('heading', { level: 1, name: /^Bericht/ }) });
+}
+
 /** What scrolls the page: its own pane beside the menu, the document without. */
 export function scroller(page: Page): Promise<JSHandle<Element>> {
   return mainPage(page).evaluateHandle(

@@ -8,6 +8,7 @@ import os from 'os';
 import path from 'path';
 import { stubCardContent } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
+import { messagePage } from './fixtures/page';
 import { letTypeaheadTakeKeys } from './fixtures/typeahead';
 import type { Locator } from '@playwright/test';
 
@@ -127,16 +128,16 @@ test('~ in reply-composer inserts ~slug in-team and a URL cross-team', async ({ 
     await expect(card).toBeVisible();
     await card.click();
 
-    const dialog = page.locator('nldd-window');
-    await expect(dialog).toBeVisible();
+    const opened = messagePage(page);
+    await expect(opened).toBeVisible();
 
-    const replyEditor = dialog
+    const replyEditor = opened
       .locator('[contenteditable="true"]')
       .filter({ hasNot: page.locator('blockquote') })
       .last();
     await replyEditor.click();
 
-    const dropdown = dialog.getByRole('listbox', { name: 'Suggesties' });
+    const dropdown = opened.getByRole('listbox', { name: 'Suggesties' });
 
     // #1: `~alg` opens the channel list.
     await page.keyboard.type('hoi ~alg');

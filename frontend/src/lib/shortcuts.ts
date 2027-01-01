@@ -10,7 +10,7 @@
 import { computed, ref } from 'vue';
 import type { Router } from 'vue-router';
 
-import { runAction, runOpenBubblePopover, runOpenForReply, runSwitchTrack } from './cardActionBridge';
+import { runAction, runOpenBubblePopover, runOpenForReply, runStep, runSwitchTrack } from './cardActionBridge';
 import { isEditableTarget } from './editableTarget';
 import { openMmLink } from './mmLinks';
 import { altKey, modifierKey } from './platform';
@@ -219,9 +219,8 @@ export const SHORTCUTS: ShortcutDef[] = [
     helpOnly: true,
   },
   // -- geopende kaart ---------------------------------------------------------
-  // Bound in CardDetailsModal.vue, not through the runtime dispatcher below (it
-  // refuses while the modal is open) - these rows are helpOnly documentation of
-  // that component's own listener.
+  // The same keys as above, where they do something else on the page of a
+  // message: CardDetails.vue takes them through cardActionBridge.
   { id: 'kaart.next', keys: ['j'], label: 'Volgende kaart (blijft open)', group: 'kaart', helpOnly: true },
   { id: 'kaart.previous', keys: ['k'], label: 'Vorige kaart (blijft open)', group: 'kaart', helpOnly: true },
   { id: 'kaart.complete', keys: ['v'], label: 'Voltooien / als gelezen markeren, dan volgende kaart', group: 'kaart', helpOnly: true },
@@ -257,10 +256,6 @@ function shortcutDef(id: ShortcutId): ShortcutDef {
   return def;
 }
 
-export function shortcutKey(id: ShortcutId): string {
-  return shortcutDef(id).keys[0];
-}
-
 // Empty for a row that is dead while letter shortcuts are off; NLDD then drops the hint.
 export function shortcutFor(id: ShortcutId): string {
   const def = shortcutDef(id);
@@ -271,17 +266,17 @@ export function shortcutFor(id: ShortcutId): string {
   return def.chord ? `${keyGroupLabel([def.chord])} ${keys}` : keys;
 }
 
-// j/k cold-start: focuses the first card when nothing inside the list has
-// focus yet. Not in SHORTCUTS - the helpOnly j/k rows above already document
-// list navigation, and this is only the entry point into it, not a new
-// binding. Returns false (via focusFirstCardColdStart) when a card already
-// has focus, leaving that keydown to the container's own listener.
-const COLD_START: ShortcutDef[] = [
-  { keys: ['j'], label: '', group: 'item', run: focusFirstCardColdStart },
-  { keys: ['k'], label: '', group: 'item', run: focusFirstCardColdStart },
+// j/k: to the next or previous message on the page of one. In a list they
+// focus the first card when nothing in it has focus yet. Not in SHORTCUTS - the
+// helpOnly j/k rows above document both, and in a list this is only the entry
+// point into what the container's own listener does: focusFirstCardColdStart
+// returns false when a card already has focus, leaving that keydown to it.
+const STEP: ShortcutDef[] = [
+  { keys: ['j'], label: '', group: 'item', run: () => runStep(1) || focusFirstCardColdStart() },
+  { keys: ['k'], label: '', group: 'item', run: () => runStep(-1) || focusFirstCardColdStart() },
 ];
 
-const runtime = [...SHORTCUTS.filter((s) => !s.helpOnly && s.run), ...COLD_START];
+const runtime = [...SHORTCUTS.filter((s) => !s.helpOnly && s.run), ...STEP];
 
 /**
  * One document-level keydown handler for every character-key shortcut.

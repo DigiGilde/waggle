@@ -5,20 +5,17 @@ import { centerInScrollport, holdPosition, mainScroller, pageScroller, pageView,
 /** happy-dom has no layout, so scrollHeight/clientHeight are defined by hand. */
 function box(
   tag: string,
-  over: { overflowY?: string; scrollHeight?: number; clientHeight?: number; rectTop?: number } = {},
+  over: { overflowY?: string; scrollHeight?: number; clientHeight?: number } = {},
 ): HTMLElement {
   const el = document.createElement(tag);
   if (over.overflowY) el.style.overflowY = over.overflowY;
   Object.defineProperty(el, 'scrollHeight', { value: over.scrollHeight ?? 0, configurable: true });
   Object.defineProperty(el, 'clientHeight', { value: over.clientHeight ?? 0, configurable: true });
-  if (over.rectTop !== undefined) {
-    el.getBoundingClientRect = () => ({ top: over.rectTop, height: 0 }) as DOMRect;
-  }
   return el;
 }
 
 /** A scrollport that clamps scrollTop the way a browser does. */
-function clampingBox(over: { scrollHeight: number; clientHeight: number; rectTop: number }): HTMLElement {
+function clampingBox(over: { scrollHeight: number; clientHeight: number }): HTMLElement {
   const el = box('div', { overflowY: 'auto', ...over });
   let top = 0;
   Object.defineProperty(el, 'scrollTop', {
@@ -72,62 +69,45 @@ describe('scrollParent', () => {
 });
 
 describe('centerInScrollport', () => {
-  it('centres the anchor by moving only the scrollport', () => {
-    const port = box('div', { overflowY: 'auto', scrollHeight: 2000, clientHeight: 700, rectTop: 100 });
-    const anchor = box('li');
-    anchor.getBoundingClientRect = () => ({ top: 1000, height: 100 }) as DOMRect;
-    port.append(anchor);
-    document.body.append(port);
-    port.scrollTop = 50;
+  /** Something at 1000 on a page that shows from 100, below its bar, to 800. */
+  function centred(pane: HTMLElement): HTMLElement {
+    pane.getBoundingClientRect = () => ({ bottom: 800 }) as DOMRect;
+    const page = Object.assign(document.createElement('nldd-page'), { scrollTarget: pane });
+    const bar = document.createElement('div');
+    bar.slot = 'header';
+    bar.getBoundingClientRect = () => ({ bottom: 100 }) as DOMRect;
+    const el = box('li');
+    el.getBoundingClientRect = () => ({ top: 1000, bottom: 1100 }) as DOMRect;
+    page.append(bar, el);
+    document.body.append(page);
+    return el;
+  }
 
-    centerInScrollport(anchor);
-
-    // 50 + (1000 - 100) - (700 - 100) / 2
-    expect(port.scrollTop).toBe(650);
+  it('puts the middle of it in the middle of what shows', () => {
+    const pane = box('div', { scrollHeight: 2000, clientHeight: 700 });
+    pane.scrollTop = 50;
+    centerInScrollport(centred(pane));
+    // 50 + 1050 - (100 + 800) / 2
+    expect(pane.scrollTop).toBe(650);
   });
 
-  it('does nothing when there is no scrollport', () => {
-    const anchor = box('li');
-    document.body.append(anchor);
+  it('gets there once a page that is too short has grown', async () => {
+    const pane = clampingBox({ scrollHeight: 700, clientHeight: 700 });
+    centerInScrollport(centred(pane));
+    expect(pane.scrollTop).toBe(0);
 
-    expect(() => centerInScrollport(anchor)).not.toThrow();
+    grow(pane, 2000);
+    await frame();
+    expect(pane.scrollTop).toBe(600);
   });
 
-  // Measured on the built app: one frame before the panel's messages land, the
-  // modal body is exactly as tall as its content. Requiring overflow there means
-  // never centring at all, because nothing asks a second time.
-  it('centres on a scrollport that does not overflow yet', async () => {
-    const port = clampingBox({ scrollHeight: 700, clientHeight: 700, rectTop: 100 });
-    const anchor = box('li');
-    anchor.getBoundingClientRect = () => ({ top: 1000, height: 100 }) as DOMRect;
-    port.append(anchor);
-    document.body.append(port);
-
-    centerInScrollport(anchor);
-    expect(port.scrollTop).toBe(0); // clamped: nothing to scroll yet
-
-    grow(port, 2000);
-    await frame();
-
-    expect(port.scrollTop).toBe(600);
-  });
-
-  it('stops re-asserting once the write lands', async () => {
-    const port = clampingBox({ scrollHeight: 2000, clientHeight: 700, rectTop: 100 });
-    const anchor = box('li');
-    anchor.getBoundingClientRect = () => ({ top: 1000, height: 100 }) as DOMRect;
-    port.append(anchor);
-    document.body.append(port);
-
-    centerInScrollport(anchor);
-    expect(port.scrollTop).toBe(600);
-
+  it('leaves the page alone once it is there', async () => {
+    const pane = clampingBox({ scrollHeight: 2000, clientHeight: 700 });
+    centerInScrollport(centred(pane));
     await frame();
     await frame();
-
-    // A second pass would add the same 600 again, because the stubbed rects do
-    // not move with the scroll.
-    expect(port.scrollTop).toBe(600);
+    // A second pass would add the same 600 again: the stubbed box does not move along.
+    expect(pane.scrollTop).toBe(600);
   });
 });
 

@@ -47,15 +47,3 @@ export function isOverlayOpen(): boolean {
   return stack.value.length > 0
     || document.querySelector('[aria-modal="true"], [data-overlay], dialog[open]') !== null;
 }
-
-/**
- * Whether something is layered above the open Modal the caller itself sits in
- * (so isOverlayOpen() above is unconditionally true): a second dialog on the
- * stack, or a hand-rolled overlay that is not on it (the image lightbox, a
- * time-picker). The DOM query sees only the latter, not a Modal's own
- * shadow-DOM dialog (see isOverlayOpen's comment).
- */
-export function isNestedOverlayOpen(): boolean {
-  return stack.value.length > 1
-    || document.querySelector('[aria-modal="true"], [data-overlay]') !== null;
-}

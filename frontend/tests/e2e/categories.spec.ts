@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 
 import { ensureCardContentStub } from './fixtures/cardContent';
 import { login } from './fixtures/login';
-import { mainPage, menu, panel, sheet } from './fixtures/page';
+import { mainPage, menu, messagePage, panel, sheet } from './fixtures/page';
 import { expect, test } from './fixtures/stack';
 
 const title = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
@@ -103,13 +103,14 @@ test('a card that is done leaves its category, and the numbers follow', async ({
   await expect(mainPage(page).getByText('Bel de leverancier')).toHaveCount(0);
 });
 
-test('back leaves an open card together with its category', async ({ page }) => {
+test('back leaves a message for its category, and then that one', async ({ page }) => {
   await page.goto('/nog-te-doen');
   await category(page, 'Backlog 1').click();
   await mainPage(page).getByText('Ruim de map op').click();
-  await expect(page.locator('nldd-window')).toBeVisible();
+  await expect(messagePage(page)).toBeVisible();
   await page.goBack();
-  await expect(page.locator('nldd-window')).toHaveCount(0);
+  await expect(title(page, 'Backlog')).toBeVisible();
+  await page.goBack();
   await expect(title(page, 'Doe nu')).toBeFocused();
 });
 

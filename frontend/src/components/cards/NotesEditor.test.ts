@@ -140,7 +140,7 @@ describe('NotesEditor', () => {
   });
 
   // The debounce timer dies with the instance, so dropping it would lose what
-  // the user typed - CardDetailsModal remounts this component per card.
+  // the user typed - the page of a card mounts a new one for each.
   it('flushes a pending save on unmount instead of dropping it', async () => {
     const onSave = vi.fn();
     const w = mount(NotesEditor, { props: { value: '', cardId: 'card-A', onSave } });

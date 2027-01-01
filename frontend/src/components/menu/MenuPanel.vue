@@ -7,6 +7,7 @@ import { useAccounts, useLogout } from '../../api/hooks';
 import { useSendProblems } from '../../composables/useSendProblems';
 import { useStatusSummary } from '../../composables/useStatusSummary';
 import { ACTION_ICON, OVERVIEW_ICON, TRACK_ICON } from '../../lib/cardIcons';
+import { pageOf } from '../../lib/messageRoute';
 import { isPlainClick } from '../../lib/plainClick';
 import { useComposer } from '../../stores/composer';
 import { menuHidden } from '../../stores/menuPanel';
@@ -100,7 +101,7 @@ function hrefOf(item: MenuItem): string | undefined {
 }
 
 function isCurrent(item: MenuItem): boolean {
-  return !!item.routes?.includes(String(route.name));
+  return !!item.routes?.includes(pageOf(route));
 }
 
 function act(action: () => void): void {

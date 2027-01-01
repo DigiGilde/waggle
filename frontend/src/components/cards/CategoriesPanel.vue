@@ -22,20 +22,14 @@ defineProps<{
   parent?: { text: string };
   hiddenPanels: PanelId[];
 }>();
-const emit = defineEmits<{
-  back: [];
-  /** Just before it goes there. */
-  pick: [];
-}>();
+const emit = defineEmits<{ back: []; pick: [key: string] }>();
 
 const router = useRouter();
 
 function onClick(e: MouseEvent, row: CategoryRow): void {
   if (!isPlainClick(e)) return;
   e.preventDefault();
-  emit('pick');
-  // Going to where the reader is would take that page to its top.
-  if (!row.current) void router.push(row.to);
+  emit('pick', row.key);
 }
 </script>
 

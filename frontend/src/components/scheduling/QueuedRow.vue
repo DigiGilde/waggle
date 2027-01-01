@@ -4,7 +4,7 @@
 
   Body shows context for the thread the post replies to (channel, author,
   original-message snippet) so the user can identify what they're queued to
-  answer. Clicking the card opens the card modal.
+  answer. Clicking the row opens the card.
 
   Actions, below the message:
     - Edit:       change text, attachments and time in place
@@ -150,6 +150,7 @@ function onCardClick(e: MouseEvent) {
 <template>
   <nldd-card
     :data-state="post.state"
+    :data-row-id="hasCard ? post.id : undefined"
     :background="canRetry ? 'tinted' : 'base'"
     :button="hasCard || undefined"
     :accessible-label="hasCard ? openLabel : undefined"
@@ -209,6 +210,7 @@ function onCardClick(e: MouseEvent) {
       <OwnContentBlock :label="ownContentLabel">
         <ExpandableMessage
           v-if="post.content.trim()"
+          :post-id="post.id"
           :source="post.content"
           :account-id="post.account_id ?? card?.account_id"
         />

@@ -1,9 +1,9 @@
 /**
  * The three read-only overview pages introduced alongside retention:
  * /concept-berichten (drafts), /uitgaande-post (scheduled/sent posts) and
- * /notities (cards with a note). Clicking a row opens the card-details
- * modal on the page itself; the URL stays on the overview page so closing
- * the modal drops you back into the list you were working through.
+ * /notities (cards with a note). Clicking a row opens the message on a page
+ * under that of the overview, so closing it drops you back into the list you
+ * were working through.
  *
  * Seeding: a card cannot be created directly (no POST /api/cards), so each
  * test imports one via POST /api/me/import - the same endpoint the import
@@ -18,6 +18,7 @@ import { expect, test } from './fixtures/stack';
 import type { ScheduledPostList } from '../../src/types/api';
 import { ensureCardContentStub, type CardContentOverrides } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
+import { messagePage } from './fixtures/page';
 
 // The card's own message is served by the content endpoint, not stored with
 // the card, so importing one is two steps: the row, then its content.
@@ -150,17 +151,17 @@ test.describe("Overzichtspagina's", () => {
 
     await row.click();
 
-    // The modal opens on the page itself; the URL must not jump to Nog te doen.
-    const dialog = page.locator('nldd-window');
-    await expect(dialog).toBeVisible();
-    await expect(page).toHaveURL(/\/concept-berichten$/);
+    // The message stays under this overview and does not jump to Nog te doen.
+    const opened = messagePage(page);
+    await expect(opened).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/concept-berichten/${cardId}$`));
     // The message appears twice (a collapsed-thread summary button plus the
     // full body); .first() is enough to prove the right card opened.
-    await expect(dialog.getByText(cardMessage).first()).toBeVisible();
+    await expect(opened.getByText(cardMessage).first()).toBeVisible();
 
-    // Closing the modal returns you to the list you were working through.
+    // Closing it returns you to the list you were working through.
     await page.keyboard.press('Escape');
-    await expect(dialog).toBeHidden();
+    await expect(opened).toBeHidden();
     await expect(page).toHaveURL(/\/concept-berichten$/);
     await expect(row).toBeVisible();
   });
@@ -198,18 +199,19 @@ test.describe("Overzichtspagina's", () => {
     await expect(page.getByRole('heading', { name: 'Antwoord' }).first()).toBeVisible();
 
     // The whole card is one button, laid over the reply text and the rest.
-    await page
+    const row = page
       .locator('nldd-card', { hasText: scheduledContent })
-      .getByRole('button', { name: /^Open kaart/ })
-      .click();
-    // The modal opens on the page itself; the URL must not jump to Nog te doen.
-    const outboxDialog = page.locator('nldd-window');
-    await expect(outboxDialog).toBeVisible();
-    await expect(page).toHaveURL(/\/uitgaande-post$/);
-    await expect(outboxDialog.getByText(cardMessage).first()).toBeVisible();
+      .getByRole('button', { name: /^Open kaart/ });
+    await row.click();
+    // The message stays under this overview and does not jump to Nog te doen.
+    const opened = messagePage(page);
+    await expect(opened).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/uitgaande-post/${cardId}$`));
+    await expect(opened.getByText(cardMessage).first()).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(outboxDialog).toBeHidden();
+    await expect(opened).toBeHidden();
     await expect(page).toHaveURL(/\/uitgaande-post$/);
+    await expect(row).toBeFocused();
 
     const noteContent = `notitie bij deze kaart ${runId}`;
     const noteResp = await page.context().request.put(`/api/cards/${cardId}/notes`, {
@@ -225,14 +227,12 @@ test.describe("Overzichtspagina's", () => {
     await expect(page.getByRole('heading', { name: 'Notitie' }).first()).toBeVisible();
 
     await noteRow.click();
-    // The modal opens on the page itself; the URL must not jump to Nog te doen.
-    const dialog = page.locator('nldd-window');
-    await expect(dialog).toBeVisible();
-    await expect(page).toHaveURL(/\/notities$/);
-    await expect(dialog.getByText(cardMessage).first()).toBeVisible();
+    await expect(opened).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/notities/${cardId}$`));
+    await expect(opened.getByText(cardMessage).first()).toBeVisible();
 
     await page.keyboard.press('Escape');
-    await expect(dialog).toBeHidden();
+    await expect(opened).toBeHidden();
     await expect(page).toHaveURL(/\/notities$/);
     await expect(noteRow).toBeVisible();
   });

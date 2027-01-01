@@ -8,7 +8,7 @@ const { push, logoutMutate, openComposer, openShortcutHelp } = vi.hoisted(() => 
   openComposer: vi.fn(),
   openShortcutHelp: vi.fn(),
 }));
-const route = reactive({ name: 'postvak' });
+const route = reactive<{ name: string; meta: { parent?: string } }>({ name: 'postvak', meta: {} });
 vi.mock('vue-router', () => ({
   useRoute: () => route,
   useRouter: () => ({ push, resolve: ({ name }: { name: string }) => ({ href: `/${name}` }) }),
@@ -57,7 +57,7 @@ enableAutoUnmount(afterEach);
 describe('MenuPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    route.name = 'postvak';
+    Object.assign(route, { name: 'postvak', meta: {} });
     sendProblems.value = 0;
     accounts.value = undefined;
     setSideBySide(true);

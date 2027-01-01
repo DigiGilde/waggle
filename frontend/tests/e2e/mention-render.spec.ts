@@ -13,6 +13,7 @@ import os from 'os';
 import path from 'path';
 import { stubCardContent } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
+import { messagePage } from './fixtures/page';
 
 test('a resolved @-mention opens a profile card; unknown literal; @here recognizable', async ({
   page,
@@ -134,7 +135,7 @@ test('a resolved @-mention opens a profile card; unknown literal; @here recogniz
     await expect(card.locator('[data-mm-user="ghost"]')).toHaveCount(0);
 
     // Clicking the name opens the profile card (not the message link, and
-    // not the card-detail modal - the mention click is isolated).
+    // not the page of the message - the mention click is isolated).
     await rowMention.click();
     const popover = page.getByRole('dialog', { name: 'Profiel van Alice Anderson' });
     await expect(popover).toBeVisible({ timeout: 5_000 });
@@ -147,10 +148,8 @@ test('a resolved @-mention opens a profile card; unknown literal; @here recogniz
       'https://example.com/team1/messages/@alice',
     );
     await expect(mmLink).toHaveAttribute('target', '_blank');
-    // The card-detail modal did not open from the mention click.
-    await expect(
-      page.locator('nldd-window').filter({ hasText: 'Mijn notities' }),
-    ).toHaveCount(0);
+    // The message did not open from the mention click.
+    await expect(messagePage(page)).toHaveCount(0);
 
     // Its close button closes it and focus goes back to the mention, anchored
     // and as a bottom sheet on a phone.
@@ -175,14 +174,12 @@ test('a resolved @-mention opens a profile card; unknown literal; @here recogniz
 
     // Keyboard-operable (WCAG 2.1.1 / EN 301 549): focus the mention and
     // open it with Enter. It must open ONLY the profile card - the Enter
-    // must not also bubble to the card and open the detail modal.
+    // must not also bubble to the card and open the message.
     await rowMention.focus();
     await expect(rowMention).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(popover).toBeVisible();
-    await expect(
-      page.locator('nldd-window').filter({ hasText: 'Mijn notities' }),
-    ).toHaveCount(0);
+    await expect(messagePage(page)).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(popover).toBeHidden();
 
@@ -192,19 +189,17 @@ test('a resolved @-mention opens a profile card; unknown literal; @here recogniz
       page.getByRole('dialog', { name: /Profiel van/ }),
     ).toHaveCount(0);
 
-    // Inside the card-detail modal, Escape closes only the profile card: the
-    // modal's native <dialog> must not take the same key as its close request.
-    // The non-interactive @here click above fell through to the card and
-    // opened its modal.
-    const modal = page.locator('nldd-window').filter({ hasText: 'Mijn notities' });
-    await expect(modal).toBeVisible();
-    const modalMention = modal.locator('button.mm-mention[data-mm-user="alice"]').first();
-    await modalMention.click();
+    // On the page of the message, Escape closes only the profile card. The
+    // non-interactive @here click above fell through to the card and opened it.
+    const opened = messagePage(page);
+    await expect(opened).toBeVisible();
+    const openedMention = opened.locator('button.mm-mention[data-mm-user="alice"]').first();
+    await openedMention.click();
     await expect(popover).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(popover).toBeHidden();
-    await expect(modal).toBeVisible();
-    await expect(modalMention).toBeFocused();
+    await expect(opened).toBeVisible();
+    await expect(openedMention).toBeFocused();
   } finally {
     await fs.unlink(tmpFile).catch(() => undefined);
   }

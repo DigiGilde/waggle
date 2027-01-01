@@ -60,6 +60,20 @@ describe('SearchRow', () => {
     wrapper.unmount();
   });
 
+  // The card that led to the page they come back from gets it (restoreScroll).
+  it('leaves focus alone on a list that was narrowed down before', async () => {
+    useSearchOverlay().open();
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    const { wrapper } = mountRow('notaris');
+    await flushPromises();
+    expect(wrapper.find('nldd-search-field').exists()).toBe(true);
+    expect(focus).not.toHaveBeenCalled();
+    useSearchOverlay().open();
+    await flushPromises();
+    expect(focus).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
+
   it('calls onChange when typing', async () => {
     const overlay = useSearchOverlay();
     const onChange = vi.fn();

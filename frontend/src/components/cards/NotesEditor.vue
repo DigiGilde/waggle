@@ -14,7 +14,7 @@ const props = defineProps<{
   /** Identifies which card a save belongs to. Read from this component's own
    * (frozen-once-unmounted) prop rather than a live parent read, so a save
    * still in flight when the card changes lands on the card it was typed
-   * for - see CardDetailsModal's :key="card.id" on this component. */
+   * for. */
   cardId: string;
   onSave: (cardId: string, markdown: string) => void;
   /** Error message from the last failed save. null/undefined = no problem. */
@@ -72,7 +72,7 @@ watch(
 );
 
 onUnmounted(() => {
-  // The debounce timer dies with this instance (CardDetailsModal stepping to
+  // The debounce timer dies with this instance (the reader going on to
   // another card within the 500ms window) - flush rather than lose the text.
   if (pending !== null) save(draft.value);
 });

@@ -16,6 +16,7 @@ import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
 import { findCardIdBySourceId, login } from './fixtures/login';
+import { messagePage } from './fixtures/page';
 
 // The planning presets depend on the clock ("Vandaag 08:00" only before 08:00,
 // no "Maandag 08:00" on a Sunday), so the planning tests pin it. UTC on both
@@ -98,9 +99,9 @@ async function seedCardAndOpenComposer(page: Page, tag: string) {
   await expect(card).toBeVisible();
   await card.click();
 
-  const dialog = page.locator('nldd-window');
-  await expect(dialog).toBeVisible();
-  return dialog;
+  const opened = messagePage(page);
+  await expect(opened).toBeVisible();
+  return opened;
 }
 
 test('the destination can be reached and picked with the keyboard alone', async ({ page }) => {
@@ -118,8 +119,8 @@ test('the destination can be reached and picked with the keyboard alone', async 
     await route.fulfill({ json: { post_id: 'e2e-post-reply-kb', created_at: Date.now() } });
   });
 
-  const dialog = await seedCardAndOpenComposer(page, 'keyboard');
-  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const opened = await seedCardAndOpenComposer(page, 'keyboard');
+  const editor = opened.locator('waggle-text-editor[accessible-label="Antwoord"]');
 
   await editor.locator('.cm-content').click();
   await page.keyboard.type('met het toetsenbord');
@@ -152,7 +153,7 @@ test('the destination can be reached and picked with the keyboard alone', async 
   await expect(panel).toBeHidden();
   await expect(editor.locator('.cm-content')).toBeFocused();
 
-  const channelPrimary = dialog.getByRole('button', { name: 'Verzend in kanaal' });
+  const channelPrimary = opened.getByRole('button', { name: 'Verzend in kanaal' });
   await expect(channelPrimary).toBeVisible();
   await channelPrimary.click();
 
@@ -174,10 +175,10 @@ test('a reply can be aimed at the channel, and the choice resets per compose', a
     await route.fulfill({ json: { post_id: 'e2e-post-reply', created_at: Date.now() } });
   });
 
-  const dialog = await seedCardAndOpenComposer(page, 'destination');
-  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
-  const primary = dialog.getByRole('button', { name: 'Verzend', exact: true });
-  const chevron = dialog.getByRole('button', { name: 'Bestemming en planning' });
+  const opened = await seedCardAndOpenComposer(page, 'destination');
+  const editor = opened.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const primary = opened.getByRole('button', { name: 'Verzend', exact: true });
+  const chevron = opened.getByRole('button', { name: 'Bestemming en planning' });
 
   // The chevron needs text before it opens ("Schrijf eerst een bericht").
   await editor.locator('.cm-content').click();
@@ -197,31 +198,28 @@ test('a reply can be aimed at the channel, and the choice resets per compose', a
   await expect(panel.getByRole('button', { name: 'Zelf kiezen…' })).toBeVisible();
 
   await channelOption.check();
-  // Escape closes the panel only: the card modal is a native <dialog>, whose
-  // close request survives stopPropagation. A point-in-time snapshot, not
-  // toBeVisible: that matcher polls, so a modal closing a moment later would
-  // still pass.
+  // Escape closes the panel only, not the message under it.
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
-  expect(await dialog.isVisible()).toBe(true);
+  await expect(opened).toBeVisible();
 
   // The primary button carries the choice, so "Verzend" alone is gone.
-  await expect(dialog.getByRole('button', { name: 'Verzend in kanaal' })).toBeVisible();
+  await expect(opened.getByRole('button', { name: 'Verzend in kanaal' })).toBeVisible();
   await expect(primary).toHaveCount(0);
 
-  await dialog.getByRole('button', { name: 'Verzend in kanaal' }).click();
+  await opened.getByRole('button', { name: 'Verzend in kanaal' }).click();
   await expect.poll(() => sentCount, { timeout: 15_000 }).toBe(1);
   expect(sentDestination).toBe('channel');
 
   // A new compose starts back on the thread: posting to a channel by accident
   // is louder than posting to a thread by accident.
-  await dialog
+  await opened
     .getByRole('button', { name: 'Zojuist verzonden, start een nieuw antwoord' })
     .click();
   await editor.locator('.cm-content').click();
   await page.keyboard.type('en nog iets');
   await expect(primary).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Verzend in kanaal' })).toHaveCount(0);
+  await expect(opened.getByRole('button', { name: 'Verzend in kanaal' })).toHaveCount(0);
 
   await primary.click();
   await expect.poll(() => sentCount, { timeout: 15_000 }).toBe(2);
@@ -233,10 +231,10 @@ test('a typed date the field rejects shows why, and cannot be planned', async ({
   // ElementInternals carry the message the popover shows.
   await pinClockToWednesday(page, 12);
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'date-validity');
-  await dialog.locator('waggle-text-editor[accessible-label="Antwoord"] .cm-content').click();
+  const opened = await seedCardAndOpenComposer(page, 'date-validity');
+  await opened.locator('waggle-text-editor[accessible-label="Antwoord"] .cm-content').click();
   await page.keyboard.type('later');
-  await dialog.getByRole('button', { name: 'Bestemming en planning' }).click();
+  await opened.getByRole('button', { name: 'Bestemming en planning' }).click();
   const panel = page.getByRole('dialog', { name: 'Bestemming en planning' });
   await panel.getByRole('button', { name: 'Zelf kiezen…' }).click();
 
@@ -269,11 +267,11 @@ test('Tab stays in the panel, and a typed date survives closing it but starts ov
   await login(page);
   await page.route('**/api/cards/*/reply', (route) =>
     route.fulfill({ json: { post_id: 'e2e-post-reply-kept', created_at: Date.now() } }));
-  const dialog = await seedCardAndOpenComposer(page, 'kept-date');
-  const content = dialog.locator('waggle-text-editor[accessible-label="Antwoord"] .cm-content');
+  const opened = await seedCardAndOpenComposer(page, 'kept-date');
+  const content = opened.locator('waggle-text-editor[accessible-label="Antwoord"] .cm-content');
   await content.click();
   await page.keyboard.type('later');
-  const chevron = dialog.getByRole('button', { name: 'Bestemming en planning' });
+  const chevron = opened.getByRole('button', { name: 'Bestemming en planning' });
   const panel = page.getByRole('dialog', { name: 'Bestemming en planning' });
   const dateInput = panel.locator('nldd-date-field').locator('input').first();
   const openFields = async () => {
@@ -303,8 +301,8 @@ test('Tab stays in the panel, and a typed date survives closing it but starts ov
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
 
-  await dialog.getByRole('button', { name: 'Verzend', exact: true }).click();
-  await dialog
+  await opened.getByRole('button', { name: 'Verzend', exact: true }).click();
+  await opened
     .getByRole('button', { name: 'Zojuist verzonden, start een nieuw antwoord' })
     .click();
   await content.click();
@@ -316,10 +314,10 @@ test('Tab stays in the panel, and a typed date survives closing it but starts ov
 test('a time already past today shows why, also when today is picked second', async ({ page }) => {
   const today = await pinClockToWednesday(page, 12);
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'past-time');
-  await dialog.locator('waggle-text-editor[accessible-label="Antwoord"] .cm-content').click();
+  const opened = await seedCardAndOpenComposer(page, 'past-time');
+  await opened.locator('waggle-text-editor[accessible-label="Antwoord"] .cm-content').click();
   await page.keyboard.type('later');
-  await dialog.getByRole('button', { name: 'Bestemming en planning' }).click();
+  await opened.getByRole('button', { name: 'Bestemming en planning' }).click();
   const panel = page.getByRole('dialog', { name: 'Bestemming en planning' });
   await panel.getByRole('button', { name: 'Zelf kiezen…' }).click();
 
@@ -357,10 +355,10 @@ test('a panel too tall for the window keeps its scroll, so "Zelf kiezen…" stay
   await page.setViewportSize({ width: 1280, height: 400 });
   await pinClockToWednesday(page, 7);
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'early-morning');
-  await dialog.locator('waggle-text-editor[accessible-label="Antwoord"] .cm-content').click();
+  const opened = await seedCardAndOpenComposer(page, 'early-morning');
+  await opened.locator('waggle-text-editor[accessible-label="Antwoord"] .cm-content').click();
   await page.keyboard.type('later');
-  await dialog.getByRole('button', { name: 'Bestemming en planning' }).click();
+  await opened.getByRole('button', { name: 'Bestemming en planning' }).click();
   const panel = page.getByRole('dialog', { name: 'Bestemming en planning' });
   await expect(panel.getByRole('button', { name: 'Vandaag 08:00' })).toBeVisible();
 

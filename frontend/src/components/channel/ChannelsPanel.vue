@@ -1,16 +1,15 @@
 <!-- The channels of one team, or the conversations on one server. -->
 <script setup lang="ts">
-import { computed, nextTick, onMounted, useTemplateRef, watch } from 'vue';
+import { computed, useTemplateRef } from 'vue';
 import { useRouter, type RouteLocationRaw } from 'vue-router';
 
 import type { AccountTarget } from '../../api/mmCompose';
 import type { PostvakRowData } from '../../api/unread';
-import { PAGE_SIZE, useMoreRows } from '../../composables/useMoreRows';
+import { useMoreRows, useOpenRow } from '../../composables/useMoreRows';
 import { channelKindIcon } from '../../lib/cardIcons';
 import type { ChannelGroup } from '../../lib/channelGroups';
 import { channelRoute, conversationText } from '../../lib/channelRows';
 import { isPlainClick } from '../../lib/plainClick';
-import { pageScroller, pageView } from '../../lib/scrollport';
 import type { PanelId } from '../../stores/hiddenPanels';
 import SidePanel from '../panels/SidePanel.vue';
 import UnreadCell from './UnreadCell.vue';
@@ -53,28 +52,12 @@ function onClick(e: MouseEvent, t: AccountTarget) {
   if (t !== props.openChannel) void router.push(channelRoute(t));
 }
 
-/** Two frames, in which NLDD gives a new panel its room and its rows. */
-async function drawn(): Promise<void> {
-  await nextTick();
-  await new Promise(requestAnimationFrame);
-  await new Promise(requestAnimationFrame);
-}
-
-/** A channel opened by its address or from the search can be anywhere in the list. */
-async function bringIntoView(): Promise<void> {
-  const index = props.openChannel ? channels.value.indexOf(props.openChannel) : -1;
-  if (index === -1 || props.isPage) return;
-  if (index >= limit.value) limit.value = Math.ceil((index + 1) / PAGE_SIZE) * PAGE_SIZE;
-  await drawn();
-  const row = list.value?.querySelectorAll(':scope > nldd-list-item')[index];
-  if (!row) return;
-  const { top, bottom } = row.getBoundingClientRect();
-  const view = pageView(row);
-  if (top >= view.top && bottom <= view.bottom) return;
-  pageScroller(row).scrollTop += (top + bottom - view.top - view.bottom) / 2;
-}
-onMounted(bringIntoView);
-watch(() => props.openChannel?.channel_id, bringIntoView);
+useOpenRow({
+  openId: () => props.openChannel?.channel_id,
+  index: () => (props.openChannel && !props.isPage ? channels.value.indexOf(props.openChannel) : -1),
+  limit,
+  list,
+});
 </script>
 
 <template>

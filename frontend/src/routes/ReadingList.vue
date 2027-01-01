@@ -1,26 +1,27 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { computed, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { useQueryClient } from '@tanstack/vue-query';
 
 import { useReadingList } from '../api/hooks';
 import { useCardsContent } from '../api/cardContent';
 import { prefetchMentionsForCards } from '../api/mentions';
-import { useSelectedCard } from '../composables/useSelectedCard';
 import CardListView from '../components/cards/CardListView.vue';
 import SearchButton from '../components/cards/SearchButton.vue';
 import CategoryPanes from '../components/cards/CategoryPanes.vue';
 import RetentionIntroBanner from '../components/RetentionIntroBanner.vue';
 import { readingListCardListConfig, sectionBySlug } from '../components/cards/cardListConfig';
-
-// See NogTeDoen.vue: modal is async-loaded so CodeMirror stays out of the
-// eagerly-loaded shared chunk.
-const CardDetailsModal = defineAsyncComponent(
-  () => import('../components/cards/CardDetailsModal.vue'),
-);
+import { messageRoute, openMessageId } from '../lib/messageRoute';
 
 const route = useRoute();
+const router = useRouter();
 const category = computed(() => sectionBySlug(readingListCardListConfig, route.params.category));
+const openId = computed(() => openMessageId(route));
+const query = ref('');
+
+function openMessage(id: string): void {
+  void router.push(messageRoute('reading-list', id, category.value.slug));
+}
 
 const { data, isLoading } = useReadingList();
 
@@ -36,12 +37,6 @@ watch(
   },
   { immediate: true },
 );
-
-const { selected, open: openCard, close: closeCard } = useSelectedCard(
-  () => data.value?.items ?? [],
-);
-// Back leaves the card too, as it does when it leads to another page.
-watch(category, closeCard);
 </script>
 
 <template>
@@ -50,6 +45,9 @@ watch(category, closeCard);
     :config="readingListCardListConfig"
     :category="category"
     :cards="data?.items"
+    :content="cardContent"
+    :query="query"
+    :open-id="openId"
   >
     <template #toolbar>
       <SearchButton />
@@ -62,17 +60,12 @@ watch(category, closeCard);
     />
     <CardListView
       v-else
+      v-model:query="query"
       :cards="data?.items ?? []"
       :content="cardContent"
       :config="readingListCardListConfig"
       :category="category"
-      @open-card="openCard"
-    />
-    <CardDetailsModal
-      v-if="selected"
-      :card="selected"
-      @close="closeCard"
-      @step="openCard"
+      @open-card="openMessage"
     />
   </CategoryPanes>
 </template>

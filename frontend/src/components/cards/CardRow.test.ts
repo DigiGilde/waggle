@@ -14,6 +14,7 @@ import { _resetNotificationsForTests, useNotificationList } from '../notificatio
 import { useCardKeyboardNav } from '../../composables/useCardKeyboardNav';
 import { copyMmLink } from '../../stores/copyLink';
 import { _resetReplyFocusForTests, consumeReplyFocus } from '../../stores/replyFocus';
+import { _resetUnfoldedForTests } from '../../stores/unfoldedMessages';
 
 vi.mock('../../api/hooks', () => ({
   useCancelCleanup: vi.fn(),
@@ -1196,7 +1197,7 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
   });
 
   it('"r" does nothing on a card whose source is not Mattermost - no reply field exists there', () => {
-    // CardDetailsModal only renders ReplyComposer for card.source === 'mattermost'.
+    // CardDetails only renders ReplyComposer for card.source === 'mattermost'.
     // CardSource is a single-value union today (see CardSourceIsStillSingular in
     // types/api.ts), so this branch is currently unreachable in the app, but the
     // guard stays for the day a second source returns.
@@ -1538,7 +1539,7 @@ describe('CardRow keyboard action bridge - focus advance', () => {
   });
 });
 
-describe('CardRow body clamp while hidden by a search', () => {
+describe('CardRow body clamp', () => {
   // happy-dom lays nothing out, so the body's height is whatever this says.
   let bodyHeight = 0;
 
@@ -1575,6 +1576,7 @@ describe('CardRow body clamp while hidden by a search', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    _resetUnfoldedForTests();
   });
 
   it('measures the clamp once a row mounted hidden is shown', async () => {
@@ -1595,5 +1597,27 @@ describe('CardRow body clamp while hidden by a search', () => {
     await wrapper.vm.$nextTick();
 
     expect((wrapper.find('.wg-prose-clamped').element as HTMLElement).style.maxHeight).toBe('240px');
+  });
+
+  // The list is not there while the reader is at a message.
+  it('leaves a message in full for when the list comes back', async () => {
+    bodyHeight = 400;
+    const show = () => mount(CardRow, {
+      props: {
+        card: makeCard(makeSourceData()),
+        config: readingListCardRowConfig,
+        content: makeLookup(),
+        onOpen: () => {},
+      },
+    });
+    const wrapper = show();
+    await wrapper.vm.$nextTick();
+    await wrapper.get('nldd-button[text="Meer lezen"]').trigger('click');
+    wrapper.unmount();
+
+    const back = show();
+    await back.vm.$nextTick();
+    expect((back.find('.wg-prose-clamped').element as HTMLElement).style.maxHeight).toBe('none');
+    expect(back.find('nldd-button[text="Inklappen"]').exists()).toBe(true);
   });
 });
