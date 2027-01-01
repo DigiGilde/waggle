@@ -34,9 +34,6 @@ updates:
     open-pull-requests-limit: 10
     versioning-strategy: increase
     groups:
-      # Ships visual changes in patch releases: its own pull request, to look at.
-      nldd:
-        patterns: ["@nldd/design-system"]
       npm:
         patterns: ["*"]
         update-types: [minor, patch]
@@ -51,6 +48,8 @@ updates:
       # typescript-eslint peers on <6.1.0. legacy-peer-deps hides it at install.
       - dependency-name: typescript
         versions: [">=7"]
+      # Comes as a pull request from the design system, with the fixes: https://design.digitaledienst.overheid.nl/handleidingen/upgraden/
+      - dependency-name: "@nldd/design-system"
 
   - package-ecosystem: uv
     directory: /backend

@@ -432,8 +432,10 @@ Tool versions are pinned: `trivy` by image digest in
 and `bandit` and `pre-commit` through the `ci` group in `uv.lock`. Dependabot
 (`.github/dependabot.yml`) raises weekly PRs for version bumps and daily ones
 for container images. It holds a new release back for three days, except for a
-security fix. Transitive Python dependencies move along with them. Transitive
-npm dependencies move for a security fix only.
+security fix. `@nldd/design-system` is left out: the design system raises that
+PR itself, and nothing holds it back, so check the age of the release before
+merging. Transitive Python dependencies move along with them. Transitive npm
+dependencies move for a security fix only.
 
 ## Parked attachments
 
