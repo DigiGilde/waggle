@@ -346,18 +346,18 @@ function openScheduleFromShortcut(): void {
       data-testid="reply-preview"
       :source="lastSent.message"
     />
-    <div
+    <nldd-container
       v-if="lastSent.attachments.length > 0"
-      :class="$style.attachments"
+      layout="wrap"
+      gap="4"
+      padding-inline="8"
     >
-      <span
+      <nldd-tag
         v-for="a in lastSent.attachments"
         :key="a.ref"
-        :class="$style.chip"
-      >
-        {{ a.name }}
-      </span>
-    </div>
+        :text="a.name"
+      />
+    </nldd-container>
     <div :class="$style.footer">
       <nldd-button
         size="sm"
@@ -454,23 +454,6 @@ function openScheduleFromShortcut(): void {
   position: relative;
   display: flex;
   flex-direction: column;
-}
-
-.attachments {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--primitives-space-4);
-  padding: 0 var(--primitives-space-8);
-}
-
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--primitives-space-4);
-  padding: 0.125rem var(--primitives-space-8);
-  border-radius: 999px;
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  font-size: 0.85rem;
 }
 
 .footer {
