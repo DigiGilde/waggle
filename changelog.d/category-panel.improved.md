@@ -1,3 +1,4 @@
-"Nog te doen" and "Leeslijst" have a panel beside the menu with their
-categories and how many cards each has. Pick one and the page shows only those
-cards, at an address of its own. The panel can be hidden like the others.
+Every category of "Nog te doen" and "Leeslijst" is a page of its own. A
+panel beside the menu lists them, with how many cards each has, and can be
+hidden like the others. "Nog te doen" opens on "Doe nu" and "Leeslijst" on
+"Nog te lezen". The page with all categories under each other is gone.

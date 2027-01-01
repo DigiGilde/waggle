@@ -87,6 +87,7 @@ function makeCard(opts: { id: string; attachments: AttachmentSeed[]; message: st
     source: 'mattermost',
     source_id: `post-${opts.id}`,
     track: 'todo',
+    started_at: now,
     position: 100,
     created_at: now,
     updated_at: now,

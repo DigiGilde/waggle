@@ -28,17 +28,17 @@ async function makeLong(page: Page): Promise<void> {
 test.describe('beside the page', () => {
   test('opens a page without a reload, marks it, and the wordmark leads to Postvak', async ({ page }) => {
     await login(page);
-    await expect(title(page, 'Nog te doen')).toBeVisible();
-    await expect(page).toHaveTitle('Nog te doen - Waggle');
+    await expect(title(page, 'Doe nu')).toBeVisible();
+    await expect(page).toHaveTitle('Doe nu - Nog te doen - Waggle');
     // Survives client-side navigation, dies on a full reload.
     await page.evaluate(() => { (window as unknown as { __spa: boolean }).__spa = true; });
 
     const item = menu(page).getByRole('link', { name: 'Leeslijst' });
     await item.click();
     await expect(page).toHaveURL(/\/leeslijst$/);
-    await expect(title(page, 'Leeslijst')).toBeFocused();
-    await expect(title(page, 'Leeslijst')).toHaveCSS('outline-style', 'none');
-    await expect(page).toHaveTitle('Leeslijst - Waggle');
+    await expect(title(page, 'Nog te lezen')).toBeFocused();
+    await expect(title(page, 'Nog te lezen')).toHaveCSS('outline-style', 'none');
+    await expect(page).toHaveTitle('Nog te lezen - Leeslijst - Waggle');
     await expect(item).toHaveAttribute('aria-current', 'page');
     await expect(menu(page).getByRole('link', { name: 'Nog te doen' })).not.toHaveAttribute('aria-current');
     expect(await page.evaluate(() => (window as unknown as { __spa?: boolean }).__spa)).toBe(true);
@@ -55,21 +55,21 @@ test.describe('beside the page', () => {
     const tab = await opened;
     await tab.waitForLoadState();
     await expect(tab).toHaveURL(/\/leeslijst$/);
-    await expect(title(page, 'Nog te doen')).toBeVisible();
+    await expect(title(page, 'Doe nu')).toBeVisible();
   });
 
   test('stays where it is while the page scrolls, also with the keyboard right after a load', async ({ page }) => {
     await login(page);
     await makeLong(page);
     await page.goto('/leeslijst');
-    await expect(title(page, 'Leeslijst')).toBeVisible();
+    await expect(title(page, 'Nog te lezen')).toBeVisible();
     const item = menu(page).getByRole('link', { name: 'Leeslijst' });
     const before = await item.boundingBox();
 
     await page.keyboard.press('PageDown');
     await expect.poll(() => scrollTop(page)).toBeGreaterThan(200);
     await scrollPageToEnd(page);
-    await expect(title(page, 'Leeslijst')).not.toBeInViewport();
+    await expect(title(page, 'Nog te lezen')).not.toBeInViewport();
     expect(await item.boundingBox()).toEqual(before);
   });
 
@@ -77,18 +77,18 @@ test.describe('beside the page', () => {
     await login(page);
     await makeLong(page);
     await page.goto('/leeslijst');
-    await expect(title(page, 'Leeslijst')).toBeVisible();
+    await expect(title(page, 'Nog te lezen')).toBeVisible();
     await scrollPageTo(page, 700);
 
     await menu(page).getByRole('link', { name: 'Notities' }).click();
     await expect(title(page, 'Notities')).toBeVisible();
     expect(await scrollTop(page)).toBe(0);
     await page.goBack();
-    await expect(title(page, 'Leeslijst')).toBeVisible();
+    await expect(title(page, 'Nog te lezen')).toBeVisible();
     await expect.poll(() => scrollTop(page)).toBe(700);
 
     await page.reload();
-    await expect(title(page, 'Leeslijst')).toBeAttached();
+    await expect(title(page, 'Nog te lezen')).toBeAttached();
     await expect.poll(() => scrollTop(page)).toBe(700);
   });
 
@@ -130,8 +130,8 @@ test.describe('beside the page', () => {
     await menu(page).getByRole('link', { name: 'Notities' }).focus();
     await page.setViewportSize({ width: 968, height: 800 });
     await expect(menu(page).getByRole('link', { name: 'Nog te doen' })).toBeHidden();
-    await expect(title(page, 'Nog te doen')).toBeVisible();
-    await expect(title(page, 'Nog te doen')).toBeFocused();
+    await expect(title(page, 'Doe nu')).toBeVisible();
+    await expect(title(page, 'Doe nu')).toBeFocused();
 
     await page.goto('/notities');
     await show(page).click();
@@ -189,7 +189,7 @@ test.describe('on a phone', () => {
     await expect(menu(page)).toHaveCount(0);
     // The menu itself is no step on the way back.
     await page.goBack();
-    await expect(title(page, 'Nog te doen')).toBeVisible();
+    await expect(title(page, 'Doe nu')).toBeVisible();
   });
 
   test('holds the page still, which the back button then returns to', async ({ page }) => {
@@ -197,7 +197,7 @@ test.describe('on a phone', () => {
     await login(page);
     await open(page);
     await menu(page).getByRole('link', { name: 'Leeslijst' }).tap();
-    await expect(title(page, 'Leeslijst')).toBeVisible();
+    await expect(title(page, 'Nog te lezen')).toBeVisible();
     await expect(menu(page)).toHaveCount(0);
     await scrollPageTo(page, 600);
 
@@ -257,15 +257,15 @@ test.describe('on a phone', () => {
     await login(page);
     await makeLong(page);
     await page.goto('/leeslijst');
-    await expect(title(page, 'Leeslijst')).toBeVisible();
+    await expect(title(page, 'Nog te lezen')).toBeVisible();
     expect(await scrollMax(page)).toBeGreaterThan(1000);
     await scrollPageTo(page, 600);
     expect(await page.evaluate(() => window.scrollY)).toBe(600);
-    await expect(page.locator('nldd-top-title-bar').getByText('Leeslijst', { exact: true })).toBeInViewport();
+    await expect(page.locator('nldd-top-title-bar').getByText('Nog te lezen', { exact: true })).toBeInViewport();
     await expect(place(page, 'Postvak')).toBeInViewport({ ratio: 1 });
 
     await page.reload();
-    await expect(title(page, 'Leeslijst')).toBeAttached();
+    await expect(title(page, 'Nog te lezen')).toBeAttached();
     await expect.poll(() => scrollTop(page)).toBe(600);
   });
 });

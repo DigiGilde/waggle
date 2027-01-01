@@ -1,7 +1,8 @@
-#### Eén categorie tegelijk
+#### Elke categorie een eigen pagina
 
-Bij Nog te doen en de Leeslijst staan de categorieën nu in een paneel naast het
-menu, met het aantal kaarten erbij. Klik op "Doe nu" of "Backlog" en je ziet
-alleen die kaarten. Met "Alles" zie je ze weer onder elkaar. Wil je het paneel
-niet zien, dan verberg je het met de knop rechtsboven in het paneel. Met
-dezelfde knop linksboven haal je het terug.
+Bij Nog te doen en de Leeslijst kies je nu een categorie in het paneel naast
+het menu, met het aantal kaarten erbij. De pagina toont alleen die kaarten,
+en zoeken kijkt ook alleen daar. Nog te doen begint bij "Doe nu", de
+Leeslijst bij "Nog te lezen". Wil je het paneel niet zien, dan verberg je
+het met de knop rechtsboven in het paneel. Met dezelfde knop linksboven haal
+je het terug.

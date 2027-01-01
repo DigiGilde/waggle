@@ -31,14 +31,6 @@ describe('useSectionCollapseState', () => {
     expect(open.backlog).toBe(false);
   });
 
-  it('set forceert open=true voor zoek-auto-expand', () => {
-    const { open, set } = useSectionCollapseState({ voltooid: false });
-    set('voltooid', true);
-    expect(open.voltooid).toBe(true);
-    set('voltooid', true);
-    expect(open.voltooid).toBe(true);
-  });
-
   it('persist schrijft naar localStorage onder unified key', async () => {
     const { toggle } = useSectionCollapseState({ backlog: false });
     toggle('backlog');
@@ -64,16 +56,16 @@ describe('useSectionCollapseState', () => {
     const page = (use: (state: ReturnType<typeof useSectionCollapseState>) => void) =>
       mount(defineComponent({
         setup() {
-          use(useSectionCollapseState({}));
+          use(useSectionCollapseState({ backlog: false }));
           return () => h('div');
         },
       }));
     page(() => {}).unmount();
 
-    page((state) => state.set('kanalen:a1:t1', true));
+    page((state) => state.toggle('backlog'));
     await nextTick();
     expect(JSON.parse(localStorage.getItem('waggle:section-collapse-v1')!))
-      .toEqual({ 'kanalen:a1:t1': true });
+      .toEqual({ backlog: true });
   });
 
   it('multiple consumers share the same store', () => {

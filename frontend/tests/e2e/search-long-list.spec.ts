@@ -100,7 +100,7 @@ test.describe('Search in a long reading list', () => {
     }, ROWS);
 
     await page.keyboard.press('/');
-    const search = page.getByRole('searchbox', { name: 'Zoeken in leeslijst' });
+    const search = page.getByRole('searchbox', { name: 'Zoeken in "Nog te lezen"' });
     await expect(search).toBeFocused(WAIT);
 
     await page.evaluate(() => {

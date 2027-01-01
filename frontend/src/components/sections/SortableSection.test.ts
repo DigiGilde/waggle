@@ -17,136 +17,22 @@ describe('SortableSection', () => {
     return (id: string) => h('div', { 'data-testid': `item-${id}` }, id);
   }
 
-  it('toont header met label en count', () => {
-    const wrapper = mount(SortableSection, {
-      props: {
-        sectionId: 'test',
-        label: 'Test sectie',
-        count: 3,
-        open: true,
-        onToggle: () => {},
-        sortable: false,
-        cardIds: ['a', 'b', 'c'],
-        renderItem: makeRenderItem(['a', 'b', 'c']),
-      },
+  it('names itself, and says what Enter does as long as it has cards', async () => {
+    const props = { label: 'Backlog', sortable: false, cardIds: ['a'], renderItem: makeRenderItem(['a']) };
+    const wrapper = mount(SortableSection, { props });
+    expect(wrapper.get('section').attributes()).toMatchObject({
+      'aria-label': 'Backlog', 'aria-describedby': 'card-open-hint',
     });
-    expect(wrapper.find('button[aria-expanded]').text()).toContain('Test sectie');
-    expect(wrapper.text()).toContain('3');
+    await wrapper.setProps({ cardIds: [] });
+    expect(wrapper.get('section').attributes('aria-describedby')).toBeUndefined();
   });
 
-  it('beschrijft de sectie met de Enter-hint zolang er kaarten in staan', () => {
-    const props = {
-      sectionId: 'test',
-      label: 'X',
-      count: 1,
-      open: true,
-      onToggle: () => {},
-      sortable: false,
-      cardIds: ['a'],
-      renderItem: makeRenderItem(['a']),
-    };
-    const filled = mount(SortableSection, { props });
-    expect(filled.find('section').attributes('aria-describedby')).toBe('card-open-hint');
-    const empty = mount(SortableSection, { props: { ...props, count: 0, cardIds: [] } });
-    expect(empty.find('section').attributes('aria-describedby')).toBeUndefined();
-  });
-
-  it('has no heading to fold it with where the page is about this section', () => {
-    const wrapper = mount(SortableSection, {
-      props: {
-        sectionId: 's', label: 'Backlog', count: 1, open: true, hasHeading: false,
-        onToggle: vi.fn(), sortable: false, cardIds: ['a'], renderItem: (id: string) => id,
-      },
-    });
-    expect(wrapper.find('button').exists()).toBe(false);
-    expect(wrapper.get('section').attributes('aria-label')).toBe('Backlog');
-    expect(wrapper.findAll('[data-card-id]')).toHaveLength(1);
-  });
-
-  it('rendert items als open=true', () => {
-    const wrapper = mount(SortableSection, {
-      props: {
-        sectionId: 'test',
-        label: 'X',
-        count: 2,
-        open: true,
-        onToggle: () => {},
-        sortable: false,
-        cardIds: ['a', 'b'],
-        renderItem: makeRenderItem(['a', 'b']),
-      },
-    });
-    expect(wrapper.find('[data-testid="item-a"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="item-b"]').exists()).toBe(true);
-  });
-
-  it('rendert geen items als open=false', () => {
-    const wrapper = mount(SortableSection, {
-      props: {
-        sectionId: 'test',
-        label: 'X',
-        count: 2,
-        open: false,
-        onToggle: () => {},
-        sortable: false,
-        cardIds: ['a', 'b'],
-        renderItem: makeRenderItem(['a', 'b']),
-      },
-    });
-    expect(wrapper.find('[data-testid="item-a"]').exists()).toBe(false);
-  });
-
-  it('toggle-button roept onToggle aan', async () => {
-    const onToggle = vi.fn();
-    const wrapper = mount(SortableSection, {
-      props: {
-        sectionId: 'test',
-        label: 'X',
-        count: 0,
-        open: false,
-        onToggle,
-        sortable: false,
-        cardIds: [],
-        renderItem: makeRenderItem([]),
-      },
-    });
-    await wrapper.find('button[aria-expanded]').trigger('click');
-    expect(onToggle).toHaveBeenCalledTimes(1);
-  });
-
-  it('toont empty-state-tekst als count=0 en open=true', () => {
-    const wrapper = mount(SortableSection, {
-      props: {
-        sectionId: 'test',
-        label: 'X',
-        count: 0,
-        open: true,
-        onToggle: () => {},
-        sortable: false,
-        cardIds: [],
-        renderItem: makeRenderItem([]),
-        emptyText: 'niks hier',
-      },
-    });
-    expect(wrapper.text()).toContain('niks hier');
-  });
-
-  it('aria-expanded reflecteert open-state', async () => {
-    const wrapper = mount(SortableSection, {
-      props: {
-        sectionId: 'test',
-        label: 'X',
-        count: 0,
-        open: false,
-        onToggle: () => {},
-        sortable: false,
-        cardIds: [],
-        renderItem: makeRenderItem([]),
-      },
-    });
-    expect(wrapper.find('button').attributes('aria-expanded')).toBe('false');
-    await wrapper.setProps({ open: true });
-    expect(wrapper.find('button').attributes('aria-expanded')).toBe('true');
+  it('renders its cards, or the text for when there are none', () => {
+    const props = { label: 'X', sortable: false, renderItem: makeRenderItem([]), emptyText: 'niks hier' };
+    const filled = mount(SortableSection, { props: { ...props, cardIds: ['a', 'b'] } });
+    expect(filled.findAll('[data-testid]').map((item) => item.text())).toEqual(['a', 'b']);
+    expect(filled.text()).not.toContain('niks hier');
+    expect(mount(SortableSection, { props: { ...props, cardIds: [] } }).text()).toBe('niks hier');
   });
 
   describe('hiddenIds', () => {
@@ -155,11 +41,7 @@ describe('SortableSection', () => {
       const wrapper = mount(SortableSection, {
         attachTo: document.body,
         props: {
-          sectionId: 'test',
           label: 'X',
-          count: 4 - hiddenIds.size,
-          open: true,
-          onToggle: () => {},
           sortable: true,
           cardIds: ['a', 'b', 'c', 'd'],
           hiddenIds,
@@ -227,11 +109,7 @@ describe('SortableSection', () => {
       const wrapper = mount(SortableSection, {
         attachTo: document.body,
         props: {
-          sectionId: 'test',
           label: 'X',
-          count: 3,
-          open: true,
-          onToggle: () => {},
           sortable: true,
           cardIds: ['a', 'b', 'c'],
           renderItem: makeRenderItem(['a', 'b', 'c']),
@@ -439,11 +317,7 @@ describe('SortableSection', () => {
       const wrapper = mount(SortableSection, {
         attachTo: document.body,
         props: {
-          sectionId: 'test',
           label: 'X',
-          count: 3,
-          open: true,
-          onToggle: () => {},
           sortable: false,
           cardIds: ['a', 'b', 'c'],
           renderItem: makeRenderItem(['a', 'b', 'c']),

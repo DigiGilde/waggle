@@ -132,9 +132,9 @@ export interface UseCardKeyboardNavOptions {
    */
   focusTarget?: (unit: HTMLElement) => HTMLElement;
   /**
-   * Current structure of groups. Each group = one section (focus or reading-list).
-   * Order determines Tab-jump between groups. Cards within a group determine
-   * arrow-nav order.
+   * Current structure of groups. Each group = one section, such as a
+   * block of rows in the Postvak. Order determines Tab-jump between groups.
+   * Cards within a group determine arrow-nav order.
    */
   getGroups: () => CardNavGroup[];
 }

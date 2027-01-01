@@ -94,7 +94,7 @@ menu.
 
 A `<button>` with `:aria-expanded` and a caret before the label:
 `chevron-right-small` closed, `chevron-down-small` open, both with `size="16"`.
-`SortableSection.vue` and `AccountPanel.vue` are the examples. No native
+`UitgaandePost.vue` and `AccountPanel.vue` are the examples. No native
 `<details>`/`<summary>`, no hand-drawn triangles.
 
 ### Card icons come from one mapping

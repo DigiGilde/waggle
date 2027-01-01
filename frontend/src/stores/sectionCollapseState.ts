@@ -1,10 +1,9 @@
 import { effectScope, reactive, watch } from 'vue';
 
 /**
- * Single shared collapse-state store for all section-headers across the
- * app. NogTeDoen-route, ReadingList-route and the Uitgaande-post overview all
- * register their own keys with defaults via useSectionCollapseState() and
- * read/write through the same reactive map.
+ * Single shared collapse-state store for section headers across the app. A
+ * page registers its own keys with defaults via useSectionCollapseState() and
+ * reads and writes through the same reactive map.
  *
  * Storage is one flat localStorage object so a single load/save covers
  * every page; the migration block below imports state from the legacy
@@ -72,8 +71,6 @@ export function resetSectionCollapseState() {
 interface SectionCollapseState {
   open: Record<string, boolean>;
   toggle: (key: string) => void;
-  set: (key: string, value: boolean) => void;
-  setAll: (values: Record<string, boolean>) => void;
 }
 
 /**
@@ -92,12 +89,6 @@ export function useSectionCollapseState(
     open,
     toggle(key: string) {
       open[key] = !open[key];
-    },
-    set(key: string, value: boolean) {
-      open[key] = value;
-    },
-    setAll(values: Record<string, boolean>) {
-      Object.assign(open, values);
     },
   };
 }

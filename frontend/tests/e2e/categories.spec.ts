@@ -72,10 +72,11 @@ test.beforeEach(async ({ page }) => {
   await seed(page);
 });
 
-test('a category shows its own cards, and back leads to all of them', async ({ page }) => {
+test('a category shows its own cards, and back leads to the first one', async ({ page }) => {
   await page.goto('/nog-te-doen');
-  await expect(category(page, 'Alles')).toHaveAttribute('aria-current', 'page');
-  await expect(category(page, 'Doe nu 1')).toBeVisible();
+  await expect(category(page, 'Doe nu 1')).toHaveAttribute('aria-current', 'page');
+  await expect(mainPage(page).getByText('Bel de leverancier')).toBeVisible();
+  await expect(mainPage(page).getByText('Ruim de map op')).toHaveCount(0);
   await expect(category(page, 'Nieuw 0')).toBeVisible();
 
   await category(page, 'Backlog 1').click();
@@ -83,14 +84,12 @@ test('a category shows its own cards, and back leads to all of them', async ({ p
   await expect(page).toHaveTitle('Backlog - Nog te doen - Waggle');
   await expect(title(page, 'Backlog')).toBeFocused();
   await expect(category(page, 'Backlog 1')).toHaveAttribute('aria-current', 'page');
-  // Folded with the others, open on its own.
   await expect(mainPage(page).getByText('Ruim de map op')).toBeVisible();
   await expect(mainPage(page).getByText('Bel de leverancier')).toHaveCount(0);
-  await expect(mainPage(page).locator('button[aria-expanded][aria-controls^="section-body"]')).toHaveCount(0);
 
   await page.goBack();
-  await expect(title(page, 'Nog te doen')).toBeFocused();
-  await expect(page).toHaveTitle('Nog te doen - Waggle');
+  await expect(title(page, 'Doe nu')).toBeFocused();
+  await expect(page).toHaveTitle('Doe nu - Nog te doen - Waggle');
   await expect(mainPage(page).getByText('Bel de leverancier')).toBeVisible();
 });
 
@@ -111,7 +110,7 @@ test('back leaves an open card together with its category', async ({ page }) => 
   await expect(page.locator('nldd-window')).toBeVisible();
   await page.goBack();
   await expect(page.locator('nldd-window')).toHaveCount(0);
-  await expect(title(page, 'Nog te doen')).toBeFocused();
+  await expect(title(page, 'Doe nu')).toBeFocused();
 });
 
 test('the search looks in the category only', async ({ page }) => {
@@ -125,8 +124,8 @@ test('the search looks in the category only', async ({ page }) => {
   await field.fill('map');
   await expect(mainPage(page).getByText('Geen items gevonden voor deze zoekterm.')).toBeVisible();
 
-  // Among all of them it goes on, in the one that was folded.
-  await category(page, 'Alles').click();
+  // It goes on in another one.
+  await category(page, 'Backlog 1').click();
   await expect(mainPage(page).getByText('Ruim de map op')).toBeVisible();
 });
 
@@ -138,7 +137,7 @@ test('the panel can be hidden by itself, on both pages, and that is remembered',
   await expect(menu(page).getByRole('link', { name: 'Nog te doen' })).toBeVisible();
 
   await page.goto('/leeslijst');
-  await expect(title(page, 'Leeslijst')).toBeVisible();
+  await expect(title(page, 'Nog te lezen')).toBeVisible();
   await expect(panel(page, 'Categorieën')).toHaveCount(0);
 
   await show(page).click();
@@ -170,7 +169,7 @@ test('on a phone the bar brings the panel over the page', async ({ page }) => {
 test('the panel makes way where the cards would get too narrow', async ({ page }) => {
   await page.goto('/nog-te-doen');
   await page.setViewportSize({ width: 1219, height: 800 });
-  await expect(category(page, 'Alles')).toBeVisible();
+  await expect(category(page, 'Backlog 1')).toBeVisible();
   expect((await mainPage(page).boundingBox())!.width).toBeGreaterThanOrEqual(720);
   await page.setViewportSize({ width: 1218, height: 800 });
   await expect(panel(page, 'Categorieën')).toHaveCount(0);
@@ -182,8 +181,8 @@ test('the panel makes way where the cards would get too narrow', async ({ page }
   await expect(sheet(page)).toHaveCount(0);
 });
 
-test('an unknown category shows all of them', async ({ page }) => {
+test('an unknown category shows the first one', async ({ page }) => {
   await page.goto('/nog-te-doen/bestaat-niet');
-  await expect(title(page, 'Nog te doen')).toBeVisible();
-  await expect(category(page, 'Alles')).toHaveAttribute('aria-current', 'page');
+  await expect(title(page, 'Doe nu')).toBeVisible();
+  await expect(category(page, 'Doe nu 1')).toHaveAttribute('aria-current', 'page');
 });
