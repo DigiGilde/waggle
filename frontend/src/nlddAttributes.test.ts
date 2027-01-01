@@ -33,6 +33,8 @@ const ALLOWED: Record<string, string> = {
   'nldd-time-field unmet': 'read by nldd-validation-list',
   // Declared on the row, which looks for it on its cells (list-item.js).
   'nldd-cell divider-start': 'read by nldd-list-item',
+  'nldd-icon-cell divider-start': 'read by nldd-list-item',
+  'nldd-spacer-cell divider-start': 'read by nldd-list-item',
 };
 
 interface Manifest {

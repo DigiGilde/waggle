@@ -1,6 +1,6 @@
 /**
- * The server tab chosen on the Postvak and Meelezen pages, remembered per
- * browser and shared by both. `null` is "Alle servers".
+ * The server tab chosen on the Postvak, Meelezen and Kanalen pages, remembered
+ * per browser and shared by all three. `null` is "Alle servers".
  */
 const STORAGE_KEY = 'waggle:postvak-server-tab-v1';
 

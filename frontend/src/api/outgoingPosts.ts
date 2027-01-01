@@ -495,17 +495,23 @@ export interface SendMessageArgs {
   pendingPostId?: string;
 }
 
+// A dead Mattermost token answers 401 on both new-message routes. That is not
+// an ended Waggle session, so the composer reports it in place.
 export function useSendMessage() {
   return useMutation({
     mutationFn: (a: SendMessageArgs) =>
-      api.post<MessageSentResponse>('/api/messages', {
-        account_id: a.accountId,
-        content: a.content,
-        channel_id: a.channelId,
-        dm_user_id: a.dmUserId,
-        file_refs: a.fileRefs,
-        pending_post_id: a.pendingPostId,
-      }),
+      api.post<MessageSentResponse>(
+        '/api/messages',
+        {
+          account_id: a.accountId,
+          content: a.content,
+          channel_id: a.channelId,
+          dm_user_id: a.dmUserId,
+          file_refs: a.fileRefs,
+          pending_post_id: a.pendingPostId,
+        },
+        { skipAuthRedirect: true },
+      ),
   });
 }
 
@@ -524,16 +530,20 @@ export function useCreateNewMessageScheduled() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (a: CreateNewMessageScheduledArgs) =>
-      api.post<ScheduledPost>('/api/scheduled-posts', {
-        account_id: a.accountId,
-        content: a.content,
-        scheduled_at: a.scheduledAt,
-        channel_id: a.channelId,
-        dm_user_id: a.dmUserId,
-        file_refs: a.fileRefs,
-        sequence: a.sequence ?? 0,
-        idempotency_key: a.idempotencyKey,
-      }),
+      api.post<ScheduledPost>(
+        '/api/scheduled-posts',
+        {
+          account_id: a.accountId,
+          content: a.content,
+          scheduled_at: a.scheduledAt,
+          channel_id: a.channelId,
+          dm_user_id: a.dmUserId,
+          file_refs: a.fileRefs,
+          sequence: a.sequence ?? 0,
+          idempotency_key: a.idempotencyKey,
+        },
+        { skipAuthRedirect: true },
+      ),
     onSuccess: () => {
       // Whole prefix (like cancel/patch/sendNow/wipe), so the new row also
       // reaches the outbox page. The source draft is NOT consumed here: the

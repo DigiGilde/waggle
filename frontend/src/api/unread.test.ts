@@ -4,15 +4,21 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AccountStatusResponse, AccountsResponse, UnreadRow } from '../types/api';
+import { onAuthExpired } from './client';
+import { usePromotePost } from './promote';
 import {
   isRateLimited,
   isTokenExpired,
   rowKey,
   unreadQk,
+  useAddPostvakReaction,
   useMarkThreadRead,
+  useRemovePostvakReaction,
   useSetAutoFollowThreads,
+  useSetThreadFollowing,
   useUnread,
   useUnreadChannelPosts,
+  useUnreadThreadPosts,
 } from './unread';
 
 function withQueryClient<T extends object>(setupFn: () => T, qc: QueryClient): T {
@@ -175,6 +181,29 @@ describe('useUnread', () => {
     expect(state.value.accountErrors.map((e) => e.accountId)).toEqual(['a1']);
   });
 
+  it('hands back the same row for a channel a poll did not change', async () => {
+    let quiet = 1;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.startsWith('/api/accounts')) return jsonResponse(accountsResponse([makeAccount()]));
+      const items = [
+        makeRow({ channel_id: 'same' }),
+        makeRow({ channel_id: 'changes', unread_count: quiet++ }),
+      ];
+      return jsonResponse({ items });
+    });
+    const state = withQueryClient(() => useUnread(), qc);
+    await flushPromises();
+    const before = state.value.rows;
+    await qc.refetchQueries({ queryKey: unreadQk.unread('acc-1') });
+    await flushPromises();
+
+    const after = state.value.rows;
+    expect(after.map((r) => r.unread_count)).toEqual([2, 2]);
+    expect(before[1]!.unread_count).toBe(1);
+    expect(after[0]).toBe(before[0]);
+    expect(after[1]).not.toBe(before[1]);
+  });
+
   it('flags isAllFailed distinctly from an empty (all-succeeded, zero rows) result', async () => {
     function stub(unread: () => Response) {
       fetchMock.mockImplementation((url: string) =>
@@ -221,6 +250,65 @@ describe('error classifiers', () => {
     expect(isRateLimited(result.error.value)).toBe(true);
     expect(isTokenExpired(result.error.value)).toBe(false);
     vi.unstubAllGlobals();
+  });
+});
+
+// These reach Mattermost with the linked token, so a 401 means that token is
+// dead. Read as an ended Waggle session it signs the reader out and sweeps
+// what they were writing.
+describe('a dead Mattermost token on a call a message makes', () => {
+  const REACTION = { accountId: 'a1', channelId: 'ch1', postId: 'p1', emoji: 'tada' };
+  let stopListening: () => void;
+  const signedOut = vi.fn();
+
+  beforeEach(() => {
+    signedOut.mockReset();
+    stopListening = onAuthExpired(signedOut);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () =>
+        new Response(JSON.stringify({ detail: 'Koppel de server opnieuw' }), {
+          status: 401,
+          headers: { 'content-type': 'application/json' },
+        }),
+      ),
+    );
+  });
+
+  afterEach(() => {
+    stopListening();
+    vi.unstubAllGlobals();
+  });
+
+  function client(): QueryClient {
+    return new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  }
+
+  it.each([
+    ['following a thread', () => useSetThreadFollowing(), { accountId: 'a1', channelId: 'ch1', threadId: 'r1', following: true }],
+    ['adding a reaction', () => useAddPostvakReaction(), REACTION],
+    ['removing a reaction', () => useRemovePostvakReaction(), REACTION],
+    [
+      'putting a message on a list',
+      () => usePromotePost(),
+      { accountId: 'a1', channelId: 'ch1', postId: 'p1', destination: { track: 'reading_list' } },
+    ],
+  ] as const)('fails %s in place', async (_what, hook, vars) => {
+    const mutation = withQueryClient(hook as () => { mutateAsync: (v: unknown) => Promise<unknown> }, client());
+
+    await expect(mutation.mutateAsync(vars)).rejects.toSatisfy(isTokenExpired);
+    expect(signedOut).not.toHaveBeenCalled();
+  });
+
+  it('fails loading a thread in place', async () => {
+    const result = withQueryClient(
+      () => useUnreadThreadPosts(() => 'a1', () => 'ch1', () => ['r1']),
+      client(),
+    );
+    await flushPromises();
+
+    expect(result.value.failedCount).toBe(1);
+    expect(signedOut).not.toHaveBeenCalled();
   });
 });
 

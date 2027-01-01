@@ -2,22 +2,18 @@
 // The shared body of the Postvak and Meelezen pages: same row rendering,
 // expand behaviour, loading/empty/error states - only the filtered rows and
 // the empty-state text differ per page (see Postvak.vue / Meelezen.vue).
-import { computed, nextTick, ref, useId, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 
-import {
-  isRateLimited,
-  isTokenExpired,
-  rowKey,
-  type PostvakRowData,
-  type UnreadState,
-} from '../../api/unread';
+import { rowKey, type PostvakRowData, type UnreadState } from '../../api/unread';
 import { useSettings } from '../../api/hooks';
 import { getFocusableWithin, useCardKeyboardNav } from '../../composables/useCardKeyboardNav';
+import { useServerTabs } from '../../composables/useServerTabs';
 import { isEditableTarget } from '../../lib/editableTarget';
 import { listNeedsIconSlot } from '../../lib/postvakRowIcon';
-import { loadServerTab, saveServerTab } from '../../lib/serverTab';
 import { groupRowsByTeam } from '../../lib/postvakTeamBlocks';
 import EmptyState from '../cards/EmptyState.vue';
+import ServerFailureBanner from '../ServerFailureBanner.vue';
+import ServerTabs from '../ServerTabs.vue';
 import PostvakRow from './PostvakRow.vue';
 
 const SKELETON_ROWS = 3;
@@ -35,47 +31,18 @@ const props = defineProps<{
 
 const emit = defineEmits<{ rowHintClose: [reason: string]; doneHintClose: [reason: string] }>();
 
-// With one server there is nothing to choose between: no tab bar at all.
-const showTabs = computed(() => props.unread.accounts.length > 1);
-
-// `null` is "Alle servers". A stored account that is no longer connected falls
-// back to it without being forgotten: the accounts are still loading on the
-// first render too.
-const chosenTab = ref<string | null>(loadServerTab());
-const activeTab = computed(() => {
-  const id = chosenTab.value;
-  return showTabs.value && id && props.unread.accounts.some((a) => a.id === id) ? id : null;
-});
-
-function onTabChange(event: Event) {
-  const item = (event as CustomEvent<{ item: HTMLElement }>).detail?.item;
-  const id = item?.dataset.accountId || null;
-  chosenTab.value = id;
-  saveServerTab(id);
-}
-
-function unreadSum(rows: PostvakRowData[]): number {
-  return rows.reduce((sum, row) => sum + row.unread_count, 0);
-}
+const { showTabs, activeId, choose, tabs, panelId, panelAttrs } = useServerTabs(
+  () => props.unread.accounts,
+);
 
 /** No count while loading: "(0)" read as nothing unread on every server. */
-function tabText(label: string, rows: PostvakRowData[]): string {
-  return props.unread.isLoading ? label : `${label} (${unreadSum(rows)})`;
+function tabText(label: string, accountId: string | null): string {
+  if (props.unread.isLoading) return label;
+  const unread = props.rows
+    .filter((row) => !accountId || row.accountId === accountId)
+    .reduce((sum, row) => sum + row.unread_count, 0);
+  return `${label} (${unread})`;
 }
-
-const tabs = computed(() => [
-  { accountId: null, text: tabText('Alle servers', props.rows) },
-  ...props.unread.accounts.map((a) => ({
-    accountId: a.id,
-    text: tabText(a.label, props.rows.filter((row) => row.accountId === a.id)),
-  })),
-]);
-
-const idPrefix = useId();
-function tabDomId(accountId: string | null): string {
-  return `${idPrefix}-tab-${accountId ?? 'all'}`;
-}
-const panelDomId = `${idPrefix}-panel`;
 
 interface RowBlock {
   key: string;
@@ -94,7 +61,7 @@ function serverLabel(accountId: string): string {
 }
 
 const blocks = computed<RowBlock[]>(() => {
-  const active = activeTab.value;
+  const active = activeId.value;
   if (groupByTeam.value) {
     const rows = active ? props.rows.filter((row) => row.accountId === active) : props.rows;
     const withServer = showTabs.value && !active;
@@ -206,26 +173,6 @@ function onTreeKey(e: KeyboardEvent) {
 }
 
 
-// Some, but not all, connected accounts failed: those rows are just missing,
-// the page stays up. Distinct from isAllFailed, which blocks the whole page.
-const partialFailure = computed(
-  () => !props.unread.isAllFailed && props.unread.accountErrors.length > 0,
-);
-
-// Token-expired is already the MmStatusBanner's job (see PageShell.vue) -
-// restating it here would be a second banner saying the same thing, so this
-// only covers the cases that banner does not.
-const failureMessage = computed(() => {
-  const errors = props.unread.accountErrors;
-  if (errors.some((e) => isRateLimited(e.error))) {
-    return 'Mattermost limiteert onze aanvragen. Probeer het over een paar minuten opnieuw.';
-  }
-  if (errors.length > 0 && errors.every((e) => isTokenExpired(e.error))) {
-    return 'Ongelezen berichten kunnen niet worden geladen tot de Mattermost-koppeling is hersteld.';
-  }
-  return 'Mattermost is niet bereikbaar.';
-});
-
 // Which row is expanded - opening one closes any other.
 const openRowId = ref<string | null>(null);
 function toggleRow(id: string) {
@@ -249,49 +196,28 @@ watch(
     <!-- "/" is the Postvak, so this is the first thing a new account sees. -->
     <EmptyState v-if="unread.hasNoAccount" />
 
-    <nldd-banner
+    <ServerFailureBanner
       v-else-if="unread.isAllFailed"
-      variant="critical"
-      :text="failureMessage"
-    >
-      <nldd-button
-        slot="actions"
-        appearance="secondary"
-        text="Opnieuw proberen"
-        @click="unread.refetch"
-      />
-    </nldd-banner>
+      :state="unread"
+      what="Ongelezen berichten"
+    />
 
     <template v-else>
-      <nldd-tab-bar
+      <ServerTabs
         v-if="showTabs"
         :class="$style.tabs"
-        accessible-label="Servers"
-        @tab-change="onTabChange"
-      >
-        <nldd-tab-bar-item
-          v-for="tab in tabs"
-          :id="tabDomId(tab.accountId)"
-          :key="tab.accountId ?? ''"
-          :controls="panelDomId"
-          :data-account-id="tab.accountId ?? ''"
-          :text="tab.text"
-          :current="activeTab === tab.accountId || undefined"
-        />
-      </nldd-tab-bar>
-
-      <nldd-banner
-        v-if="partialFailure"
-        variant="warning"
-        size="sm"
-        :text="`Kon geen verbinding maken met ${unread.accountErrors.map((e) => e.label).join(', ')}. De andere account(s) worden wel getoond.`"
+        :tabs="tabs"
+        :panel-id="panelId"
+        :tab-text="tabText"
+        @choose="choose"
       />
 
-      <div
-        :id="showTabs ? panelDomId : undefined"
-        :role="showTabs ? 'tabpanel' : undefined"
-        :aria-labelledby="showTabs ? tabDomId(activeTab) : undefined"
-      >
+      <ServerFailureBanner
+        :state="unread"
+        what="Ongelezen berichten"
+      />
+
+      <div v-bind="panelAttrs">
         <!-- `|| undefined`: NLDD reads this with hasAttribute(), so a written
              "false" would read as complete. See CardListView.vue. -->
         <nldd-activity-indicator :complete="!unread.isLoading || undefined">

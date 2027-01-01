@@ -18,7 +18,9 @@ then turns the messages they saved in Mattermost into a to-do list and a
 reading list, lets them add notes, and drafts, schedules and sends replies on
 their behalf through that same Mattermost account. The Postvak and Meelezen
 show the unread messages of the user's own channels; those are shown, not
-stored. A background sync uses the token every 5 minutes, also while the user
+stored. The channel page does the same for any channel or conversation the
+user is a member of, read or unread, and opening one there marks nothing as
+read. A background sync uses the token every 5 minutes, also while the user
 is not signed in, until the account or the connection is removed.
 
 ## Data subjects
@@ -56,7 +58,8 @@ through HKDF (`security.md`, "HKDF domain separation").
 Every reply or message a user starts typing is saved to the server as a draft
 half a second later, whether or not it is ever sent. For replies in the
 Postvak and Meelezen that holds since late October 2026; before, those lived
-in the browser only.
+in the browser only. The exception is a message typed in the message field of
+a channel page: it stays in the browser until it is sent or scheduled.
 
 The pod's own request log holds one line per API request: request id, method,
 path, status, duration, the pseudonymous user and session ids and the origin
@@ -68,8 +71,10 @@ whoever holds that secret can test a known address against it, and the IPv4
 space is small enough to try every address. Treat it as personal data.
 
 In the browser, `localStorage` holds a local copy of a card reply's draft and
-the recent mention, channel and emoji lists. Logout and session expiry clear
-them (`security.md`, "Mattermost data that passes through the backend").
+the only copy of a message being written on a channel page (its text and how
+many attachments it had, never the files), and the recent mention, channel
+and emoji lists. Logout and session expiry clear them (`security.md`,
+"Mattermost data that passes through the backend").
 `sessionStorage` keeps the link to one draft while someone who opened it signed
 out signs in, and drops it at the first page after that.
 
@@ -148,6 +153,12 @@ Deleted data also remains in the platform's backups until those expire.
   at sick leave.
 - **Acting on the user's behalf**: a scheduled message is posted later through
   the user's own token, without them present. So is a planned status.
+- **Reading is visible to the Mattermost server**: every message Waggle shows
+  is fetched under the user's own token, so the server sees the request like
+  that of any other client. A server with post delivery tracking switched on
+  (off by default) can write an audit record per message it hands out, naming
+  the reader, the message and the channel. Opening a channel in Waggle marks
+  nothing as read, but it is not invisible there.
 - **Employees as data subjects**: the audit log records per employee when they
   sign in, export and send attachments. Its purpose is security; using it to
   monitor performance or behaviour falls outside that purpose.

@@ -4,7 +4,7 @@
  *
  * `useUnread()` is the transport boundary the page depends on: it hands back
  * one reactive state object (rows + per-account failures), refreshed today by
- * a 30s poll. A later push-based transport replaces the `useQueries` below
+ * a 30s poll. A later push-based transport replaces the queries below
  * without the page or its components noticing - they only ever read the
  * returned object.
  */
@@ -19,7 +19,6 @@ import {
 } from '@tanstack/vue-query';
 
 import type {
-  AccountStatusResponse,
   AutoFollowThreadsResponse,
   ChannelReadAllResponse,
   ChannelReadResponse,
@@ -35,7 +34,7 @@ import type {
   UnreadRow,
 } from '../types/api';
 import { ApiError, api } from './client';
-import { useMattermostAccounts } from './hooks';
+import { usePerAccount, type PerAccountState } from './perAccount';
 
 export const unreadQk = {
   unread: (accountId: string) => ['unread', accountId] as const,
@@ -51,12 +50,6 @@ function unreadUrl(accountId: string): string {
   return `/api/mm/unread?account_id=${encodeURIComponent(accountId)}`;
 }
 
-export interface AccountUnreadError {
-  accountId: string;
-  label: string;
-  error: Error;
-}
-
 /** A row plus the account it came from - the merge across accounts loses that
  *  otherwise, and a row's own fetches (posts, read cursor) need it. */
 export interface PostvakRowData extends UnreadRow {
@@ -70,92 +63,37 @@ export function rowKey(row: PostvakRowData): string {
   return `${row.accountId}-${row.channel_id}`;
 }
 
-export interface UnreadState {
+export interface UnreadState extends PerAccountState {
   rows: PostvakRowData[];
-  /** No connected Mattermost account at all - distinct from a fetch failure. */
-  hasNoAccount: boolean;
   /** The connected accounts, in account order - also those with no rows.
    *  `baseUrl` is the Mattermost API root; a permalink is built off it. */
   accounts: { id: string; label: string; baseUrl: string }[];
-  /** Nothing has resolved yet for any connected account. */
-  isLoading: boolean;
-  /** Every connected account's fetch failed - `rows` is stale/empty and must
-   *  not be read as "nothing unread". */
-  isAllFailed: boolean;
-  /** One error per account that failed, whether or not others succeeded. */
-  accountErrors: AccountUnreadError[];
-  refetch: () => void;
 }
 
 /** All connected Mattermost accounts' unread rows, merged into one state. */
 export function useUnread() {
-  const { mattermostAccounts, isLoading: accountsLoading } = useMattermostAccounts();
-  const connected = computed(() =>
-    mattermostAccounts.value.filter((a: AccountStatusResponse) => a.connected),
+  const all = usePerAccount(
+    (accountId) => ({
+      queryKey: unreadQk.unread(accountId),
+      queryFn: () => api.get<UnreadList>(unreadUrl(accountId)),
+      staleTime: 15_000,
+      refetchInterval: 30_000,
+      refetchOnWindowFocus: true,
+    }),
+    (data, account) =>
+      data.items.map((item): PostvakRowData => ({ ...item, accountId: account.id })),
   );
 
-  const combined = useQueries({
-    queries: computed(() =>
-      connected.value.map((a: AccountStatusResponse) => ({
-        queryKey: unreadQk.unread(a.id),
-        queryFn: () => api.get<UnreadList>(unreadUrl(a.id)),
-        staleTime: 15_000,
-        refetchInterval: 30_000,
-        refetchOnWindowFocus: true,
-      })),
-    ),
-    combine: (results: QueryObserverResult<UnreadList, Error>[]) => {
-      const accounts = connected.value;
-      const rows: PostvakRowData[] = [];
-      const accountErrors: AccountUnreadError[] = [];
-      let anySucceeded = false;
-      let anyPending = false;
-      results.forEach((r, i) => {
-        const account = accounts[i];
-        if (!account) return;
-        // Independently of `data`: Vue Query keeps the last successful payload
-        // across a failing poll, so an account can have both. Rendering those
-        // rows without their error would present stale unread state as live.
-        if (r.isError) {
-          accountErrors.push({ accountId: account.id, label: account.label, error: r.error });
-        }
-        if (r.data) {
-          anySucceeded = true;
-          rows.push(
-            ...r.data.items.map((item) => ({ ...item, accountId: account.id })),
-          );
-        } else if (!r.isError) {
-          anyPending = true;
-        }
-      });
-      return {
-        rows,
-        accountErrors,
-        anySucceeded,
-        anyPending,
-        refetch: () => results.forEach((r) => r.refetch()),
-      };
-    },
-  });
-
-  return computed<UnreadState>(() => {
-    const c = combined.value;
-    const hasConnected = connected.value.length > 0;
-    return {
-      rows: c.rows,
-      hasNoAccount: !accountsLoading.value && !hasConnected,
-      accounts: connected.value.map((a) => ({
-        id: a.id,
-        label: a.label,
-        baseUrl: a.base_url,
-      })),
-      isLoading: accountsLoading.value || (hasConnected && !c.anySucceeded && c.anyPending),
-      isAllFailed: hasConnected && c.accountErrors.length === connected.value.length,
-      accountErrors: c.accountErrors,
-      refetch: c.refetch,
-    };
-  });
+  return computed<UnreadState>(() => ({
+    ...all.value,
+    rows: all.value.items,
+    accounts: all.value.accounts.map((a) => ({ id: a.id, label: a.label, baseUrl: a.base_url })),
+  }));
 }
+
+/** A dead Mattermost token answers 401 on these calls too. That is not an
+ *  ended Waggle session, so the caller reports it in place. */
+const MM_CALL = { skipAuthRedirect: true } as const;
 
 export function isRateLimited(error: unknown): boolean {
   return error instanceof ApiError && error.status === 429;
@@ -226,6 +164,7 @@ export function useUnreadThreadPosts(
         queryFn: () =>
           api.get<ThreadPostsResponse>(
             `/api/mm/unread/threads/${encodeURIComponent(threadId)}/posts?account_id=${encodeURIComponent(accId.value)}&channel_id=${encodeURIComponent(chId.value)}`,
+            MM_CALL,
           ),
         staleTime: 15_000,
         gcTime: Infinity,
@@ -340,6 +279,7 @@ export function useSetThreadFollowing() {
       api.put<ThreadFollowResponse>(
         `/api/mm/unread/threads/${encodeURIComponent(v.threadId)}/following`,
         { account_id: v.accountId, channel_id: v.channelId, following: v.following },
+        MM_CALL,
       ),
     onSuccess: (_data: ThreadFollowResponse, v: ThreadFollowingVars) =>
       Promise.all([
@@ -411,12 +351,16 @@ export function useAddPostvakReaction() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (v: PostvakReactionVars) =>
-      api.post<{ emoji: string }>('/api/mm/reactions', {
-        account_id: v.accountId,
-        channel_id: v.channelId,
-        post_id: v.postId,
-        emoji: v.emoji,
-      }),
+      api.post<{ emoji: string }>(
+        '/api/mm/reactions',
+        {
+          account_id: v.accountId,
+          channel_id: v.channelId,
+          post_id: v.postId,
+          emoji: v.emoji,
+        },
+        MM_CALL,
+      ),
     onSettled: (_data: unknown, _error: unknown, v: PostvakReactionVars) =>
       invalidatePostvakPosts(client, v),
   });
@@ -430,6 +374,8 @@ export function useRemovePostvakReaction() {
       api.delete<void>(
         `/api/mm/reactions/${encodeURIComponent(v.postId)}/${encodeURIComponent(v.emoji)}` +
           `?account_id=${encodeURIComponent(v.accountId)}&channel_id=${encodeURIComponent(v.channelId)}`,
+        undefined,
+        MM_CALL,
       ),
     onSettled: (_data: unknown, _error: unknown, v: PostvakReactionVars) =>
       invalidatePostvakPosts(client, v),

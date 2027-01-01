@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, ref } from 'vue';
 
 import ReplyComposer from './ReplyComposer.vue';
-import { cardReplyTarget } from './replyTarget';
+import { cardReplyTarget, channelMessageTarget } from './replyTarget';
 import SendButton from './SendButton.vue';
 
 // The editor -> a bare textarea. Mocked for the same reason the other composer
@@ -110,7 +110,10 @@ vi.mock('../../api/hooks', () => ({
 }));
 
 const deleteDraftMutate = vi.fn();
+const sendMessageMutateAsync = vi.fn();
 vi.mock('../../api/outgoingPosts', () => ({
+  useSendMessage: () => ({ mutateAsync: sendMessageMutateAsync }),
+  useCreateNewMessageScheduled: () => ({ mutateAsync: vi.fn(), isPending: { value: false } }),
   useCreateScheduled: () => ({ mutate: vi.fn(), isPending: { value: false } }),
   useDeleteDraft: () => ({ mutate: deleteDraftMutate, mutateAsync: vi.fn().mockResolvedValue(undefined) }),
   useDraft: () => ({ isLoading: { value: false }, data: { value: null } }),
@@ -121,6 +124,7 @@ vi.mock('../../api/outgoingPosts', () => ({
 import { __firePending } from '../../lib/delayedSend';
 import { _resetPendingDraftsForTests } from '../../lib/pendingDrafts';
 import { _resetDelayedDiscardForTests } from '../../lib/delayedDiscard';
+import { _resetNotificationsForTests, useNotificationList } from '../notifications';
 
 // Host mirrors CardDetailsModal: ReplyComposer keyed by cardId, so switching
 // cardId is a real unmount+remount, not a prop update.
@@ -241,5 +245,95 @@ describe('ReplyComposer stepping (keyed remount on card change)', () => {
     // A fresh instance, so the ref is back at its default - not carried over
     // from the detached card-A instance.
     expect(wrapper.findComponent(SendButton).props('destination')).toBe('thread');
+  });
+});
+
+// The channel page's own message field: the local copy is the only one, and
+// leaving the page takes the composer - and its error line - away.
+describe('ReplyComposer on a channel page that is left', () => {
+  const KEY = 'channel:acc-1:chan-1';
+  const NOTICE = 'Verzenden in kanaal Algemeen is mislukt. Je tekst staat daar nog in het berichtveld.';
+
+  const ChannelHost = defineComponent({
+    setup() {
+      const open = ref(true);
+      return { open };
+    },
+    render() {
+      if (!this.open) return h('div');
+      return h(ReplyComposer, {
+        target: channelMessageTarget({
+          accountId: 'acc-1',
+          channelId: 'chan-1',
+          channelTarget: { kind: 'channel', name: 'Algemeen' },
+        }),
+      });
+    },
+  });
+
+  async function sendFrom(wrapper: ReturnType<typeof mount>): Promise<void> {
+    await typeIntoEditor(wrapper, 'tot morgen');
+    const sendBtn = wrapper.findAll('button').find((b) => /^verzend$/i.test(b.text().trim()));
+    await sendBtn?.trigger('click');
+  }
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    sendMessageMutateAsync.mockReset().mockRejectedValue(new Error('Mattermost is niet bereikbaar'));
+    pendingSends.clear();
+    _resetPendingDraftsForTests();
+    _resetNotificationsForTests();
+  });
+
+  it('says in a notification that the send failed, and keeps the text', async () => {
+    const { plugins } = createWrapper();
+    const wrapper = mount(ChannelHost, { global: { plugins } });
+    await sendFrom(wrapper);
+
+    // Away inside the undo window, and inside the local copy's debounce.
+    wrapper.vm.open = false;
+    await flushPromises();
+    await __firePending(KEY);
+    await flushPromises();
+
+    expect(useNotificationList().value).toMatchObject([{ message: NOTICE, variant: 'critical' }]);
+    expect(window.localStorage.getItem(`waggle:draft:reply:${KEY}`)).toBe('tot morgen');
+  });
+
+  it('reports it on its own error line while the page is still open', async () => {
+    const { plugins } = createWrapper();
+    const wrapper = mount(ChannelHost, { global: { plugins } });
+    await sendFrom(wrapper);
+
+    await __firePending(KEY);
+    await flushPromises();
+
+    expect(useNotificationList().value).toEqual([]);
+    expect(wrapper.find('[role="alert"]').text()).toBe('Mattermost is niet bereikbaar');
+  });
+
+  it('raises nothing when a send made before leaving goes through', async () => {
+    sendMessageMutateAsync.mockResolvedValue({ post_id: 'p-1', channel_id: 'chan-1' });
+    const { plugins } = createWrapper();
+    const wrapper = mount(ChannelHost, { global: { plugins } });
+    await sendFrom(wrapper);
+
+    wrapper.vm.open = false;
+    await flushPromises();
+    await __firePending(KEY);
+    await flushPromises();
+
+    expect(useNotificationList().value).toEqual([]);
+    expect(window.localStorage.getItem(`waggle:draft:reply:${KEY}`)).toBeNull();
+  });
+
+  it('says on its error line that an attachment did not survive leaving', () => {
+    window.localStorage.setItem(`waggle:draft:reply:files:${KEY}`, '1');
+    const { plugins } = createWrapper();
+    const wrapper = mount(ChannelHost, { global: { plugins } });
+
+    expect(wrapper.find('[role="alert"]').text()).toBe(
+      'De bijlage is niet bewaard. Voeg die opnieuw toe.',
+    );
   });
 });

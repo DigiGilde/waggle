@@ -85,7 +85,7 @@ describe('TopNav header', () => {
     expect(menu.attributes('placement')).toBe('bottom-end');
     const group = wrapper.find('nldd-menu-group');
     expect(group.attributes('text')).toBe('Overzichten');
-    expect(group.findAll('nldd-menu-item').length).toBe(3);
+    expect(group.findAll('nldd-menu-item').length).toBe(4);
     expect(wrapper.find('nldd-menu-item[value="search"]').exists()).toBe(true);
   });
 
@@ -104,6 +104,16 @@ describe('TopNav header', () => {
     item.element.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
     expect(push).toHaveBeenCalledWith('/leeslijst');
+  });
+
+  it('offers the channels first under Overzichten', () => {
+    const wrapper = mountTopNav();
+    const [channels] = wrapper.findAll('nldd-menu-group[text="Overzichten"] > *');
+    expect(channels.attributes('text')).toBe('Kanalen');
+    expect(channels.attributes('icon')).toBe('message-rectangle-text');
+
+    channels.element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(push).toHaveBeenCalledWith('/kanalen');
   });
 
   it('leaves a cmd/ctrl-click to the native link (new tab)', () => {

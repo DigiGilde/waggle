@@ -266,6 +266,26 @@ describe('ComposeOverlay', () => {
     expect(wrapper.emitted('close')).toBeTruthy();
   });
 
+  // The id comes from the answer: a message to a person has no channel before.
+  it('refreshes the channel the message landed in, so an open channel shows it', async () => {
+    (api.post as Mock).mockImplementation((url: string, body: Record<string, unknown> = {}) =>
+      Promise.resolve(
+        url === '/api/messages' ? { post_id: 'p1', channel_id: 'c-landed' } : { id: 'nmd-1', files: [], ...body },
+      ),
+    );
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+    const wrapper = mountOverlay();
+    await composeMessage(wrapper);
+    await wrapper.get('[data-testid="send"]').trigger('click');
+    const key = ['unread', 'acc-1', 'channel', 'c-landed'];
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: key });
+
+    await fireLast();
+    await flushPromises();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: key });
+    invalidate.mockRestore();
+  });
+
   it('keeps the concept alive through the undo window; only a successful send deletes it', async () => {
     const wrapper = mountOverlay();
     await composeMessage(wrapper);

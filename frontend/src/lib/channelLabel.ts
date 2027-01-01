@@ -66,3 +66,21 @@ export function channelTargetLabel(t: ChannelTarget | null): string | null {
   if (t.kind === 'group') return t.name ? `groepsgesprek ${t.name}` : 'groepsgesprek';
   return t.name ? `kanaal ${t.name}` : 'kanaal';
 }
+
+/** The line under a channel's name: its team or what kind of conversation it
+ *  is, and its server on a page that names those. */
+export function channelMeta(
+  channel: {
+    channel_type?: ChannelType | null;
+    team_display_name?: string | null;
+    username?: string | null;
+  },
+  server?: string | null,
+): string | undefined {
+  let kind = channel.team_display_name;
+  if (channel.channel_type === 'G') kind = 'Groepsgesprek';
+  if (channel.channel_type === 'D') {
+    kind = channel.username ? `@${channel.username}` : 'Direct bericht';
+  }
+  return [kind, server].filter(Boolean).join(', ') || undefined;
+}
