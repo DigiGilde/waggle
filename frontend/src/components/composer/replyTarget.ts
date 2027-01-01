@@ -514,9 +514,8 @@ export function channelMessageTarget(args: ChannelMessageTargetArgs): ReplyTarge
             fileRefs: a.fileRefs,
             pendingPostId: a.idempotencyKey,
           });
-          void queryClient.invalidateQueries({
-            queryKey: unreadQk.channelPosts(accountId, channelId),
-          });
+          // All of it: Mattermost marks a channel read for who writes in it.
+          void queryClient.invalidateQueries({ queryKey: unreadQk.unread(accountId) });
           return res;
         },
         schedule: (a) =>

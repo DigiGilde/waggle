@@ -9,6 +9,7 @@ import { mmAvatarUrl } from '../../lib/mmLinks';
 import { rowAvatarIds, rowSlotIcon, rowTeamLogoId } from '../../lib/postvakRowIcon';
 import { initials } from '../cards/cardViewUtils';
 import Hint from '../hints/Hint.vue';
+import UnreadBadges from '../UnreadBadges.vue';
 import ChannelPlacementMenu from './ChannelPlacementMenu.vue';
 import UnreadMessageList from './UnreadMessageList.vue';
 
@@ -171,21 +172,9 @@ const ariaLabel = computed(() => {
               </span>
               <span :class="$style.spacer" />
             </button>
-            <nldd-badge
-              v-if="row.mention_count > 0"
-              color="critical"
-              icon="at"
-              :number="row.mention_count"
-              :max="99"
-              decorative
-            />
-            <!-- Mattermost zeroes a muted channel's unread count but keeps its
-               mentions, so an unconditional badge renders a bare "0". -->
-            <nldd-badge
-              v-if="row.unread_count > 0"
-              color="neutral"
-              :number="row.unread_count"
-              :max="99"
+            <UnreadBadges
+              :unread="row.unread_count"
+              :mentions="row.mention_count"
               decorative
             />
           </div>

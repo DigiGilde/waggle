@@ -1,10 +1,11 @@
 import { ref, shallowRef } from 'vue';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AccountStatusResponse, ChannelHeader, ThreadMessage } from '../../types/api';
 
-const { useChannelHistory, push, back, historyEntry, accounts } = vi.hoisted(() => ({
+const { runWrites, useChannelHistory, push, back, historyEntry, accounts } = vi.hoisted(() => ({
+  runWrites: vi.fn(),
   useChannelHistory: vi.fn(),
   push: vi.fn(),
   back: vi.fn(),
@@ -13,6 +14,13 @@ const { useChannelHistory, push, back, historyEntry, accounts } = vi.hoisted(() 
 }));
 
 vi.mock('../../api/channels', () => ({ useChannelHistory }));
+vi.mock('../../composables/useCursorWrites', () => ({
+  useCursorWrites: (where: () => unknown) => ({
+    channelUnboundedWrite: () => ({ channel: where() }),
+    threadWrite: (id: string, timestamp: number) => ({ id, timestamp }),
+    runWrites,
+  }),
+}));
 vi.mock('../../api/hooks', async () => {
   const { computed } = await import('vue');
   return { useMattermostAccounts: () => ({ mattermostAccounts: computed(() => accounts.value) }) };
@@ -74,6 +82,7 @@ import {
 import { _resetNotificationsForTests, useNotificationList } from '../notifications';
 
 import ChannelView from './ChannelView.vue';
+import { unreadIn } from './testTargets';
 
 const CHANNEL: ChannelHeader = {
   channel_id: 'c1',
@@ -173,6 +182,54 @@ describe('ChannelView', () => {
     expect(wrapper.find('[data-testid="messages"]').exists()).toBe(false);
     expect(supportingText(wrapper)).toBeUndefined();
     expect(document.title).toBe('Kanaal - Waggle');
+  });
+
+  describe('"Alles gelezen"', () => {
+    beforeEach(() => {
+      history.channel.value = CHANNEL;
+      runWrites.mockReset();
+    });
+
+    const props = { accountId: 'a1', channelId: 'c1', hiddenPanels: [] };
+    const [row] = unreadIn({ channel_id: 'c1', threads: [{ id: 'root-1' }], last_activity_at: 5000 }).values();
+    const readAll = (view: ReturnType<typeof mountView>) => view.find('[data-testid="channel-read-all"]');
+
+    it('is there only when something is unread', async () => {
+      const view = mount(ChannelView, { props });
+      expect(readAll(view).exists()).toBe(false);
+      await view.setProps({ unread: row });
+      expect(readAll(view).attributes('text')).toBe('Alles gelezen');
+    });
+
+    it('moves the cursor of the channel and of every thread in it that counts', async () => {
+      let done = () => {};
+      runWrites.mockReturnValue(new Promise<void>((resolve) => (done = resolve)));
+      const view = mount(ChannelView, { props: { ...props, unread: row } });
+      await readAll(view).trigger('click');
+      await readAll(view).trigger('click');
+      expect(runWrites.mock.calls).toEqual([
+        [[{ channel: { accountId: 'a1', channelId: 'c1' } }, { id: 'root-1', timestamp: 5000 }]],
+      ]);
+      expect(readAll(view).attributes('loading')).toBe('true');
+
+      done();
+      await flushPromises();
+      expect(readAll(view).attributes('loading')).toBeUndefined();
+    });
+
+    it('leaves focus above the composer when it goes', async () => {
+      const view = mount(ChannelView, { props: { ...props, unread: row }, attachTo: document.body });
+      runWrites.mockImplementation(() => view.setProps({ unread: undefined }));
+      const button = readAll(view).element as HTMLElement;
+      button.tabIndex = 0;
+      button.focus();
+      await readAll(view).trigger('click');
+      await flushPromises();
+      expect(readAll(view).exists()).toBe(false);
+      expect(document.activeElement?.contains(view.getComponent({ name: 'ReplyComposer' }).element)).toBe(true);
+      expect(document.activeElement).not.toBe(document.body);
+      view.unmount();
+    });
   });
 
   describe('the panels beside it', () => {

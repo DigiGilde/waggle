@@ -9,7 +9,8 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { useChannelHistory } from '../../api/channels';
 import { ApiError } from '../../api/client';
 import { useMattermostAccounts } from '../../api/hooks';
-import { isTokenExpired } from '../../api/unread';
+import { isTokenExpired, type PostvakRowData } from '../../api/unread';
+import { useCursorWrites } from '../../composables/useCursorWrites';
 import { useStepUp } from '../../composables/useStepUp';
 import { channelMeta, channelTargetFromPost } from '../../lib/channelLabel';
 import { isSendBusy } from '../../lib/delayedSend';
@@ -24,6 +25,8 @@ import ChannelMessages from './ChannelMessages.vue';
 const props = defineProps<{
   accountId: string;
   channelId: string;
+  /** What is unread in it, when that is anything. */
+  unread?: PostvakRowData;
   /** The hidden panels to bring back from here. */
   hiddenPanels: PanelId[];
   /** See PageShell. */
@@ -114,6 +117,25 @@ async function onSent(): Promise<void> {
   composerRef.value?.focus();
 }
 
+const { channelUnboundedWrite, threadWrite, runWrites } = useCursorWrites(() => ({
+  accountId: props.accountId,
+  channelId: props.channelId,
+}));
+const isMarking = ref(false);
+
+/** Also what came in since: this is the one button that says "Alles". */
+async function markAllRead(): Promise<void> {
+  if (!props.unread || isMarking.value) return;
+  const { threads, last_activity_at } = props.unread;
+  const hadFocus = document.activeElement?.matches('[data-testid="channel-read-all"]');
+  isMarking.value = true;
+  await runWrites([channelUnboundedWrite(), ...threads.map((t) => threadWrite(t.id, last_activity_at))]);
+  isMarking.value = false;
+  await nextTick();
+  // The button goes with the last unread message.
+  if (hadFocus && !props.unread) endRef.value?.focus({ preventScroll: true });
+}
+
 function onScheduled(): void {
   notificationBus.add({
     message: 'Bericht ingepland. Je vindt het onder Uitgaande post.',
@@ -177,6 +199,7 @@ function onScheduled(): void {
         :account-id="accountId"
         :channel="channel"
         :messages="history.messages.value"
+        :has-unread="!!unread"
         :collapsed-threads="history.collapsedThreads.value"
         :current-user="history.currentUser.value"
         :has-earlier="history.hasEarlier.value"
@@ -188,7 +211,22 @@ function onScheduled(): void {
           <nldd-container
             ref="endRef"
             gap="8"
+            tabindex="-1"
           >
+            <nldd-container
+              v-if="unread"
+              horizontal-alignment="left"
+            >
+              <nldd-button
+                size="sm"
+                appearance="secondary"
+                start-icon="check-mark"
+                text="Alles gelezen"
+                :loading="isMarking || undefined"
+                data-testid="channel-read-all"
+                @click="markAllRead"
+              />
+            </nldd-container>
             <nldd-banner
               v-if="history.isStale.value"
               variant="warning"

@@ -11,7 +11,17 @@ import { ApiError } from '../../api/client';
 import type { AllTargetsState } from '../../api/mmCompose';
 import { groupChannels } from '../../lib/channelGroups';
 import TeamsPanel from './TeamsPanel.vue';
-import { channelRouter, GROUP, NOOR, ON_A2, OPS, target, targetsState, TWO_ACCOUNTS } from './testTargets';
+import {
+  channelRouter,
+  GROUP,
+  NOOR,
+  ON_A2,
+  OPS,
+  target,
+  targetsState,
+  TWO_ACCOUNTS,
+  unreadIn,
+} from './testTargets';
 import { PAGE_SIZE } from './useMoreRows';
 
 const TAB_KEY = 'waggle:postvak-server-tab-v1';
@@ -29,6 +39,7 @@ function mountPanel(state: Partial<AllTargetsState> = {}, props: Record<string, 
       props: {
         targets,
         groups: groupChannels(targets.items, targets.accounts),
+        unread: unreadIn(),
         isPage: false,
         isOpened: true,
         canHide: false,

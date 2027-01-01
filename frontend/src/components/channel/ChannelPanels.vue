@@ -12,7 +12,7 @@ import TeamsPanel from './TeamsPanel.vue';
 import { useChannelGroups } from './useChannelGroups';
 import { PAGE_SIZE } from './useMoreRows';
 
-const { targets, groups, openChannel, openGroup, groupState } = useChannelGroups();
+const { targets, unread, groups, openChannel, openGroup, groupState } = useChannelGroups();
 
 const query = ref('');
 const matchLimit = ref(PAGE_SIZE);
@@ -39,6 +39,7 @@ function backToTeams(): void {
     :hidden="sheetPanel !== 'teams' || undefined"
     :targets="targets"
     :groups="groups"
+    :unread="unread"
     :open-group="group"
     :open-channel="openChannel"
     :is-page="false"
@@ -56,6 +57,7 @@ function backToTeams(): void {
     in-sheet
     :group="group"
     :state="group ? 'ready' : groupState"
+    :unread="unread"
     :open-channel="openChannel"
     :names-server="targets.accounts.length > 1"
     :is-page="false"

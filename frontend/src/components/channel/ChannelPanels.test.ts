@@ -7,6 +7,10 @@ import type { AllTargetsState } from '../../api/mmCompose';
 
 const { useAllTargets } = vi.hoisted(() => ({ useAllTargets: vi.fn() }));
 vi.mock('../../api/mmCompose', () => ({ useAllTargets }));
+vi.mock('../../api/unread', async (original) => ({
+  ...(await original<object>()),
+  useUnread: () => ref({ rows: [] }),
+}));
 
 import { isSheetOpen, openSheet, sheetPanel } from '../../stores/panelSheet';
 import { click, step, stepBack, TestSheet } from '../panels/testSheet';

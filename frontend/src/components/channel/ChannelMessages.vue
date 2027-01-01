@@ -38,6 +38,8 @@ const props = defineProps<{
   channel: ChannelHeader;
   /** Oldest first. */
   messages: ThreadMessage[];
+  /** Puts a button under the messages, which takes room. */
+  hasUnread: boolean;
   collapsedThreads: boolean;
   currentUser: Reactor | null;
   hasEarlier: boolean;
@@ -75,9 +77,10 @@ onMounted(() => scrollToEnd());
 
 // Measured before the new message is drawn: someone reading back stays put.
 watch(
-  () => props.messages.at(-1)?.post_id,
-  async (newest, previous) => {
-    if (!newest || newest === previous || !nearEnd()) return;
+  () => [props.messages.at(-1)?.post_id, props.hasUnread] as const,
+  async ([newest, hasUnread], [previous, hadUnread]) => {
+    const isLonger = (newest && newest !== previous) || (hasUnread && !hadUnread);
+    if (!isLonger || !nearEnd()) return;
     await nextTick();
     scrollToEnd();
   },
