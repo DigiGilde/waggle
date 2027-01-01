@@ -390,6 +390,12 @@ commit_in() {
     git add -A && git commit -q --allow-empty -m "$2"
   )
 }
+# release_in <repo> <changelog body> [<fragment>]: a merged release PR, prepared
+# from BASE, or else from the commit it lands on.
+release_in() {
+  echo "${BASE:-$(git -C "$1" rev-parse HEAD)}" > "$1/changelog.d/.release-base"
+  commit_in "$1" "Release v2000.2.2" "$2" "${3:-}"
+}
 decide_is() {
   local desc="$1" repo="$2" want="$3" got
   got="$(cd "$repo" && bash "$D" 2>/dev/null)"
@@ -403,7 +409,7 @@ decide_is() {
 head_of() { git -C "$1" rev-parse "${2:-HEAD}"; }
 
 r="$(decide_base)"
-commit_in "$r" "Release v2000.2.2" "$RELEASED"
+release_in "$r" "$RELEASED"
 decide_is "a merged release PR is tagged on its own commit" "$r" "tag v2000.2.2 $(head_of "$r")"
 
 r="$(decide_base)"
@@ -418,34 +424,68 @@ commit_in "$r" older $'# Changelog\n\n## [v2000.1.0]\n\n- Older.\n\n'"$OLD"
 decide_is "an untagged section older than the newest tag is never tagged" "$r" "none -"
 
 r="$(decide_base)"
-commit_in "$r" "Release v2000.2.2" "$RELEASED"
+release_in "$r" "$RELEASED"
 release="$(head_of "$r")"
 commit_in "$r" "merged later" "" late.fixed.md
 decide_is "a merge after the release PR leaves the tag on the release commit" "$r" "tag v2000.2.2 $release"
 
 r="$(decide_base)"
+release_in "$r" "$RELEASED"
+release="$(head_of "$r")"
+commit_in "$r" "merged later, without a fragment"
+decide_is "a later merge without a fragment is not part of the release either" "$r" "tag v2000.2.2 $release"
+
+r="$(decide_base)"
+prepared="$(head_of "$r")"
+commit_in "$r" "merged meanwhile, without a fragment"
+BASE="$prepared" release_in "$r" "$RELEASED"
+said="$(cd "$r" && bash "$D" 2>&1)"
+check "decide names what was merged while the release PR was open" \
+  pass command grep -q '^  [0-9a-f]* merged meanwhile, without a fragment$' <<<"$said"
+decide_is "a release PR that missed a merge without a fragment fails" "$r" ""
+
+r="$(decide_base)"
+prepared="$(head_of "$r")"
+commit_in "$r" "merged meanwhile"
+BASE="$prepared" release_in "$r" "$RELEASED"
+release_in "$r" "$RELEASED"
+decide_is "a release prepared again after that is tagged on its second PR" "$r" "tag v2000.2.2 $(head_of "$r")"
+
+r="$(decide_base)"
 commit_in "$r" "Release v2000.2.2" "$RELEASED"
-commit_in "$r" "Reword the release" "${RELEASED/New./New, reworded.}"
-edited="$(head_of "$r")"
-commit_in "$r" "merged later" "" late.fixed.md
-decide_is "an edit in the release PR is part of the tagged commit" "$r" "tag v2000.2.2 $edited"
+decide_is "a release that does not say what it was prepared from fails" "$r" ""
 
 r="$(decide_base)"
 (cd "$r" && git switch -q -c release/v2000.2.2)
-commit_in "$r" "Release v2000.2.2" "$RELEASED"
+release_in "$r" "$RELEASED"
+commit_in "$r" "Reword the release" "${RELEASED/New./New, reworded.}"
+(cd "$r" && git switch -q beta && git merge -q --squash release/v2000.2.2 >/dev/null && git commit -q -m "Release v2000.2.2 (#1)")
+decide_is "an edit in the release PR is part of the tagged commit" "$r" "tag v2000.2.2 $(head_of "$r")"
+
+r="$(decide_base)"
+(cd "$r" && git switch -q -c release/v2000.2.2)
+release_in "$r" "$RELEASED"
+(cd "$r" && git switch -q beta)
+commit_in "$r" "merged meanwhile, without a fragment"
+(cd "$r" && git merge -q --no-ff -m "Merge release" release/v2000.2.2)
+decide_is "a merge commit does not hide what was merged meanwhile" "$r" ""
+
+r="$(decide_base)"
+(cd "$r" && git switch -q -c release/v2000.2.2)
+release_in "$r" "$RELEASED"
 (cd "$r" && git switch -q beta && git merge -q --no-ff -m "Merge release" release/v2000.2.2)
 decide_is "a release PR merged with a merge commit is tagged on that merge" "$r" "tag v2000.2.2 $(head_of "$r")"
 
 r="$(decide_base)"
 (cd "$r" && git switch -q -c release/v2000.2.2)
-commit_in "$r" "Release v2000.2.2" "$RELEASED"
+release_in "$r" "$RELEASED"
 (cd "$r" && git switch -q beta)
 commit_in "$r" "merged meanwhile" "" meanwhile.fixed.md
 (cd "$r" && git merge -q --no-ff -m "Merge release" release/v2000.2.2)
 decide_is "a release PR that missed a fragment merged meanwhile fails" "$r" ""
 
 r="$(decide_base)"
-commit_in "$r" "Release with a fragment" "$RELEASED" stray.fixed.md
+release_in "$r" "$RELEASED" stray.fixed.md
 decide_is "a release commit that carries a fragment itself fails" "$r" ""
 
 r="$(decide_base)"
@@ -627,7 +667,7 @@ check "release-remote names the remote given in RELEASE_REMOTE" \
 check "prepare succeeds" pass bash -c "cd '$w' && RELEASE_DATE=2000.2.2 bash '$RP'"
 check "prepare pushes release/v2000.2.2 to origin" \
   pass test "$(git -C "$base/origin.git" rev-parse -q --verify refs/heads/release/v2000.2.2)" = "$(git -C "$w" rev-parse HEAD)"
-want=$'pr\ncreate\n--base\nbeta\n--head\nrelease/v2000.2.2\n--title\nRelease v2000.2.2\n--body\nChangelog section and in-app note for v2000.2.2, built from the fragments in `changelog.d/`. Merging this releases: the release-tag workflow tags it and production follows.'
+want=$'pr\ncreate\n--base\nbeta\n--head\nrelease/v2000.2.2\n--title\nRelease v2000.2.2\n--body\nChangelog section and in-app note for v2000.2.2, built from the fragments in `changelog.d/`. Merging this releases: the release-tag workflow tags it and production follows. A PR merged into `beta` before this one stops the release.'
 if [[ "$(cat "$GH_LOG" 2>/dev/null)" == "$want" ]]; then
   echo "ok   - prepare opens the release PR from release/v2000.2.2 into beta"
 else
@@ -652,6 +692,8 @@ else
 fi
 check "prepare deletes every fragment" \
   pass test -z "$(find "$w/changelog.d" -name '*.md' ! -name README.md)"
+check "prepare records the beta commit it started from" \
+  pass test "$(cat "$w/changelog.d/.release-base")" = "$(git -C "$w" rev-parse beta)"
 check "prepare keeps changelog.d/README.md" pass test -f "$w/changelog.d/README.md"
 check "prepare output is what changelog-section reads" \
   pass env "CHANGELOG_FILE=$w/CHANGELOG.md" bash "$C" v2000.2.2
@@ -674,6 +716,34 @@ check "tag pushes v2000.2.2 to origin" \
 check "tag puts v2000.2.2 on the release commit, not on the later merge" \
   pass test "$(git -C "$base/origin.git" rev-list -n1 v2000.2.2)" = "$release_commit"
 check "tag refuses a release that is already tagged" fail bash -c "cd '$w' && bash '$RT'"
+rm -rf "$base"
+
+# A PR without a fragment lands while the release PR is open: the release stops,
+# and preparing it again offers the same tag with that PR named.
+base="$(mktemp -d)"
+make_checkout "$base"
+w="$base/work"
+(cd "$w" && RELEASE_DATE=2000.2.2 bash "$RP" >/dev/null 2>&1)
+squash_release() {
+  (cd "$w" && git switch -q beta && git merge -q --squash release/v2000.2.2 >/dev/null \
+    && git commit -q -m "Release v2000.2.2 (#$1)" && git push -q origin beta && git branch -q -D release/v2000.2.2 \
+    && git push -q origin --delete release/v2000.2.2)
+}
+(cd "$w" && git switch -q beta && git commit -q --allow-empty -m "Slipped in (#7)" && git push -q origin beta)
+squash_release 8
+check "tag refuses a release that something slipped into" fail bash -c "cd '$w' && bash '$RT'"
+check "prepare refuses another tag for the stopped release" \
+  fail bash -c "cd '$w' && RELEASE_DATE=2000.2.3 bash '$RP' v2000.2.3"
+check "prepare offers the stopped release again" pass bash -c "cd '$w' && RELEASE_DATE=2000.2.3 bash '$RP'"
+check "prepare keeps the stopped release's tag" \
+  pass test "$(git -C "$w" rev-parse --abbrev-ref HEAD)" = release/v2000.2.2
+check "prepare names in the PR what slipped in" pass command grep -qxF -- '- Slipped in (#7)' "$GH_LOG"
+squash_release 9
+check "prepare refuses while the release only needs its tag" \
+  fail bash -c "cd '$w' && RELEASE_DATE=2000.2.3 bash '$RP'"
+check "tag accepts the release that was prepared again" pass bash -c "cd '$w' && bash '$RT'"
+check "tag puts it on the second release PR" \
+  pass test "$(git -C "$base/origin.git" rev-list -n1 v2000.2.2)" = "$(git -C "$w" rev-parse HEAD)"
 rm -rf "$base" "$fake"
 
 # changelog-check.sh
@@ -721,9 +791,18 @@ tmp="$(mktemp -d)"
 )
 check "changelog-check refuses a new version section from an ordinary branch" \
   fail bash -c "cd '$tmp' && HEAD_REF=postvak-fix bash '$CK'"
+git -C "$tmp" rev-parse HEAD > "$tmp/changelog.d/.release-base"
+git -C "$tmp" add -A && git -C "$tmp" commit -q -m "Release v2000.2.2"
 check "changelog-check accepts it from release/v2000.2.2" \
   pass bash -c "cd '$tmp' && HEAD_REF=release/v2000.2.2 bash '$CK'"
 check "changelog-check leaves it alone outside a pull request" pass bash -c "cd '$tmp' && bash '$CK'"
+# What CI checks out for a pull request: beta as it is now, merged with the branch.
+(
+  cd "$tmp" && git branch release && git reset -q --hard HEAD~1
+  git commit -q --allow-empty -m "merged meanwhile" && git merge -q --no-ff -m "PR merge" release
+)
+check "changelog-check refuses a release PR that beta has moved past" \
+  fail bash -c "cd '$tmp' && HEAD_REF=release/v2000.2.2 bash '$CK'"
 rm -rf "$tmp"
 
 exit $fail

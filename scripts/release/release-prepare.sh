@@ -6,9 +6,14 @@
 #   and the [unreleased] comparison moves on to compare from <tag>;
 # - the in-app notes (changelog.d/*.note.md) are joined into
 #   frontend/src/content/releases/<version>.md;
-# - all fragments are deleted.
+# - all fragments are deleted;
+# - changelog.d/.release-base records the beta commit this was prepared from, so
+#   that a PR merged before the release PR stops the release (release-base.sh).
 # It pushes the branch and opens the release PR with gh. Its merge is the
 # release: release-tag.yaml tags it (release-tag.sh does the same by hand).
+#
+# When such a PR stopped a merged release and left no fragments, this prepares
+# the same tag again from the current beta and lists what was merged in the PR.
 #
 # $1 is the tag; without it next-calver-tag.sh picks today's. Run from the
 # repository root, on a clean beta that matches the release remote
@@ -32,12 +37,38 @@ git fetch --quiet "$remote" beta --tags
   || die "beta here is not $remote/beta; pull first"
 command -v gh >/dev/null || die "gh is not installed; it opens the release PR (brew install gh)"
 
-tag="${1:-$(bash "$scripts/next-calver-tag.sh")}"
+all="$(find "$fragments" -type f -name '*.md' ! -name README.md 2>/dev/null | sort || true)"
+changes="$(command grep -v '\.note\.md$' <<<"$all" || true)"
+notes="$(command grep '\.note\.md$' <<<"$all" || true)"
+
+# A release that was merged but refused by release-decide.sh.
+stopped=""
+if [[ -z "$all" ]]; then
+  if decision="$(bash "$scripts/release-decide.sh" 2>/dev/null)"; then
+    [[ "$decision" != "tag "* ]] || die "beta already carries a release that only needs its tag: just release-tag"
+  else
+    stopped="$(awk '/^## \[v/ { sub(/^## \[/, ""); sub(/\].*$/, ""); print; exit }' "$changelog")"
+    [[ -z "${1:-}" || "$1" == "$stopped" ]] \
+      || die "$stopped is merged but not released, and there are no fragments for $1; prepare $stopped again"
+  fi
+fi
+
+# Push the branch and open the release PR with body $1.
+publish() {
+  git push --quiet -u "$remote" "release/$tag" \
+    || die "pushing release/$tag to $remote failed; push it and open the PR by hand"
+  gh pr create --base beta --head "release/$tag" \
+    --title "Release $tag" --body "$1" \
+    || die "release/$tag is pushed, but opening the PR failed; open it by hand (base beta)"
+  echo "Merging the PR releases: the release-tag workflow tags it and production follows."
+}
+
+tag="${stopped:-${1:-$(bash "$scripts/next-calver-tag.sh")}}"
 bash "$scripts/validate-calver-tag.sh" "$tag"
 if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
   die "$tag is already tagged"
 fi
-if command grep -qxF "## [$tag]" "$changelog"; then
+if [[ -z "$stopped" ]] && command grep -qxF "## [$tag]" "$changelog"; then
   die "$changelog already has '## [$tag]'"
 fi
 if git rev-parse -q --verify "refs/heads/release/$tag" >/dev/null; then
@@ -45,9 +76,23 @@ if git rev-parse -q --verify "refs/heads/release/$tag" >/dev/null; then
 fi
 command grep -q '^## \[v' "$changelog" || die "$changelog has no '## [v...]' heading to put the new section above"
 
-all="$(find "$fragments" -type f -name '*.md' ! -name README.md 2>/dev/null | sort || true)"
-changes="$(command grep -v '\.note\.md$' <<<"$all" || true)"
-notes="$(command grep '\.note\.md$' <<<"$all" || true)"
+if [[ -n "$stopped" ]]; then
+  base_file="$fragments/.release-base"
+  since="$(cat "$base_file" 2>/dev/null || true)"
+  if [[ -z "$since" ]] || ! git merge-base --is-ancestor "$since" HEAD 2>/dev/null; then
+    since="$(bash "$scripts/newest-calver-tag.sh")"
+  fi
+  merged="$(git log --first-parent --format='- %s' "$since..HEAD")"
+  git switch --quiet --create "release/$tag"
+  git rev-parse HEAD > "$base_file"
+  git add "$base_file"
+  git commit --quiet -m "Release $tag"
+  echo "Prepared $tag again on branch release/$tag. Merged since it was first prepared:"
+  echo "$merged"
+  publish "Prepares $tag again: it was merged but not released, because other changes were merged in between. Its changelog section does not mention those, so add what is missing here. Merging this releases everything on \`beta\`, including:"$'\n\n'"$merged"
+  exit 0
+fi
+
 [[ -n "$changes" ]] || die "no changelog fragments in $fragments/: nothing to release"
 version_notes="frontend/src/content/releases/${tag#v}.md"
 if [[ -n "$notes" && -e "$version_notes" ]]; then
@@ -61,6 +106,7 @@ section="$(FRAGMENTS_DIR="$fragments" bash "$scripts/changelog-render.sh" "$tag"
 note_text=""
 [[ -z "$notes" ]] || note_text="$(FRAGMENTS_DIR="$fragments" bash "$scripts/changelog-render.sh" --notes)"
 
+base="$(git rev-parse HEAD)"
 git switch --quiet --create "release/$tag"
 
 # The section goes above the newest version, the link on top of the block:
@@ -83,6 +129,8 @@ if [[ -n "$notes" ]]; then
   git add "$version_notes"
 fi
 while IFS= read -r f; do git rm --quiet "$f"; done <<<"$all"
+echo "$base" > "$fragments/.release-base"
+git add "$fragments/.release-base"
 
 git commit --quiet -m "Release $tag"
 
@@ -102,13 +150,8 @@ fi
 
 body="Changelog section for $tag"
 [[ -z "$notes" ]] || body="Changelog section and in-app note for $tag"
-body="$body, built from the fragments in \`changelog.d/\`. Merging this releases: the release-tag workflow tags it and production follows."
+body="$body, built from the fragments in \`changelog.d/\`. Merging this releases: the release-tag workflow tags it and production follows. A PR merged into \`beta\` before this one stops the release."
 if command grep -q '\.rollout\.md$' <<<"$changes"; then
   body="$body"$'\n\n'"This release has a Note when rolling out: do the work it describes before merging."
 fi
-git push --quiet -u "$remote" "release/$tag" \
-  || die "pushing release/$tag to $remote failed; push it and open the PR by hand"
-gh pr create --base beta --head "release/$tag" \
-  --title "Release $tag" --body "$body" \
-  || die "release/$tag is pushed, but opening the PR failed; open it by hand (base beta)"
-echo "Merging the PR releases: the release-tag workflow tags it and production follows."
+publish "$body"
