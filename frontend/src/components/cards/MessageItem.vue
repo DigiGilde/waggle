@@ -3,6 +3,7 @@
 import { ref } from 'vue';
 
 import type { MentionMap } from '../../lib/mentions';
+import { authorName } from '../../lib/messageAuthor';
 import { mmAvatarUrl } from '../../lib/mmLinks';
 import { formatRelative } from '../../lib/timeFormat';
 import type { LightboxImage } from '../../composables/useImageLightbox';
@@ -55,10 +56,6 @@ function formatPosted(postedAt: string): string {
   });
 }
 
-function authorName(): string {
-  return props.msg.author_display_name || props.msg.author_username || 'onbekend';
-}
-
 function images(): ThreadAttachment[] {
   return (props.msg.attachments ?? []).filter((a) => attachmentKind(a) === 'image');
 }
@@ -96,14 +93,14 @@ function lightboxImages(): LightboxImage[] {
         :src="msg.author_id && accountId
           ? mmAvatarUrl(msg.author_id, accountId, msg.author_avatar_version)
           : undefined"
-        :name="authorName()"
-        :initials="initials(authorName())"
+        :name="authorName(msg)"
+        :initials="initials(authorName(msg))"
         decorative
       />
     </div>
 
     <div :class="$style.meta">
-      <span :class="$style.author">{{ authorName() }}</span>
+      <span :class="$style.author">{{ authorName(msg) }}</span>
       <span :class="$style.time">{{ formatPosted(msg.posted_at) }}</span>
     </div>
 

@@ -175,6 +175,29 @@ describe('useUnread', () => {
     expect(state.value.accountErrors.map((e) => e.accountId)).toEqual(['a1']);
   });
 
+  it('hands back the same row for a channel a poll did not change', async () => {
+    let quiet = 1;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.startsWith('/api/accounts')) return jsonResponse(accountsResponse([makeAccount()]));
+      const items = [
+        makeRow({ channel_id: 'same' }),
+        makeRow({ channel_id: 'changes', unread_count: quiet++ }),
+      ];
+      return jsonResponse({ items });
+    });
+    const state = withQueryClient(() => useUnread(), qc);
+    await flushPromises();
+    const before = state.value.rows;
+    await qc.refetchQueries({ queryKey: unreadQk.unread('acc-1') });
+    await flushPromises();
+
+    const after = state.value.rows;
+    expect(after.map((r) => r.unread_count)).toEqual([2, 2]);
+    expect(before[1]!.unread_count).toBe(1);
+    expect(after[0]).toBe(before[0]);
+    expect(after[1]).not.toBe(before[1]);
+  });
+
   it('flags isAllFailed distinctly from an empty (all-succeeded, zero rows) result', async () => {
     function stub(unread: () => Response) {
       fetchMock.mockImplementation((url: string) =>

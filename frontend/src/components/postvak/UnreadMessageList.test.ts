@@ -1885,6 +1885,18 @@ describe('UnreadMessageList - a thread you do not follow', () => {
     expect(calls.every((ids) => !ids.includes('p3'))).toBe(true);
   });
 
+  it('resolves the @-mentions in the replies it opens', async () => {
+    unfollowedRow();
+    const r1 = { ...REPLIES.messages.find((m) => m.post_id === 'r1')!, message: 'dank @bob' };
+    mockThreadsByIds([threadData('p3', [REPLIES.messages[0]!, r1], [])]);
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
+    const names = () => toValue(useResolvedMentions.mock.calls.at(-1)![2] as MaybeRefOrGetter<string[]>);
+    expect(names()).toEqual([]);
+
+    await wrapper.find('[data-testid="thread-footer-toggle"]').trigger('click');
+    expect(names()).toEqual(['bob']);
+  });
+
   it('opens the replies as context that cannot move a cursor, and folds them again', async () => {
     unfollowedRow();
     const { calls } = mockThreadsByIds([REPLIES]);
