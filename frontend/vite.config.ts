@@ -4,6 +4,8 @@ import type { Plugin } from 'vite';
 import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
 
+import { emojiNamesPlugin } from './emojiNamesPlugin.ts';
+
 /**
  * Eliminate FOUT on RijksSansVF + IBM Plex Mono.
  *
@@ -108,6 +110,7 @@ export default defineConfig({
       },
     }),
     fontTuningPlugin(),
+    emojiNamesPlugin(),
   ],
   resolve: {
     alias: { '@': path.resolve(import.meta.dirname, 'src') },
