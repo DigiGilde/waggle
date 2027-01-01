@@ -14,12 +14,12 @@ via `compose.dev.yaml` for local development and testing.
 ## Language conventions
 
 The split is **the product surface vs. everything around it**. The UI is Dutch;
-every written artefact about the code is English, so the repo reads for
-contributors who do not speak Dutch.
+what is written about the code is English, so the repo reads for contributors
+who do not speak Dutch. Pull requests are the exception: those are Dutch.
 
 **English:**
 
-- Commit messages, branch names, PR titles and descriptions.
+- Commit messages and branch names.
 - Code comments (already the rule; see below).
 - Claude instructions: this file and everything under `.claude/skills/**`.
 - `README.md`, `CHANGELOG.md`, `docs/**`, `CONTRIBUTING.md`, `SECURITY.md` and
@@ -27,6 +27,7 @@ contributors who do not speak Dutch.
 
 **Dutch:**
 
+- PR titles and descriptions.
 - All UI strings, and the route paths that mirror them (`/leeslijst`,
   `/instellingen`, ...).
 - When English prose quotes a UI string ("Doe nu", "Zet op takenlijst"), keep it
@@ -247,8 +248,8 @@ SSO cookies stay separate.
   (`feat:`, `fix:`, etc.). No semver automation, and the changelog is built from
   fragments, not from PR titles - a prefix adds nothing and misleads when one PR
   bundles several kinds of change.
-  - Yes: `Security hardening - review N1-N4 + downloadable attachments`
-  - No: `feat: security hardening …`
+  - Yes: `Open een kanaal of gesprek in Waggle`
+  - No: `feat: kanaalpagina`
 - **Commit messages**: conventional prefixes are allowed but not required. One
   commit per logical change.
 - **A changelog fragment, not an edit to CHANGELOG.md**: a PR that changes the
@@ -432,7 +433,8 @@ routes:
   open when the row loads: following resets the thread's cursor to now, so
   nothing in it is unread and it would otherwise look unchanged. Read history
   the reader pages back into stays folded, or every thread they once answered
-  in would open. The follow click itself opens nothing - that is the fold
+  in would open. The channel page draws the same block (`MessageThread.vue`) and
+  keeps every thread folded until the reader opens it. The follow click itself opens nothing - that is the fold
   button's job. In UI copy the thing you follow is "antwoorden" ("Antwoorden
   volgen"), not "draadje" or "bericht": what you follow is the replies, and
   the message itself does not change. Verified against
