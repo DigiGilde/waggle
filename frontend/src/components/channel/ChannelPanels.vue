@@ -10,7 +10,7 @@ import { closeSheet, sheetPanel, showInSheet } from '../../stores/panelSheet';
 import ChannelsPanel from './ChannelsPanel.vue';
 import TeamsPanel from './TeamsPanel.vue';
 import { useChannelGroups } from './useChannelGroups';
-import { PAGE_SIZE } from './useMoreRows';
+import { PAGE_SIZE } from '../../composables/useMoreRows';
 
 const { targets, unread, groups, openChannel, openGroup, groupState } = useChannelGroups();
 
