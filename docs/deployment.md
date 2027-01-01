@@ -464,6 +464,11 @@ because the SPA talks exclusively to its own same-origin backend. (The former
 
 Probe: `GET /` (port 8080) - nginx serves the SPA index.
 
+The ZAD ingress does not compress. The image therefore holds a `.gz` next to
+every text file, which nginx sends to a browser that accepts it. Check it
+through the ingress with:
+`curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip' https://waggle.rijksapp.nl/ | grep -i content-encoding`
+
 The frontend container has no `proxy_pass` to the backend; ZAD's HAProxy does
 multi-path routing on a single hostname
 ([WDR-0002](wdr/0002-path-based-ingress.md)). Attach both components to the same
