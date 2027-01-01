@@ -793,6 +793,25 @@ async def test_mark_viewed_sets_then_no_op(session: AsyncSession, user_id: str) 
     assert second.viewed_at == captured  # branch where viewed_at is already set
 
 
+async def test_mark_viewed_stamps_again_once_a_bubble_came_due(
+    session: AsyncSession, user_id: str
+) -> None:
+    now = utcnow()
+    planned = now - timedelta(hours=2)
+    due = await _add_card(
+        session, user_id, source_id="due", viewed_at=planned, bubble_up_at=now - timedelta(hours=1)
+    )
+    future = await _add_card(
+        session,
+        user_id,
+        source_id="future",
+        viewed_at=planned,
+        bubble_up_at=now + timedelta(hours=1),
+    )
+    assert (await card_service.mark_viewed(session, user_id, due.id)).viewed_at >= now
+    assert (await card_service.mark_viewed(session, user_id, future.id)).viewed_at == planned
+
+
 # ---------------------------------------------------------------------------
 # renumber_column_if_needed
 # ---------------------------------------------------------------------------

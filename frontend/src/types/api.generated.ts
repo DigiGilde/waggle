@@ -252,8 +252,8 @@ export interface paths {
          * @description Cards on the `todo` track, ordered by `position`.
          *
          *     Without `stage` that is every unfinished card plus the fifty most recently
-         *     completed ones. `stage` narrows to one column: `nieuw` (not looked at yet),
-         *     `backlog` (seen, not started), `doe-nu` (started, not finished) or
+         *     completed ones. `stage` narrows to one column: `nieuw` (no choice made yet),
+         *     `backlog` (chosen for later, not started), `doe-nu` (started, not finished) or
          *     `voltooid` (finished, newest first). `limit` and `offset` page the result;
          *     `total` is the unpaged count and `has_more` says whether more remain.
          *
@@ -455,9 +455,10 @@ export interface paths {
         put?: never;
         /**
          * Mark Viewed
-         * @description Mark a card as seen, which moves it out of Nieuw.
+         * @description Record that a choice was made for a card, which moves it out of Nieuw.
          *
-         *     Idempotent in effect: it stamps `viewed_at` with now. `PATCH /api/cards/{card_id}`
+         *     It stamps `viewed_at` when that is empty, or older than a bubble up that has
+         *     come due since. `PATCH /api/cards/{card_id}`
          *     with `viewed_at: null` puts it back. 404 when the card is not yours.
          */
         post: operations["mark_viewed_api_cards__card_id__mark_viewed_post"];

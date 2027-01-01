@@ -163,6 +163,7 @@ describe('CardActions status row', () => {
     ['Doe nu', mkCard(), { started_at: expect.any(String), completed_at: null, bubble_up_at: null }],
     ['Nieuw', mkCard(), { started_at: null, completed_at: null, bubble_up_at: null, viewed_at: null }],
     ['Backlog', mkCard({ started_at: done }), { started_at: null, completed_at: null, bubble_up_at: null }],
+    ['Backlog', mkCard({ viewed_at: null }), { started_at: null, completed_at: null, bubble_up_at: null, viewed_at: expect.any(String) }],
     ['Ongelezen', mkCard({ track: 'reading_list', completed_at: done }), { completed_at: null }],
   ])('pressing "%s" sends that stage', async (label, card, fields) => {
     const { w } = mountActions(card);
@@ -293,7 +294,18 @@ describe('CardActions keyboard shortcuts', () => {
     expect(undoLatest()).toBe(true);
     expect(patchMutate).toHaveBeenCalledWith({
       id: 'c1', started_at: '2026-04-27T00:00:00Z', completed_at: null, bubble_up_at: null,
+      viewed_at: '2026-04-27T00:00:00Z',
     });
+  });
+
+  it('runBacklog takes an opened card out of Nieuw, and its undo puts it back', () => {
+    const { w } = mountActions(mkCard({ viewed_at: null }));
+    expect((w.vm as unknown as { runBacklog: () => boolean }).runBacklog()).toBe(true);
+    expect(patchMutate).toHaveBeenCalledWith(expect.objectContaining({ viewed_at: expect.any(String) }));
+
+    patchMutate.mockClear();
+    expect(undoLatest()).toBe(true);
+    expect(patchMutate).toHaveBeenCalledWith(expect.objectContaining({ id: 'c1', viewed_at: null }));
   });
 
   it('runBacklog is a no-op for a reading-list card (todo only)', () => {
@@ -390,6 +402,7 @@ describe('CardActions keyboard shortcuts', () => {
     expect(undoLatest()).toBe(true);
     expect(patchMutate).toHaveBeenCalledWith({
       id: 'a', started_at: '2026-04-27T00:00:00Z', completed_at: null, bubble_up_at: null,
+      viewed_at: '2026-04-27T00:00:00Z',
     });
   });
 
@@ -420,7 +433,9 @@ describe('CardActions keyboard shortcuts', () => {
 
     patchMutate.mockClear();
     expect(undoLatest()).toBe(true);
-    expect(patchMutate).toHaveBeenCalledWith({ id: 'a', bubble_up_at: null });
+    expect(patchMutate).toHaveBeenCalledWith({
+      id: 'a', bubble_up_at: null, viewed_at: '2026-06-29T10:00:00Z',
+    });
   });
 
   it('runOpenBubble does not call the confirm callback, and shows no notification, when the popover is cancelled', async () => {

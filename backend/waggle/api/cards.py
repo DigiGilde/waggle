@@ -135,8 +135,8 @@ async def list_cards(
     """Cards on the `todo` track, ordered by `position`.
 
     Without `stage` that is every unfinished card plus the fifty most recently
-    completed ones. `stage` narrows to one column: `nieuw` (not looked at yet),
-    `backlog` (seen, not started), `doe-nu` (started, not finished) or
+    completed ones. `stage` narrows to one column: `nieuw` (no choice made yet),
+    `backlog` (chosen for later, not started), `doe-nu` (started, not finished) or
     `voltooid` (finished, newest first). `limit` and `offset` page the result;
     `total` is the unpaged count and `has_more` says whether more remain.
 
@@ -281,9 +281,10 @@ async def mark_viewed(
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> CardRead:
-    """Mark a card as seen, which moves it out of Nieuw.
+    """Record that a choice was made for a card, which moves it out of Nieuw.
 
-    Idempotent in effect: it stamps `viewed_at` with now. `PATCH /api/cards/{card_id}`
+    It stamps `viewed_at` when that is empty, or older than a bubble up that has
+    come due since. `PATCH /api/cards/{card_id}`
     with `viewed_at: null` puts it back. 404 when the card is not yours.
     """
     card = await card_service.mark_viewed(session, user.id, card_id)

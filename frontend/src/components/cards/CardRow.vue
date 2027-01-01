@@ -239,6 +239,7 @@ function showCardActionNotification(actionKey: string, wasRead: boolean, before:
           started_at: before.started_at,
           completed_at: before.completed_at,
           bubble_up_at: before.bubble_up_at,
+          viewed_at: before.viewed_at,
         }),
       });
       return;
@@ -362,7 +363,9 @@ onUnmounted(() => unregisterCardActionRunner(cardActionRunner));
 // ---------------------------------------------------------------------------
 
 function handleActivate() {
-  if (props.config.markViewedOnOpen) {
+  // A bubble that came due sits in Doe nu, also when nobody opened the card before.
+  const inNieuw = isNew.value && props.card.bubble_up_at === null;
+  if (props.config.markViewedOnOpen && !inNieuw) {
     markViewed.mutate(props.card.id);
   }
   props.onOpen();

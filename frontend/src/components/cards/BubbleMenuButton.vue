@@ -8,6 +8,7 @@ import { computed, ref, watch } from 'vue';
 
 import { usePatchCard } from '../../api/hooks';
 import { STAGE_ICON } from '../../lib/cardIcons';
+import { leaveNieuwFields } from '../../lib/nogTeDoenSections';
 import { bubblePresets, formatScheduleLabel, type CustomMoment } from '../../lib/scheduledTime';
 import TimePresetPicker from '../scheduling/TimePresetPicker.vue';
 import type { Card } from '../../types/api';
@@ -46,13 +47,13 @@ const isBubbled = computed(() =>
 );
 
 function bubbleTo(iso: string) {
-  patch.mutate({ id: props.card.id, bubble_up_at: iso });
+  patch.mutate({ id: props.card.id, bubble_up_at: iso, ...leaveNieuwFields(props.card) });
   showMenu.value = false;
   emit('confirmed', iso);
 }
 
 function clearBubble() {
-  patch.mutate({ id: props.card.id, bubble_up_at: null });
+  patch.mutate({ id: props.card.id, bubble_up_at: null, ...leaveNieuwFields(props.card) });
   showMenu.value = false;
   emit('confirmed', null);
 }

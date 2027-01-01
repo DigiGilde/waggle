@@ -249,7 +249,7 @@ def _apply_destination(
         return
     card.started_at = now if stage == "doe-nu" else None
     if card.viewed_at is None:
-        # Backlog is "seen, not started"; without this the card reads as Nieuw.
+        # Backlog is "chosen for later, not started"; without this the card reads as Nieuw.
         card.viewed_at = now
     if bubble_up_at is not None:
         card.bubble_up_at = bubble_up_at
@@ -586,8 +586,14 @@ async def mark_viewed(session: AsyncSession, user_id: uuid.UUID, card_id: uuid.U
     card = await get_card(session, user_id, card_id)
     if card is None:
         return None
-    if card.viewed_at is None:
-        card.viewed_at = utcnow()
+    now = utcnow()
+    bubbled_since = (
+        card.viewed_at is not None
+        and card.bubble_up_at is not None
+        and card.viewed_at < card.bubble_up_at <= now
+    )
+    if card.viewed_at is None or bubbled_since:
+        card.viewed_at = now
         await session.flush()
     return card
 

@@ -838,10 +838,6 @@ function cardModal(page: Page) {
 test('j inside the open card steps to the next one without closing the modal', async ({ page }) => {
   await login(page);
   const tag = `open-jk-${test.info().workerIndex}`;
-  // Doe nu, not Nieuw: opening a "Nieuw" card marks it viewed and moves it to
-  // Backlog on its own (CardActions.vue), which would take it out of the
-  // group we are about to step through. Doe nu cards are already viewed, so
-  // opening one leaves the group - and the group's next id - untouched.
   const [, cardId] = await seedDoeNuCards(page, tag, 2);
   await page.goto('/nog-te-doen');
 
@@ -863,6 +859,36 @@ test('j inside the open card steps to the next one without closing the modal', a
 
   await page.keyboard.press('k');
   await expect(dialog).toContainText(`shortcuts seed ${tag} 2`);
+});
+
+test('an opened card stays in Nieuw until a category is chosen', async ({ page }) => {
+  await login(page);
+  const tag = `open-nieuw-${test.info().workerIndex}`;
+  const [cardId] = await seedNieuwCards(page, tag, 1);
+  await page.goto('/nog-te-doen');
+
+  const inSection = (label: string) =>
+    page.locator(`section[aria-label="${label}"] nldd-card[data-card-id="${cardId}"]`);
+  await inSection('Nieuw').click();
+  const dialog = cardModal(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('nldd-toggle-button[text="Nieuw"]')).toHaveJSProperty('selected', true);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+
+  // From the server, so a write that the open caused would show.
+  await page.reload();
+  await expect(inSection('Nieuw')).toBeVisible();
+
+  await inSection('Nieuw').click();
+  const moved = cardPatched(page, cardId);
+  await dialog.locator('nldd-toggle-button[text="Backlog"]').click();
+  await moved;
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await page.getByRole('button', { name: /^Backlog/ }).click();
+  await expect(inSection('Backlog')).toBeVisible();
+  await expect(inSection('Nieuw')).toHaveCount(0);
 });
 
 test('v completes the open card and lands on the next one', async ({ page }) => {

@@ -13,6 +13,7 @@ import type { NLDDToggleButton } from '@nldd/design-system/toggle-button';
 
 import { useCancelCleanup, usePatchCard } from '../../api/hooks';
 import { scheduleCleanupNotification } from '../../lib/cleanupNotification';
+import { leaveNieuwFields } from '../../lib/nogTeDoenSections';
 import { shortcutFor } from '../../lib/shortcuts';
 import { showStatusNotification } from '../../lib/statusNotification';
 import { OVERVIEW_ICON, STAGE_ICON, TRACK_ICON } from '../../lib/cardIcons';
@@ -35,10 +36,7 @@ const statusTitleId = useId();
 const isReadingList = computed(() => props.card.track === 'reading_list');
 const isCompleted = computed(() => props.card.completed_at !== null);
 
-// Active status for todo cards. Mirrors partitionTodoSections() precedence
-// minus the modal-specific Nieuw caveat: viewed_at is set the moment the user
-// opens the modal, so Nieuw is normally inactive here -- the button exists
-// as a "mark as new again" reset.
+// Active status for todo cards. Mirrors partitionTodoSections() precedence.
 type TodoStage = 'nieuw' | 'backlog' | 'doe-nu' | 'bubble-up' | 'voltooid';
 const activeStage = computed<TodoStage>(() => {
   if (props.card.completed_at !== null) return 'voltooid';
@@ -107,6 +105,7 @@ function setStage(stage: Exclude<TodoStage, 'bubble-up'>) {
       started_at: null,
       completed_at: null,
       bubble_up_at: null,
+      ...leaveNieuwFields(props.card),
     });
   } else if (stage === 'doe-nu') {
     patch.mutate({
@@ -197,6 +196,7 @@ function runBacklog(): boolean {
       started_at: before.started_at,
       completed_at: before.completed_at,
       bubble_up_at: before.bubble_up_at,
+      viewed_at: before.viewed_at,
     }),
   });
   return true;
@@ -255,13 +255,11 @@ function runSwitchTrack(): boolean {
 // BubbleMenuButton's 'confirmed', never on 'cancelled' (Escape / outside click).
 const bubbleRef = ref<InstanceType<typeof BubbleMenuButton> | null>(null);
 let pendingBubbleConfirm: (() => void) | null = null;
-let pendingBubbleBefore: string | null | undefined;
-let pendingBubbleCardId: string | undefined;
+let pendingBubbleBefore: StatusSnapshot | undefined;
 
 function runOpenBubble(onConfirmed: () => void): boolean {
   if (!bubbleRef.value) return false;
-  pendingBubbleBefore = props.card.bubble_up_at;
-  pendingBubbleCardId = props.card.id;
+  pendingBubbleBefore = snapshotStatus();
   pendingBubbleConfirm = onConfirmed;
   bubbleRef.value.open();
   return true;
@@ -272,14 +270,15 @@ function runOpenBubble(onConfirmed: () => void): boolean {
 function onBubbleConfirmed(iso: string | null) {
   const onConfirmed = pendingBubbleConfirm;
   const before = pendingBubbleBefore;
-  const cardId = pendingBubbleCardId;
   pendingBubbleConfirm = null;
   pendingBubbleBefore = undefined;
-  pendingBubbleCardId = undefined;
-  if (before !== undefined && cardId !== undefined) {
+  if (before) {
     showStatusNotification({
       message: iso ? 'Bubble up ingepland' : (isReadingList.value ? 'Naar nog te lezen' : 'Naar backlog'),
-      undo: () => restoreStatus(cardId, { bubble_up_at: before }),
+      undo: () => restoreStatus(before.id, {
+        bubble_up_at: before.bubble_up_at,
+        viewed_at: before.viewed_at,
+      }),
     });
   }
   onConfirmed?.();
@@ -288,7 +287,6 @@ function onBubbleConfirmed(iso: string | null) {
 function onBubbleCancelled() {
   pendingBubbleConfirm = null;
   pendingBubbleBefore = undefined;
-  pendingBubbleCardId = undefined;
 }
 
 defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble });

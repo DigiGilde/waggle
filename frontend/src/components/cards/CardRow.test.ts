@@ -1078,6 +1078,29 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
     });
   });
 
+  it('"l" on a Doe-nu card that came straight from Nieuw does not send it back there', () => {
+    const card = cardWithId('inbox-doe-nu', { track: 'todo', started_at: '2026-04-27T00:00:00Z', viewed_at: null, completed_at: null });
+    mountFocused(card, todoCardRowConfig);
+
+    expect(runAction('l')).toBe(true);
+    expect(patchMutate).toHaveBeenCalledWith({
+      id: 'inbox-doe-nu', started_at: null, completed_at: null, bubble_up_at: null, viewed_at: expect.any(String),
+    });
+  });
+
+  // Only a choice takes a card out of Nieuw. Elsewhere, opening still
+  // stamps viewed_at, which clears the "bubbled up" tag.
+  it.each([
+    ['in Nieuw', { started_at: null, viewed_at: null }, false],
+    ['in Doe nu', { started_at: '2026-04-27T00:00:00Z', viewed_at: null }, true],
+    ['in Backlog', { started_at: null, viewed_at: '2026-04-27T00:00:00Z' }, true],
+    ['bubbled up', { started_at: null, viewed_at: null, bubble_up_at: '2026-04-27T00:00:00Z', is_bubbled: false }, true],
+  ])('opening a card %s', (_name, overrides, marks) => {
+    const { el } = mountFocused(cardWithId('opened', { completed_at: null, ...overrides }), todoCardRowConfig);
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(markViewedMutate).toHaveBeenCalledTimes(marks ? 1 : 0);
+  });
+
   it('"l" does nothing on an inbox card already in Backlog', () => {
     const card = cardWithId('inbox-backlog', { started_at: null, viewed_at: '2026-04-27T00:00:00Z', completed_at: null });
     mountFocused(card, todoCardRowConfig);
@@ -1317,6 +1340,7 @@ describe('CardRow keyboard action bridge - undo notification', () => {
     expect(undoLatest()).toBe(true);
     expect(patchMutate).toHaveBeenCalledWith({
       id: 'inbox-doe-nu', started_at: '2026-04-27T00:00:00Z', completed_at: null, bubble_up_at: null,
+      viewed_at: '2026-04-27T00:00:00Z',
     });
   });
 

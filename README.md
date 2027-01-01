@@ -40,8 +40,9 @@ A personal command centre for saved Mattermost messages.
   files as chips), author avatar, thread context, notes.
 - Bubble-up: defer a card to a moment in the future.
 - Blocked flag: mark that you are waiting on someone else.
-- A "Nieuw" badge on cards you have not looked at yet, dark/light theme, full
-  keyboard navigation.
+- A card stays in "Nieuw", also after you opened it, until you choose what to do
+  with it.
+- Dark/light theme, full keyboard navigation.
 
 Note that the user interface is in Dutch; the section names above are the
 literal labels in the app.
