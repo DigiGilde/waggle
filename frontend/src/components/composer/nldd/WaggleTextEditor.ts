@@ -1,5 +1,5 @@
 /**
- * `<nldd-text-editor>` with what a Mattermost composer needs and the element
+ * `<nldd-rich-text-editor>` with what a Mattermost composer needs and the element
  * does not expose.
  *
  * NLDDCodeMirrorElement declares `view` and `buildExtensions()` as protected -
@@ -10,7 +10,7 @@
 import { acceptCompletion, completionStatus } from '@codemirror/autocomplete';
 import { EditorView, keymap } from '@codemirror/view';
 import { Compartment, EditorState, type Extension, Prec } from '@codemirror/state';
-import { NLDDTextEditor } from '@nldd/design-system/text-editor';
+import { NLDDRichTextEditor } from '@nldd/design-system/rich-text-editor';
 
 import {
   caretInCode,
@@ -82,7 +82,7 @@ function onListLine(state: EditorState): boolean {
   return /^\s*(?:[-*+]|\d+[.)])\s/.test(line.text);
 }
 
-export class WaggleTextEditor extends NLDDTextEditor {
+export class WaggleTextEditor extends NLDDRichTextEditor {
   private _notes = new Compartment();
   private _notesMarks = false;
 

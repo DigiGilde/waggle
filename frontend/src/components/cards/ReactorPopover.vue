@@ -49,7 +49,8 @@ function onTabChange(event: Event) {
 
 // NLDD moves focus into every popover it opens. The list a hover or a focus
 // shows is a tooltip: focus stays on the badge, or in the field being typed in.
-// The release after 0.23 opens one on interest without focus (design-system#368).
+// NLDD opens one on interest without focus, but only from its own buttons
+// (design-system#368), and the badges are not.
 let focusBefore: HTMLElement | null = null;
 function deepActiveElement(): HTMLElement | null {
   let el = document.activeElement as HTMLElement | null;

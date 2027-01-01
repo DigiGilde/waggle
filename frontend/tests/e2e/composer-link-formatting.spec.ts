@@ -371,6 +371,9 @@ test('the open-link badge is one Tab away from the editor', async ({ page }) => 
 
   await editor.locator('.cm-content').click();
   await page.keyboard.type('[docs](https://voorbeeld.nl)');
+  // NLDD 0.37.0 redraws the badge on a Tab within some 50 ms of the last key,
+  // which drops the focus. Nothing in the DOM tells when that is over.
+  await page.waitForTimeout(300);
   await page.keyboard.press('Tab');
 
   const focused = await editor.evaluate((el: Element) => {

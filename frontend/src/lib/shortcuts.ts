@@ -240,7 +240,7 @@ export const SHORTCUTS: ShortcutDef[] = [
     helpOnly: true,
   },
   { id: 'editor.link', keys: [modifierKey(), 'k'], relation: 'combo', label: 'Link invoegen', group: 'editor', helpOnly: true },
-  // Bound by nldd-text-editor's own keymap, not by Waggle.
+  // Bound by nldd-rich-text-editor's own keymap, not by Waggle.
   { id: 'editor.bold', keys: [modifierKey(), 'b'], relation: 'combo', label: 'Vet', group: 'editor', helpOnly: true },
   { id: 'editor.italic', keys: [modifierKey(), 'i'], relation: 'combo', label: 'Cursief', group: 'editor', helpOnly: true },
   { id: 'editor.code', keys: [modifierKey(), 'e'], relation: 'combo', label: 'Code', group: 'editor', helpOnly: true },

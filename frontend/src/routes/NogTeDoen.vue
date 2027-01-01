@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 
 import { useAccounts, useCards, useMe, useReadingList } from '../api/hooks';
@@ -75,13 +75,9 @@ const layersSettled = computed(() => !me.isPending.value && !accounts.isPending.
 const tourRunning = computed(
   () => tour.active.value && hasCards.value && layersSettled.value,
 );
-// NLDD closes a callout on any click beside it, so the step needs a way back on
-// screen without moving the tour along.
-const stepShown = ref(true);
-const stepVisible = computed(() => tourRunning.value && stepShown.value);
-const sectionHintActive = computed(() => stepVisible.value && tourStep.value === 1);
-const actionsHintActive = computed(() => stepVisible.value && tourStep.value === 2);
-const rowHintActive = computed(() => stepVisible.value && tourStep.value === 3);
+const sectionHintActive = computed(() => tourRunning.value && tourStep.value === 1);
+const actionsHintActive = computed(() => tourRunning.value && tourStep.value === 2);
+const rowHintActive = computed(() => tourRunning.value && tourStep.value === 3);
 
 // The tour points at a card of its own, so it never opens someone's real conversation
 // and "Doe nu" is never empty while it explains sections.
@@ -134,22 +130,8 @@ function advance() {
   if (tourStep.value === 4) openCard(ONBOARDING_CARD_ID);
 }
 
-// NLDD reports a click beside the callout as 'ignored'. That used to end the tour
-// for good - the hint marked seen, the demo card gone with it - on a click that
-// carries no such intent. Stepping the tour along instead is just as wrong the
-// other way: any stray click walks it forward, and step 4 opens the card over
-// whatever the user was doing. So put the same step back and leave the counter
-// alone; "Rondleiding overslaan" is the deliberate way out.
-function onStepClose(reason: string) {
-  if (!tourRunning.value) return;
-  if (reason === 'ignored') {
-    stepShown.value = false;
-    nextTick(() => {
-      stepShown.value = true;
-    });
-    return;
-  }
-  advance();
+function onStepClose() {
+  if (tourRunning.value) advance();
 }
 </script>
 
@@ -193,7 +175,7 @@ function onStepClose(reason: string) {
     <CardDetailsModal
       v-if="selected"
       :card="selected"
-      :tour-step="stepVisible ? tourStep : undefined"
+      :tour-step="tourRunning ? tourStep : undefined"
       @close="closeCard"
       @tour-close="onStepClose"
       @step="openCard"

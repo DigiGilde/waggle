@@ -35,11 +35,9 @@ test.describe('Account verwijderen', () => {
     const submit = page.locator('nldd-button[appearance="destructive"]').last();
     await expect(submit).toHaveAttribute('disabled', /.*/);
 
-    // Tick the two consent checkboxes via the host nldd-checkbox-field's
-    // inner native checkbox.
     const consents = page.locator('nldd-window nldd-checkbox-field');
-    await consents.nth(0).locator('input[type="checkbox"]').check();
-    await consents.nth(1).locator('input[type="checkbox"]').check();
+    await consents.nth(0).getByRole('checkbox').check();
+    await consents.nth(1).getByRole('checkbox').check();
     await expect(submit).toHaveAttribute('disabled', /.*/);
 
     const emailInput = page.locator('#confirm-email').locator('input');
@@ -79,8 +77,8 @@ test.describe('Account verwijderen', () => {
     await expect(page.getByRole('heading', { name: 'Weet je het zeker?' })).toBeVisible();
 
     const consents = page.locator('nldd-window nldd-checkbox-field');
-    await consents.nth(0).locator('input[type="checkbox"]').check();
-    await consents.nth(1).locator('input[type="checkbox"]').check();
+    await consents.nth(0).getByRole('checkbox').check();
+    await consents.nth(1).getByRole('checkbox').check();
     await page.locator('#confirm-email').locator('input').fill(SYNTHETIC_EMAIL);
 
     await page.locator('nldd-button[appearance="destructive"]').last().click();

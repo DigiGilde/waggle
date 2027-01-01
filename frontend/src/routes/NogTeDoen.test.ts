@@ -192,21 +192,6 @@ describe('NogTeDoen tour state-machine', () => {
     expect(list.props('rowHintActive')).toBe(true);                // step 4
   });
 
-  // 'ignored' is what NLDD reports for a click beside the callout: it neither
-  // ends the tour nor moves it on, it puts the same step back on screen.
-  it('a click beside the callout keeps the tour on its step', async () => {
-    const wrapper = mount(NogTeDoen);
-    const list = wrapper.findComponent({ name: 'CardListView' });
-    list.vm.$emit('sectionHintClose', 'ignored');
-    await wrapper.vm.$nextTick();
-    // One tick down, so NLDD sees the callout go away and come back.
-    expect(list.props('sectionHintActive')).toBe(false);
-    await wrapper.vm.$nextTick();
-    expect(list.props('sectionHintActive')).toBe(true);
-    expect(list.props('actionsHintActive')).toBe(false);
-    expect(dismiss).not.toHaveBeenCalled();
-  });
-
   // A hint outside a running tour still emits close; acting on it would
   // eventually reach step 4 and open the demo card over the user's own work.
   it('ignores a close when no tour is running', async () => {

@@ -5,6 +5,3 @@ interface ImportMetaEnv {
   // unset in a real production build so the dev-login code is tree-shaken.
   readonly VITE_DEV_LOGIN?: string;
 }
-
-declare module '@nldd/design-system/styles';
-declare module '@nldd/design-system/styles/tokens';

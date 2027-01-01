@@ -101,7 +101,7 @@ export default defineConfig({
           // Treat <nldd-*> as native custom elements (Lit web-components from
           // @nldd/design-system). Without this, Vue tries to resolve them as Vue
           // components and may swallow attribute bindings.
-          // `waggle-text-editor` is our own subclass of nldd-text-editor; Vue
+          // `waggle-text-editor` is our own subclass of nldd-rich-text-editor; Vue
           // warns on every mount if it is not declared a custom element too.
           isCustomElement: (tag) => tag.startsWith('nldd-') || tag === 'waggle-text-editor',
         },

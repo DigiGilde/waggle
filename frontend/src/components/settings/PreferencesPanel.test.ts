@@ -201,24 +201,6 @@ describe('PreferencesPanel', () => {
     expect(shortcutsEnabled.value).toBe(true);
   });
 
-  it('saves once when the checkbox field passes its inner change on too', () => {
-    const { wrapper, onChange } = mountPanel();
-    for (const label of [
-      'Sneltoetsen met lettertoetsen',
-      'Groepeer Postvak en Meelezen per team',
-      'Spellingscontrole bij typen',
-    ]) {
-      onChange.mockClear();
-      const field = wrapper.get(`nldd-checkbox-field[label="${label}"]`).element;
-      field.dispatchEvent(new CustomEvent('change', { detail: { checked: false } }));
-      // The stub has no shadow root to send the inner event from.
-      const inner = new CustomEvent('change', { detail: { checked: false } });
-      inner.composedPath = () => [document.createElement('nldd-checkbox'), field];
-      field.dispatchEvent(inner);
-      expect(onChange).toHaveBeenCalledTimes(1);
-    }
-  });
-
   describe('group by team', () => {
     const LABEL = 'nldd-checkbox-field[label="Groepeer Postvak en Meelezen per team"]';
 

@@ -29,11 +29,9 @@ const layersSettled = computed(() => !me.isPending.value && !accounts.isPending.
 const hasRows = computed(() => rows.value.length > 0);
 const tourRunning = computed(() => tour.active.value && hasRows.value && layersSettled.value);
 
-const stepShown = ref(true);
-const stepVisible = computed(() => tourRunning.value && stepShown.value);
-const introHintActive = computed(() => stepVisible.value && tourStep.value === 1);
-const rowHintActive = computed(() => stepVisible.value && tourStep.value === 2);
-const doneHintActive = computed(() => stepVisible.value && tourStep.value === 3);
+const introHintActive = computed(() => tourRunning.value && tourStep.value === 1);
+const rowHintActive = computed(() => tourRunning.value && tourStep.value === 2);
+const doneHintActive = computed(() => tourRunning.value && tourStep.value === 3);
 
 function endTour() {
   tour.dismiss();
@@ -44,18 +42,8 @@ function advance() {
   tourStep.value += 1;
 }
 
-// Same recovery as the task-list tour: NLDD reports a click beside the callout
-// as 'ignored', which must not end the tour - only its own close button does.
-function onStepClose(reason: string) {
-  if (!tourRunning.value) return;
-  if (reason === 'ignored') {
-    stepShown.value = false;
-    requestAnimationFrame(() => {
-      stepShown.value = true;
-    });
-    return;
-  }
-  advance();
+function onStepClose() {
+  if (tourRunning.value) advance();
 }
 </script>
 
@@ -71,7 +59,7 @@ function onStepClose(reason: string) {
     <Hint
       :active="introHintActive"
       text="Postvak"
-      :supporting-text="`Hier staan al je ongelezen Mattermost-berichten.\nKanalen die je in Mattermost hebt gedempt komen in Meelezen, en elk kanaal kun je daar zelf naartoe verplaatsen met het menu op de rij.`"
+      :supporting-text="`Hier staan al je ongelezen Mattermost-berichten. Kanalen die je in Mattermost hebt gedempt komen in Meelezen, en elk kanaal kun je daar zelf naartoe verplaatsen met het menu op de rij.`"
       placement="bottom"
       @close="onStepClose"
     >
