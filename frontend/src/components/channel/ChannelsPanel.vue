@@ -5,6 +5,7 @@ import { useRouter, type RouteLocationRaw } from 'vue-router';
 
 import type { AccountTarget } from '../../api/mmCompose';
 import type { PostvakRowData } from '../../api/unread';
+import { PAGE_SIZE, useMoreRows } from '../../composables/useMoreRows';
 import { channelKindIcon } from '../../lib/cardIcons';
 import type { ChannelGroup } from '../../lib/channelGroups';
 import { channelRoute, conversationText } from '../../lib/channelRows';
@@ -13,7 +14,6 @@ import { pageScroller, pageView } from '../../lib/scrollport';
 import type { PanelId } from '../../stores/hiddenPanels';
 import SidePanel from '../panels/SidePanel.vue';
 import UnreadCell from './UnreadCell.vue';
-import { PAGE_SIZE, useMoreRows } from './useMoreRows';
 
 const props = defineProps<{
   /** Not there while it loads, and when that brought no such team. */

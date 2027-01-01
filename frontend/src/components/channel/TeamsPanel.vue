@@ -8,6 +8,7 @@ import { useRouter } from 'vue-router';
 
 import type { AccountTarget, AllTargetsState } from '../../api/mmCompose';
 import { rowKey, type PostvakRowData } from '../../api/unread';
+import { PAGE_SIZE, useMoreRows } from '../../composables/useMoreRows';
 import { useServerTabs } from '../../composables/useServerTabs';
 import { CHANNEL_KIND_ICON, channelKindIcon } from '../../lib/cardIcons';
 import type { ChannelGroup } from '../../lib/channelGroups';
@@ -22,7 +23,6 @@ import SidePanel from '../panels/SidePanel.vue';
 import ServerFailureBanner from '../ServerFailureBanner.vue';
 import ServerTabs from '../ServerTabs.vue';
 import UnreadCell from './UnreadCell.vue';
-import { PAGE_SIZE, useMoreRows } from './useMoreRows';
 
 const props = defineProps<{
   targets: AllTargetsState;

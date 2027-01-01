@@ -1,4 +1,5 @@
 import type { PanelId } from '../stores/hiddenPanels';
+import { hiddenBefore } from './panes';
 
 /** The minimum widths in .panes of routes/Kanalen.vue. */
 const TEAMS_PX = 248;
@@ -35,9 +36,11 @@ export interface ChannelPanes {
  * fit the teams go, and the list of channels leads back to them.
  */
 export function channelPanes({ width, sideBySide, picked, hasTeam, isHidden }: Situation): ChannelPanes {
-  const buttons: ChannelPanes['buttons'] = { teams: [], channels: [], main: [] };
   if (!sideBySide) {
-    return { shown: [picked === 'channel' ? 'main' : picked === 'team' ? 'channels' : 'teams'], buttons };
+    return {
+      shown: [picked === 'channel' ? 'main' : picked === 'team' ? 'channels' : 'teams'],
+      buttons: { teams: [], channels: [], main: [] },
+    };
   }
 
   const fitsAll = width >= TEAMS_PX + CHANNELS_PX + MAIN_PX;
@@ -52,12 +55,5 @@ export function channelPanes({ width, sideBySide, picked, hasTeam, isHidden }: S
     if (hidden.includes(pane)) return false;
     return pane === 'teams' ? fitsAll || !hasTeam : hasTeam;
   });
-
-  let from = 0;
-  for (const pane of shown) {
-    const to = pane === 'main' ? PANELS.length : PANELS.indexOf(pane);
-    buttons[pane] = PANELS.slice(from, to).filter((panel) => hidden.includes(panel));
-    from = to;
-  }
-  return { shown, buttons };
+  return { shown, buttons: hiddenBefore(PANES, { shown, panels: PANELS, hidden }) };
 }

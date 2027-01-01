@@ -22,7 +22,7 @@ import {
   TWO_ACCOUNTS,
   unreadIn,
 } from './testTargets';
-import { PAGE_SIZE } from './useMoreRows';
+import { PAGE_SIZE } from '../../composables/useMoreRows';
 
 const TAB_KEY = 'waggle:postvak-server-tab-v1';
 
