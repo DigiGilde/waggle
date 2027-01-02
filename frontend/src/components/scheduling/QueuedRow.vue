@@ -44,8 +44,8 @@ export interface QueuedRowProps {
   /** That card's live content, for the thread context. Null while it loads or
    *  when the post is gone from Mattermost. */
   cardContent?: CardContent | null;
-  /** Show a state tag. Off in the sectioned views, where the section heading
-   *  already carries the state; on for the mixed-state outbox page. */
+  /** Show a state tag. Off where the heading above the list already carries the
+   *  state. */
   stateTag?: boolean;
   /** A "Bewerken" of this stopped row is under way. */
   opening?: boolean;

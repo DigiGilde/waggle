@@ -94,8 +94,8 @@ menu.
 
 A `<button>` with `:aria-expanded` and a caret before the label:
 `chevron-right-small` closed, `chevron-down-small` open, both with `size="16"`.
-`UitgaandePost.vue` and `AccountPanel.vue` are the examples. No native
-`<details>`/`<summary>`, no hand-drawn triangles.
+`AccountPanel.vue` is the example. No native `<details>`/`<summary>`, no
+hand-drawn triangles.
 
 ### Card icons come from one mapping
 
@@ -215,8 +215,8 @@ page takes `@container page-container`, not `@media`.
 decides which ones show, because `nldd-shell` looks at the outer split view only
 and NLDD hides both sidebars at once, never one. The choice to hide a panel is in
 `stores/hiddenPanels.ts`, and does not count where there is no room for two.
-`components/cards/CategoryPanes.vue` does the same for a page with cards, with
-`lib/cardPanes.ts`. A page that shows cards needs 721px beside its panels: the
+`components/cards/CategoryPanes.vue` does the same for a page with categories,
+with `lib/cardPanes.ts`. A page that shows cards needs 721px beside its panels: the
 narrow layout of a card follows the width of the window (`max-width: 700px`),
 not that of the pane. NLDD reads the widths of a split view once, so one whose
 panes change width needs a `:key`.
