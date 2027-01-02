@@ -90,17 +90,20 @@ for (const [size, viewport] of Object.entries({
   });
 }
 
-test('on a phone a message has the same button for the categories as its list', async ({ page }) => {
+test('on a phone a message has the menu at hand, and its list the categories', async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 852 });
   await page.goto('/leeslijst');
-  const show = page.getByRole('button', { name: 'Categorieën tonen' });
+  const categories = page.getByRole('button', { name: 'Categorieën tonen' });
+  const toMenu = page.getByRole('button', { name: 'Menu tonen' });
   await expect(card(page, 0)).toBeVisible();
-  const inList = await show.boundingBox();
+  const inList = await toMenu.boundingBox();
   await card(page, 0).click();
   await expect(messagePage(page)).toBeVisible();
-  expect(await show.boundingBox()).toEqual(inList);
+  expect(await toMenu.boundingBox()).toEqual(inList);
+  await expect(categories).toHaveCount(0);
 
-  await show.click();
+  await messagePage(page).getByRole('button', { name: 'Nog te lezen', exact: true }).click();
+  await categories.click();
   await expect(sheet(page).getByRole('link', { name: /^Nog te lezen/ })).toHaveAttribute('aria-current', 'page');
   await sheet(page).getByRole('link', { name: /^Gelezen/ }).click();
   await expect(page).toHaveURL(/\/leeslijst\/gelezen$/);

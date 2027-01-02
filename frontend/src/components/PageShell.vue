@@ -26,11 +26,12 @@ const props = defineProps<{
 }>();
 
 const stepUp = useStepUp();
-/** One button, for the panel right before the page. That one leads back to the others. */
-const sheets = computed<PanelId[]>(() => {
-  if (props.sheetPanel) return [props.sheetPanel];
-  return menuBesidePage.value ? [] : ['menu'];
-});
+/** A phone has no room for a step back and the panel. The page that leads to has the panel too. */
+const ownPanel = computed(() => (isPhone.value && props.parent ? undefined : props.sheetPanel));
+const sheets = computed<PanelId[]>(() => [
+  ...(menuBesidePage.value ? [] : ['menu' as const]),
+  ...(ownPanel.value ? [ownPanel.value] : []),
+]);
 const panels = computed<PanelId[]>(() => props.hiddenPanels ?? (menuHidden.value ? ['menu'] : []));
 const showsButtonAtStart = computed(() => !isPhone.value && panels.value.length + sheets.value.length > 0);
 /** It belongs to the menu, and goes with it. Here only where there is no room for the menu. */
@@ -88,6 +89,7 @@ const showsBrand = computed(() => !menuBesidePage.value);
               v-if="isPhone"
               :panels="panels"
               :sheets="sheets"
+              menu-last
             />
           </nldd-container>
         </nldd-top-title-bar>

@@ -43,9 +43,8 @@ function mountShell(options: Options = {}) {
   });
 }
 
-/** One button for all of them. */
 const shownPanels = (w: ReturnType<typeof mountShell>) =>
-  w.find('[slot="header"] [data-panel-button]').attributes('data-panel-button')?.split(' ');
+  w.findAll('[slot="header"] [data-panel-button]').map((b) => b.attributes('data-panel-button'));
 const noPanels = (w: ReturnType<typeof mountShell>) => !w.find('[data-panel-button]').exists();
 
 describe('PageShell', () => {
@@ -109,14 +108,12 @@ describe('PageShell', () => {
     expect(w.get('[slot="header"] > :first-child').findComponent(WaggleBrand).exists()).toBe(true);
   });
 
-  it.each([
-    ['the menu', undefined, 'menu'],
-    ['the panel of the page', 'categories', 'categories'],
-  ] as const)('opens %s over it where there is no room beside it', async (_, own, panel) => {
+  it.each(['menu', 'categories'])('opens the panel of %s over it where there is no room beside it', async (panel) => {
     setSideBySide(false);
-    const w = mountShell({ sheetPanel: own });
-    expect(shownPanels(w)).toEqual([panel]);
-    await w.get('[data-panel-button]').trigger('click');
+    expect(shownPanels(mountShell())).toEqual(['menu']);
+    const w = mountShell({ sheetPanel: 'categories' });
+    expect(shownPanels(w)).toEqual(['menu', 'categories']);
+    await w.get(`[data-panel-button="${panel}"]`).trigger('click');
     expect(isSheetOpen.value).toBe(true);
     expect(sheetPanel.value).toBe(panel);
   });
@@ -126,15 +123,16 @@ describe('PageShell', () => {
   });
 
   it.each([
-    [undefined, ['nldd-icon-button']],
-    ['<button>Zoeken</button>', ['button', 'nldd-icon-button']],
-  ])('has that button at the far end on a phone, past those of the page', (toolbar, buttons) => {
+    ['', {}, ['Menu tonen']],
+    [' with a panel', { sheetPanel: 'categories' }, ['Categorieën tonen', 'Menu tonen']],
+    [' with a step back to the page that has the panel', { sheetPanel: 'categories', parent: { text: 'Doe nu', to: { name: 'x' } } }, ['Menu tonen']],
+  ] as const)('has the menu in the corner on a phone, on a page%s', (_, options, buttons) => {
     setSideBySide(false);
     isPhone.value = true;
-    const w = mountShell({ toolbar });
-    expect(w.findAll('[data-panel-button]')).toHaveLength(1);
+    const w = mountShell({ ...options, toolbar: '<button text="Zoeken" />' });
+    expect(w.findAll('[data-panel-button]')).toHaveLength(buttons.length);
     const end = w.get('nldd-top-title-bar > [slot="toolbar"]');
-    expect(end.findAll('button, nldd-icon-button').map((b) => b.element.localName)).toEqual(buttons);
+    expect(end.findAll('button, nldd-icon-button').map((b) => b.attributes('text'))).toEqual(['Zoeken', ...buttons]);
   });
 
   it('puts the buttons of a page in the bar', () => {

@@ -237,13 +237,13 @@ describe('ChannelView', () => {
       mount(ChannelView, { props: { accountId: 'a1', channelId: 'c1', hiddenPanels: [], ...props } });
 
     it('has the panels that were hidden', () => {
-      const button = barOf({ hiddenPanels: ['teams', 'channels'] }).get('[slot="header"] [data-panel-button]');
-      expect(button.attributes('data-panel-button')).toBe('menu teams channels');
+      const buttons = barOf({ hiddenPanels: ['teams', 'channels'] }).findAll('[slot="header"] [data-panel-button]');
+      expect(buttons.map((b) => b.attributes('data-panel-button'))).toEqual(['menu', 'teams channels']);
     });
 
     it('has the one it has no room for', () => {
-      const button = barOf({ sheetPanel: 'channels' }).get('[slot="header"] [data-panel-button]');
-      expect(button.attributes('data-panel-button')).toBe('channels');
+      const buttons = barOf({ sheetPanel: 'channels' }).findAll('[slot="header"] [data-panel-button]');
+      expect(buttons.map((b) => b.attributes('data-panel-button'))).toEqual(['menu', 'channels']);
     });
   });
 

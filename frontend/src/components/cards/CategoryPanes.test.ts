@@ -185,7 +185,7 @@ describe('CategoryPanes', () => {
     expect(shell(panes).hiddenPanels).toEqual(['categories']);
   });
 
-  it('has the button of a hidden menu where the menu was', async () => {
+  it('has the button of a hidden menu before its own', async () => {
     hidePanel('menu', true);
     const panes = await mountPanes();
     expect(buttonsIn(panes)).toEqual(['menu', 'categories']);

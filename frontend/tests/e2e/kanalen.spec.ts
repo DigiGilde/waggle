@@ -336,26 +336,36 @@ test('each panel hides by itself, stays hidden after a reload, and comes back', 
   await expect(panel(page, 'Kanalen').getByRole('button', { name: 'Teams tonen' })).toBeFocused();
   await hide(page, 'Kanalen').click();
   await expect(panel(page, 'Kanalen')).toHaveCount(0);
-  const several = mainPage(page).getByRole('button', { name: 'Panelen tonen' });
-  await expect(several).toBeFocused();
+  const channels = mainPage(page).getByRole('button', { name: 'Kanalen tonen' });
+  await expect(channels).toBeFocused();
   await expect(menu(page).getByRole('link', { name: 'Postvak', exact: true })).toBeVisible();
   expect((await mainPage(page).boundingBox())!.width).toBeGreaterThan(narrow);
 
   await page.reload();
-  await expect(several).toBeVisible();
+  await expect(channels).toBeVisible();
   await expect(page.getByRole('button', { name: / verbergen$/ })).toHaveText(['Menu verbergen']);
+  const shown = page.getByRole('button', { name: / tonen$/ });
   await hide(page, 'Menu').click();
-  await several.click();
-  const items = mainPage(page).getByRole('menuitem');
-  await expect(items).toHaveText(['Menu', 'Teams', 'Kanalen', 'Alles tonen']);
+  await expect(shown).toHaveCount(2);
+  await expect(show(page, 'Menu')).toBeFocused();
 
-  await items.filter({ hasText: 'Kanalen' }).click();
+  // Each step brings back the panel right before it, and the menu stays one click away.
+  await channels.click();
   await expect(hide(page, 'Kanalen')).toBeFocused();
-  const two = panel(page, 'Kanalen').getByRole('button', { name: 'Panelen tonen' });
-  await two.click();
-  await panel(page, 'Kanalen').getByRole('menuitem', { name: 'Alles tonen' }).click();
+  await panel(page, 'Kanalen').getByRole('button', { name: 'Teams tonen' }).click();
+  await expect(hide(page, 'Teams')).toBeFocused();
+  await expect(shown).toHaveCount(1);
+  await panel(page, 'Teams').getByRole('button', { name: 'Menu tonen' }).click();
   await expect(page.getByRole('button', { name: / verbergen$/ })).toHaveCount(3);
-  await expect(two).toHaveCount(0);
+  await expect(shown).toHaveCount(0);
+
+  // Hiding the menu leaves the button of the teams where it is in their panel.
+  const inPanel = async () =>
+    (await hide(page, 'Teams').boundingBox())!.x - (await panel(page, 'Teams').boundingBox())!.x;
+  const before = await inPanel();
+  await hide(page, 'Menu').click();
+  await expect(show(page, 'Menu')).toBeFocused();
+  expect(await inPanel()).toBe(before);
 
   await hide(page, 'Teams').click();
   // To pick a team there have to be teams.

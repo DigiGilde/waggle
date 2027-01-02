@@ -1,5 +1,7 @@
 import { ref } from 'vue';
 
+import { SIDE_PANEL_ICON } from '../lib/cardIcons';
+
 const STORAGE_KEY = 'waggle:hidden-panels-v1';
 
 /** As the buttons that hide and show them say it, in the order they stand in. */
@@ -12,6 +14,10 @@ export const PANEL_NAME = {
 } as const;
 
 export type PanelId = keyof typeof PANEL_NAME;
+
+export function panelIcon(id: PanelId) {
+  return id === 'menu' ? SIDE_PANEL_ICON.menu : SIDE_PANEL_ICON.panel;
+}
 
 function load(): PanelId[] {
   try {

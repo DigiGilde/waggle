@@ -35,6 +35,9 @@ const props = defineProps<{
 /** To a parent without an address. */
 const emit = defineEmits<{ back: [] }>();
 
+/** The menu has its button at the other end. */
+const before = computed(() => props.hiddenPanels.filter((id) => id !== 'menu'));
+
 const inSheet = computed(() => props.place === 'sheet');
 // Focus goes here when the panel is opened: the title in the bar cannot have it,
 // and from outside the page the keys that scroll do nothing.
@@ -85,12 +88,16 @@ function goBack(): void {
       layout="row"
     >
       <nldd-container
-        v-if="hiddenPanels.length > 0"
+        v-if="before.length > 0"
+        layout="row"
         width="fit-content"
         padding-top="6"
         padding-left="4"
       >
-        <ShowPanelButtons :panels="hiddenPanels" />
+        <ShowPanelButtons
+          :panels="before"
+          in-panel
+        />
       </nldd-container>
       <nldd-container min-width="0">
         <nldd-top-title-bar
@@ -110,11 +117,22 @@ function goBack(): void {
             text="Nieuw bericht"
             @click="closeSheet(() => composer.open())"
           />
-          <HidePanelButton
-            v-else-if="canHide"
+          <nldd-container
+            v-else-if="canHide || hiddenPanels.includes('menu')"
             slot="toolbar"
-            :panel="panel"
-          />
+            layout="row"
+            width="fit-content"
+          >
+            <ShowPanelButtons
+              v-if="hiddenPanels.includes('menu')"
+              :panels="['menu']"
+            />
+            <!-- Last, so it stays where it is when the menu goes. -->
+            <HidePanelButton
+              v-if="canHide"
+              :panel="panel"
+            />
+          </nldd-container>
         </nldd-top-title-bar>
       </nldd-container>
     </nldd-container>

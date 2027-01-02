@@ -194,7 +194,7 @@ test.describe('on a phone', () => {
     const places: string[] = [];
     for (const path of ['/', '/nog-te-doen', '/leeslijst', '/notities', '/kanalen', '/instellingen']) {
       await page.goto(path);
-      const { x, y, width } = (await page.getByRole('button', { name: / tonen$/ }).boundingBox())!;
+      const { x, y, width } = (await show(page).boundingBox())!;
       expect(x + width).toBeGreaterThan(370);
       places.push(`${Math.round(x)},${Math.round(y)}`);
     }

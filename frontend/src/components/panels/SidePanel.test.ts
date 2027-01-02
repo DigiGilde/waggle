@@ -65,7 +65,7 @@ describe('SidePanel', () => {
       mountPanel({ hiddenPanels }).findAll('nldd-icon-button').map((b) => b.attributes('text'));
     expect(names([])).toEqual(['Kanalen verbergen']);
     expect(names(['teams'])).toEqual(['Teams tonen', 'Kanalen verbergen']);
-    expect(names(['menu', 'teams'])).toEqual(['Panelen tonen', 'Kanalen verbergen']);
+    expect(names(['menu', 'teams'])).toEqual(['Teams tonen', 'Menu tonen', 'Kanalen verbergen']);
   });
 
   it('leads back to a panel there is no room for', () => {
