@@ -42,24 +42,31 @@ function onKeyDown(e: KeyboardEvent) {
 <template>
   <div
     v-if="overlay.isOpen.value"
-    :class="['page-column', $style.row]"
+    :class="$style.row"
     role="search"
   >
-    <nldd-search-field
-      ref="fieldRef"
-      :placeholder="placeholder"
-      :value="value"
-      :accessible-label="label"
-      @input="onChange(($event as CustomEvent<{ value: string }>).detail.value)"
-      @keydown="onKeyDown"
-    />
-    <!-- The field's own cross only clears it, and only shows with a term. -->
-    <nldd-button
-      appearance="neutral-transparent"
-      text="Sluiten"
-      accessible-label="Zoeken sluiten"
-      @click="close"
-    />
+    <nldd-container
+      layout="row"
+      vertical-alignment="center"
+      gap="8"
+      padding-block="8"
+    >
+      <nldd-search-field
+        ref="fieldRef"
+        :placeholder="placeholder"
+        :value="value"
+        :accessible-label="label"
+        @input="onChange(($event as CustomEvent<{ value: string }>).detail.value)"
+        @keydown="onKeyDown"
+      />
+      <!-- The field's own cross only clears it, and only shows with a term. -->
+      <nldd-button
+        appearance="neutral-transparent"
+        text="Sluiten"
+        accessible-label="Zoeken sluiten"
+        @click="close"
+      />
+    </nldd-container>
   </div>
 </template>
 
@@ -68,10 +75,6 @@ function onKeyDown(e: KeyboardEvent) {
   position: sticky;
   top: var(--context-inset-top, 0);
   z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: var(--primitives-space-8);
-  padding-block: var(--primitives-space-8);
   background: var(--semantics-surfaces-base-background-color);
 }
 

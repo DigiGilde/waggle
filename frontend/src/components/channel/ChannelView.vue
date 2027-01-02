@@ -152,7 +152,6 @@ function onScheduled(): void {
   >
     <nldd-title
       size="display-3"
-      class="page-column"
       :supporting-text="meta || undefined"
     >
       <h1 id="page-title">
@@ -161,7 +160,6 @@ function onScheduled(): void {
     </nldd-title>
 
     <nldd-container
-      class="page-column"
       gap="16"
       padding-top="16"
     >

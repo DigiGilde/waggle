@@ -24,11 +24,9 @@ withDefaults(
 
 <template>
   <nldd-container
-    class="page-column"
     layout="stack"
     gap="16"
-    :padding-top="title ? '8' : '16'"
-    padding-bottom="24"
+    :padding-top="title ? undefined : '16'"
   >
     <nldd-title
       v-if="title"

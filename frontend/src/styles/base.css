@@ -141,44 +141,8 @@ input:focus, textarea:focus, select:focus {
 :root {
   --semantics-controls-link-cursor: pointer;
 
-  /* Two measures, as NLDD separates them: a shell constraint and a reading
-   * measure. --content-max-width caps the app shell (card list, search row,
-   * large dialogs); NLDD's own is 1280px (--semantics-page-sections-body-max-width),
-   * ours is narrower because an inbox is not a dashboard. --reading-measure
-   * caps rendered prose inside it, at NLDD's own value. */
-  --content-max-width: 58rem;
+  /* Caps rendered prose inside the column of the page, at NLDD's own value. */
   --reading-measure: var(--primitives-area-720);
-}
-
-/* The one column every page is built in: header row, page title, search row
- * and card list all sit in it, so they share a left edge at every width.
- * The gutters are NLDD's own page-section values on NLDD's own breakpoints,
- * measured on nldd-page, which is what nldd-simple-section pads with - the
- * only thing Waggle adds is the narrower measure. Block padding stays with
- * each consumer. */
-.page-column {
-  width: 100%;
-  max-width: var(--content-max-width);
-  margin-inline: auto;
-  padding-inline: var(--semantics-page-sections-sm-margin-inline);
-  box-sizing: border-box;
-}
-
-@container page-container (min-width: 641px) {
-  .page-column {
-    padding-inline: var(--semantics-page-sections-md-margin-inline);
-  }
-}
-
-@container page-container (min-width: 1008px) {
-  .page-column {
-    padding-inline: var(--semantics-page-sections-lg-margin-inline);
-  }
-}
-
-/* The title above a list, as far below the bar as one in an nldd-container. */
-nldd-title.page-column {
-  padding-top: var(--primitives-space-8);
 }
 
 /* Utility classes - use these instead of an inline style="..." attribute, so we

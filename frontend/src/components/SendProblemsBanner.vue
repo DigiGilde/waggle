@@ -20,7 +20,6 @@ const buttonText = computed(() => pageOf(route) === 'outbox-category' ? 'Bekijk'
 <template>
   <nldd-container
     v-if="show || showForgotten"
-    class="page-column"
     gap="8"
     padding-top="16"
     padding-bottom="8"

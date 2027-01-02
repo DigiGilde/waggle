@@ -223,181 +223,177 @@ function dismissFailed(p: PlannedStatusRead): void {
 
 <template>
   <PageShell title="Status">
-    <div class="page-column">
-      <nldd-container
-        layout="stack"
-        gap="24"
-        padding-top="8"
-        padding-bottom="24"
-      >
-        <nldd-title size="display-3">
-          <h1
-            id="page-title"
-            ref="heading"
-            tabindex="-1"
+    <nldd-container
+      layout="stack"
+      gap="24"
+    >
+      <nldd-title size="display-3">
+        <h1
+          id="page-title"
+          ref="heading"
+          tabindex="-1"
+        >
+          Status
+        </h1>
+      </nldd-title>
+      <nldd-activity-indicator
+        v-if="loading"
+        show-text
+        text="Je status laden"
+      />
+      <nldd-banner
+        v-else-if="failedToLoad"
+        variant="critical"
+        text="Laden is niet gelukt. Controleer je verbinding en probeer het opnieuw."
+      />
+      <nldd-inline-dialog
+        v-else-if="mattermostAccounts.length === 0"
+        icon-color="secondary"
+        :icon="OVERVIEW_ICON.status"
+        text="Koppel eerst een Mattermost-server in Instellingen."
+      />
+      <template v-else>
+        <section
+          v-if="failed.length"
+          aria-labelledby="status-failed"
+        >
+          <nldd-container
+            layout="stack"
+            gap="8"
           >
-            Status
-          </h1>
-        </nldd-title>
-        <nldd-activity-indicator
-          v-if="loading"
-          show-text
-          text="Je status laden"
-        />
-        <nldd-banner
-          v-else-if="failedToLoad"
-          variant="critical"
-          text="Laden is niet gelukt. Controleer je verbinding en probeer het opnieuw."
-        />
-        <nldd-inline-dialog
-          v-else-if="mattermostAccounts.length === 0"
-          icon-color="secondary"
-          :icon="OVERVIEW_ICON.status"
-          text="Koppel eerst een Mattermost-server in Instellingen."
-        />
-        <template v-else>
-          <section
-            v-if="failed.length"
-            aria-labelledby="status-failed"
+            <nldd-title size="display-5">
+              <h2 id="status-failed">
+                Niet gelukt
+              </h2>
+            </nldd-title>
+            <nldd-list accessible-label="Statussen die niet zijn gezet">
+              <StatusRow
+                v-for="p in failed"
+                :key="p.id"
+                :emoji="p.emoji"
+                :text="p.text"
+                :account-id="p.account_id"
+                :line="period(p)"
+                :warning="p.failure_detail ?? undefined"
+                edit-label="Opnieuw instellen"
+                remove-label="Verwijderen"
+                @edit="editPlanned(p)"
+                @remove="dismissFailed(p)"
+              />
+            </nldd-list>
+          </nldd-container>
+        </section>
+        <section
+          aria-labelledby="status-current"
+        >
+          <nldd-container
+            layout="stack"
+            gap="8"
           >
-            <nldd-container
-              layout="stack"
-              gap="8"
+            <nldd-title size="display-5">
+              <h2 id="status-current">
+                Nu
+              </h2>
+            </nldd-title>
+            <nldd-list
+              v-if="currentRows.length"
+              accessible-label="Je status nu"
             >
-              <nldd-title size="display-5">
-                <h2 id="status-failed">
-                  Niet gelukt
-                </h2>
-              </nldd-title>
-              <nldd-list accessible-label="Statussen die niet zijn gezet">
-                <StatusRow
-                  v-for="p in failed"
-                  :key="p.id"
-                  :emoji="p.emoji"
-                  :text="p.text"
-                  :account-id="p.account_id"
-                  :line="period(p)"
-                  :warning="p.failure_detail ?? undefined"
-                  edit-label="Opnieuw instellen"
-                  remove-label="Verwijderen"
-                  @edit="editPlanned(p)"
-                  @remove="dismissFailed(p)"
-                />
-              </nldd-list>
-            </nldd-container>
-          </section>
-          <section
-            aria-labelledby="status-current"
-          >
+              <StatusRow
+                v-for="c in currentRows"
+                :key="c.account_id"
+                :emoji="c.status?.emoji ?? null"
+                :text="c.status?.text ?? ''"
+                :account-id="c.account_id"
+                :line="currentLine(c)"
+                :set-label="!c.problem && usable.has(c.account_id) ? labels.get(c.account_id) : undefined"
+                edit-label="Wijzigen"
+                remove-label="Wissen"
+                @edit="editCurrent(c)"
+                @remove="clearCurrent(c)"
+                @set="dialog = { ...newStatusDraft(), accountId: c.account_id }"
+              />
+            </nldd-list>
+            <p v-else-if="!canPlan">
+              Je hebt geen status ingesteld.
+            </p>
             <nldd-container
+              v-if="showNowForm"
               layout="stack"
-              gap="8"
+              gap="16"
+              padding-top="8"
+              max-width="28rem"
             >
-              <nldd-title size="display-5">
-                <h2 id="status-current">
-                  Nu
-                </h2>
-              </nldd-title>
-              <nldd-list
-                v-if="currentRows.length"
-                accessible-label="Je status nu"
-              >
-                <StatusRow
-                  v-for="c in currentRows"
-                  :key="c.account_id"
-                  :emoji="c.status?.emoji ?? null"
-                  :text="c.status?.text ?? ''"
-                  :account-id="c.account_id"
-                  :line="currentLine(c)"
-                  :set-label="!c.problem && usable.has(c.account_id) ? labels.get(c.account_id) : undefined"
-                  edit-label="Wijzigen"
-                  remove-label="Wissen"
-                  @edit="editCurrent(c)"
-                  @remove="clearCurrent(c)"
-                  @set="dialog = { ...newStatusDraft(), accountId: c.account_id }"
-                />
-              </nldd-list>
-              <p v-else-if="!canPlan">
-                Je hebt geen status ingesteld.
-              </p>
-              <nldd-container
-                v-if="showNowForm"
-                layout="stack"
-                gap="16"
-                padding-top="8"
-                max-width="28rem"
-              >
-                <StatusForm
-                  ref="nowForm"
-                  :key="nowFormKey"
-                  :draft="NOW"
-                  :accounts="mattermostAccounts"
-                  :locked="settling"
-                  @saved="onNowSet"
-                />
-                <nldd-button-group orientation="horizontal">
-                  <nldd-button
-                    appearance="primary"
-                    text="Status instellen"
-                    :loading="nowForm?.busy || settling || undefined"
-                    @click="nowForm?.save()"
-                  />
-                </nldd-button-group>
-              </nldd-container>
-            </nldd-container>
-          </section>
-          <section
-            aria-labelledby="status-planned"
-          >
-            <nldd-container
-              layout="stack"
-              gap="8"
-            >
-              <nldd-title size="display-5">
-                <h2 id="status-planned">
-                  Gepland
-                </h2>
-              </nldd-title>
-              <nldd-list
-                v-if="scheduled.length"
-                accessible-label="Geplande statussen"
-              >
-                <StatusRow
-                  v-for="p in scheduled"
-                  :key="p.id"
-                  :emoji="p.emoji"
-                  :text="p.text"
-                  :account-id="p.account_id"
-                  :line="period(p)"
-                  :warning="p.waiting_for ? WAITING[p.waiting_for] : undefined"
-                  :tag="p.waiting_for ? 'Nog niet gezet' : undefined"
-                  edit-label="Wijzigen"
-                  remove-label="Verwijderen"
-                  @edit="editPlanned(p)"
-                  @remove="cancelPlanned(p)"
-                />
-              </nldd-list>
-              <nldd-container
-                layout="stack"
-                gap="8"
-                horizontal-alignment="left"
-              >
-                <p v-if="!scheduled.length">
-                  Je hebt geen statussen gepland.
-                </p>
+              <StatusForm
+                ref="nowForm"
+                :key="nowFormKey"
+                :draft="NOW"
+                :accounts="mattermostAccounts"
+                :locked="settling"
+                @saved="onNowSet"
+              />
+              <nldd-button-group orientation="horizontal">
                 <nldd-button
-                  ref="planButton"
-                  appearance="secondary"
-                  text="Status plannen"
-                  :disabled="!canPlan || undefined"
-                  @click="dialog = newStatusDraft(tomorrow())"
+                  appearance="primary"
+                  text="Status instellen"
+                  :loading="nowForm?.busy || settling || undefined"
+                  @click="nowForm?.save()"
                 />
-              </nldd-container>
+              </nldd-button-group>
             </nldd-container>
-          </section>
-        </template>
-      </nldd-container>
-    </div>
+          </nldd-container>
+        </section>
+        <section
+          aria-labelledby="status-planned"
+        >
+          <nldd-container
+            layout="stack"
+            gap="8"
+          >
+            <nldd-title size="display-5">
+              <h2 id="status-planned">
+                Gepland
+              </h2>
+            </nldd-title>
+            <nldd-list
+              v-if="scheduled.length"
+              accessible-label="Geplande statussen"
+            >
+              <StatusRow
+                v-for="p in scheduled"
+                :key="p.id"
+                :emoji="p.emoji"
+                :text="p.text"
+                :account-id="p.account_id"
+                :line="period(p)"
+                :warning="p.waiting_for ? WAITING[p.waiting_for] : undefined"
+                :tag="p.waiting_for ? 'Nog niet gezet' : undefined"
+                edit-label="Wijzigen"
+                remove-label="Verwijderen"
+                @edit="editPlanned(p)"
+                @remove="cancelPlanned(p)"
+              />
+            </nldd-list>
+            <nldd-container
+              layout="stack"
+              gap="8"
+              horizontal-alignment="left"
+            >
+              <p v-if="!scheduled.length">
+                Je hebt geen statussen gepland.
+              </p>
+              <nldd-button
+                ref="planButton"
+                appearance="secondary"
+                text="Status plannen"
+                :disabled="!canPlan || undefined"
+                @click="dialog = newStatusDraft(tomorrow())"
+              />
+            </nldd-container>
+          </nldd-container>
+        </section>
+      </template>
+    </nldd-container>
     <StatusDialog
       v-if="dialog"
       :draft="dialog"

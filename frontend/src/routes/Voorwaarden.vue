@@ -15,30 +15,26 @@ const acceptedOn = computed(() => formatDateLong(me.data.value?.terms_accepted_a
 
 <template>
   <PageShell title="Voorwaarden">
-    <div class="page-column">
-      <nldd-container
-        layout="stack"
-        gap="16"
-        padding-top="8"
-        padding-bottom="24"
-      >
-        <nldd-title size="display-3">
-          <h1 id="page-title">Voorwaarden</h1>
-        </nldd-title>
-        <p>
-          <template v-if="acceptedOn">
-            Deze voorwaarden heb je bij je eerste aanmelding op {{ acceptedOn }} geaccepteerd.
-          </template>
-          <template v-else>
-            Deze voorwaarden heb je bij je eerste aanmelding geaccepteerd.
-          </template>
-        </p>
-        <nldd-card>
-          <nldd-container padding="24">
-            <TermsText />
-          </nldd-container>
-        </nldd-card>
-      </nldd-container>
-    </div>
+    <nldd-container
+      layout="stack"
+      gap="16"
+    >
+      <nldd-title size="display-3">
+        <h1 id="page-title">Voorwaarden</h1>
+      </nldd-title>
+      <p>
+        <template v-if="acceptedOn">
+          Deze voorwaarden heb je bij je eerste aanmelding op {{ acceptedOn }} geaccepteerd.
+        </template>
+        <template v-else>
+          Deze voorwaarden heb je bij je eerste aanmelding geaccepteerd.
+        </template>
+      </p>
+      <nldd-card>
+        <nldd-container padding="24">
+          <TermsText />
+        </nldd-container>
+      </nldd-card>
+    </nldd-container>
   </PageShell>
 </template>
