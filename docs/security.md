@@ -756,13 +756,13 @@ Which logs Waggle generates (BIO2 8.15.03), and who enforces their retention:
 
 | Stream | Contains | Retention | Enforced by |
 |---|---|---|---|
-| Pod stdout/stderr - structlog JSON | Request lines (method, path, status, duration, `request_id`, pseudonymous user/session ids), security events, background-loop lines, tracebacks. Redacted per "PII redaction in logging" | Not set by Waggle | Platform (ZAD) - not documented on our side |
+| Pod stdout/stderr - structlog JSON | Request lines (method, path, status, duration, `request_id`, pseudonymous user/session ids), security events, background-loop lines, tracebacks. Redacted per "PII redaction in logging" | Not set by Waggle; on ZAD half a year | Platform ([privacy.md](privacy.md#on-zad)) |
 | `audit_events` table | Security-relevant operations per the list above: type, UTC timestamp, `user_id`, `ip_hash` (the router-appended address, see above), a small `detail_json` | 90 days, 180 for utility use | App (`audit_purge` loop) |
 | `sync_logs` table | Failed sync and cleanup runs: time, `user_id`, server, counts, error. No message content, and a run without errors leaves no row | 30 days (`WAGGLE_SYNC_LOG_RETENTION_DAYS`) | App (same loop) |
 
 Waggle does not forward to a SIEM and does not manage the platform's log
 storage, rotation or access control; what happens to the pod stream after it
-leaves the container is ZAD's, and is not described here.
+leaves the container is the platform's.
 
 ## Further references
 

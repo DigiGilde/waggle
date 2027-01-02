@@ -144,6 +144,23 @@ not a system guarantee. Nothing removes an inactive account, or that of
 someone who left: its data stays and its background sync keeps running.
 Deleted data also remains in the platform's backups until those expire.
 
+### On ZAD
+
+For an instance that runs on ZAD, these periods come from the platform's own
+[PRIVACY.md](https://github.com/RijksICTGilde/RIG-Cluster/blob/main/PRIVACY.md)
+(in Dutch, read on 2 January 2027). Another platform has its own.
+
+| Data | Period |
+|---|---|
+| The pod's log | Half a year, at ODCN |
+| Scheduled backups, if set up for the deployment | Up to 12 months |
+| Backups made by hand | Until someone removes them |
+
+What a user deletes in Waggle can therefore stay in a backup for up to 12
+months, or longer in one made by hand. That page does not mention the log of
+the router in front of the pod: neither its period nor whether it holds client
+addresses is known here.
+
 ## Points for a DPIA
 
 - **Free text and attachments**: notes, drafts and attachments can hold
@@ -184,7 +201,8 @@ The register entry also needs what only the operator of an instance knows:
 - the processor agreement with the platform;
 - who has administrative access to the pod, the database and the secret key;
 - how long the platform keeps backups, the pod's log and the ingress log
-  (which holds raw client addresses);
+  (which can hold raw client addresses); [On ZAD](#on-zad) has what is known
+  there;
 - whether connections should be limited to the organisation's own Mattermost
   server;
 - how accounts of people who left, or of inactive users, are removed;
