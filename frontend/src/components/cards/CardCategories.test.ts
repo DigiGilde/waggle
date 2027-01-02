@@ -28,7 +28,7 @@ import { isSheetOpen, onSheetClosed, openSheet, sheetPanel } from '../../stores/
 import type { Card } from '../../types/api';
 import { click, sheet, step, stepBack, TestSheet } from '../panels/testSheet';
 import { nogTeDoenCardListConfig, readingListCardListConfig, sectionBySlug } from './cardListConfig';
-import CategoryPanes from './CategoryPanes.vue';
+import CardCategories from './CardCategories.vue';
 
 const MENU = 249;
 const BOTH = 248 + 1 + 721;
@@ -49,7 +49,7 @@ let measure: (width: number) => Promise<void>;
 
 async function mountPanes(props: Record<string, unknown> = {}, path = '/nog-te-doen') {
   await router.push(path);
-  return mount(CategoryPanes, {
+  return mount(CardCategories, {
     props: { title: 'Nog te doen', config: nogTeDoenCardListConfig, category: DOE_NU, cards: CARDS, content: CONTENT, query: '', ...props },
     slots: { default: '<p>de kaarten</p>' },
     attachTo: document.body,
@@ -69,7 +69,7 @@ const buttonsIn = (panes: Panes) =>
 
 enableAutoUnmount(afterEach);
 
-describe('CategoryPanes', () => {
+describe('CardCategories', () => {
   beforeEach(() => {
     for (const id of Object.keys(PANEL_NAME) as PanelId[]) hidePanel(id, false);
     setSideBySide(true);

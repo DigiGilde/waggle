@@ -8,7 +8,7 @@ import { useCardsContent } from '../api/cardContent';
 import { prefetchMentionsForCards } from '../api/mentions';
 import CardListView from '../components/cards/CardListView.vue';
 import SearchButton from '../components/cards/SearchButton.vue';
-import CategoryPanes from '../components/cards/CategoryPanes.vue';
+import CardCategories from '../components/cards/CardCategories.vue';
 import RetentionIntroBanner from '../components/RetentionIntroBanner.vue';
 import { readingListCardListConfig, sectionBySlug } from '../components/cards/cardListConfig';
 import { messageRoute, openMessageId } from '../lib/messageRoute';
@@ -40,7 +40,7 @@ watch(
 </script>
 
 <template>
-  <CategoryPanes
+  <CardCategories
     title="Leeslijst"
     :config="readingListCardListConfig"
     :category="category"
@@ -67,5 +67,5 @@ watch(
       :category="category"
       @open-card="openMessage"
     />
-  </CategoryPanes>
+  </CardCategories>
 </template>

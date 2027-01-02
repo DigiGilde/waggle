@@ -13,7 +13,7 @@ function panes(situation: Partial<Situation> & { hidden?: PanelId[] } = {}) {
   return cardPanes({
     width: MESSAGE,
     sideBySide: true,
-    isMessage: true,
+    hasMessages: true,
     isHidden: (panel) => hidden.includes(panel),
     ...rest,
   });
@@ -23,13 +23,13 @@ const NO_BUTTONS = { categories: [], messages: [], main: [] };
 
 describe('cardPanes', () => {
   it('has the categories beside a list, and the messages too beside one of them', () => {
-    expect(panes({ isMessage: false }).shown).toEqual(['categories', 'main']);
+    expect(panes({ hasMessages: false }).shown).toEqual(['categories', 'main']);
     expect(panes().shown).toEqual(['categories', 'messages', 'main']);
   });
 
   it('leaves out what does not fit, the categories first', () => {
-    expect(panes({ isMessage: false, width: LIST }).shown).toEqual(['categories', 'main']);
-    expect(panes({ isMessage: false, width: LIST - 1 }).shown).toEqual(['main']);
+    expect(panes({ hasMessages: false, width: LIST }).shown).toEqual(['categories', 'main']);
+    expect(panes({ hasMessages: false, width: LIST - 1 }).shown).toEqual(['main']);
     expect(panes({ width: MESSAGE - 1 }).shown).toEqual(['messages', 'main']);
     expect(panes({ width: 321 + 480 }).shown).toEqual(['messages', 'main']);
     expect(panes({ width: 321 + 480 - 1 }).shown).toEqual(['main']);
@@ -56,6 +56,6 @@ describe('cardPanes', () => {
 
   it('has no button for a panel that would not fit', () => {
     expect(panes({ width: MESSAGE - 1, hidden: ['categories'] }).buttons).toEqual(NO_BUTTONS);
-    expect(panes({ isMessage: false, hidden: ['messages'] }).buttons).toEqual(NO_BUTTONS);
+    expect(panes({ hasMessages: false, hidden: ['messages'] }).buttons).toEqual(NO_BUTTONS);
   });
 });

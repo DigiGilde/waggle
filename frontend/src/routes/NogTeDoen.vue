@@ -10,7 +10,7 @@ import { useHint } from '../composables/useHint';
 import { useStepUp } from '../composables/useStepUp';
 import EmptyState from '../components/cards/EmptyState.vue';
 import CardListView from '../components/cards/CardListView.vue';
-import CategoryPanes from '../components/cards/CategoryPanes.vue';
+import CardCategories from '../components/cards/CardCategories.vue';
 import RetentionIntroBanner from '../components/RetentionIntroBanner.vue';
 import SearchButton from '../components/cards/SearchButton.vue';
 import SkipTourButton from '../components/hints/SkipTourButton.vue';
@@ -127,7 +127,7 @@ function onStepClose() {
 </script>
 
 <template>
-  <CategoryPanes
+  <CardCategories
     title="Nog te doen"
     :config="nogTeDoenCardListConfig"
     :category="category"
@@ -174,5 +174,5 @@ function onStepClose() {
     >
       <SkipTourButton @skip="tour.dismiss()" />
     </template>
-  </CategoryPanes>
+  </CardCategories>
 </template>
