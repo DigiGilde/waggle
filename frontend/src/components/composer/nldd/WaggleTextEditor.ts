@@ -8,9 +8,9 @@
  * moved in the DOM.
  */
 import { acceptCompletion, completionStatus } from '@codemirror/autocomplete';
-import { EditorView, keymap } from '@codemirror/view';
+import { EditorView, keymap, runScopeHandlers } from '@codemirror/view';
 import { Compartment, EditorState, type Extension, Prec } from '@codemirror/state';
-import { NLDDRichTextEditor } from '@nldd/design-system/rich-text-editor';
+import { DEFAULT_TYPEAHEAD_QUERY, NLDDRichTextEditor } from '@nldd/design-system/rich-text-editor';
 
 import {
   caretInCode,
@@ -82,6 +82,10 @@ function onListLine(state: EditorState): boolean {
   return /^\s*(?:[-*+]|\d+[.)])\s/.test(line.text);
 }
 
+function emptyMessageShown(view: EditorView): boolean {
+  return view.dom.querySelector('.cm-nldd-typeahead-empty') !== null;
+}
+
 export class WaggleTextEditor extends NLDDRichTextEditor {
   private _notes = new Compartment();
   private _notesMarks = false;
@@ -109,8 +113,38 @@ export class WaggleTextEditor extends NLDDRichTextEditor {
       // CodeMirror names the typeahead listbox "Completions" unless translated.
       EditorState.phrases.of({ Completions: 'Suggesties' }),
       typeaheadWidth,
+      this.closeStaleEmptyMessage(),
       this.indentKeymap(),
     ];
+  }
+
+  /**
+   * NLDD keeps the message of an empty typeahead up for the rest of the line,
+   * also once the text is no query anymore ("@zzz, and so on"). Its state is
+   * private, so this closes it the way a user does: with Escape.
+   */
+  private closeStaleEmptyMessage(): Extension {
+    return EditorView.updateListener.of(({ docChanged, selectionSet, view }) => {
+      if (!docChanged && !selectionSet) return;
+      if (!emptyMessageShown(view) || this.caretInTypeaheadQuery(view.state)) return;
+      // Not during the update itself, where a dispatch throws.
+      queueMicrotask(() => {
+        if (!emptyMessageShown(view)) return;
+        runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'Escape' }), 'editor');
+      });
+    });
+  }
+
+  private caretInTypeaheadQuery(state: EditorState): boolean {
+    const { head } = state.selection.main;
+    const before = state.sliceDoc(state.doc.lineAt(head).from, head);
+    return this.typeaheads.some(({ trigger, query = DEFAULT_TYPEAHEAD_QUERY }) => {
+      // A second trigger starts a new query, so only the last one counts,
+      // and one right after a word starts none.
+      const start = before.lastIndexOf(trigger);
+      if (start < 0 || /[\p{L}\p{N}_]$/u.test(before.slice(0, start))) return false;
+      return new RegExp(`^(?:${query})$`, 'u').test(before.slice(start + 1));
+    });
   }
 
   /**
@@ -172,10 +206,7 @@ export class WaggleTextEditor extends NLDDRichTextEditor {
   typeaheadOpen(): boolean {
     const view = this.view;
     if (!view) return false;
-    return (
-      completionStatus(view.state) === 'active' ||
-      view.dom.querySelector('.cm-nldd-typeahead-empty') !== null
-    );
+    return completionStatus(view.state) === 'active' || emptyMessageShown(view);
   }
 
   /** False when there was nothing to change, so the key stays unconsumed. */
