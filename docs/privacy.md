@@ -53,7 +53,7 @@ through HKDF (`security.md`, "HKDF domain separation").
 | The user's placement of channels in the Postvak | `triage_rules` | Plain (ids only) |
 | Preferences, including the retention choice | `settings` | Plain |
 | Account and session events: sign-in, connecting an account (with the Mattermost username), export and import, uploads over the storage limit, cleanup actions | `audit_events` | Plain, with a pseudonymous origin marker (HMAC) instead of an IP address |
-| Sync runs: counts, status, error text | `sync_logs` | Plain |
+| Failed sync runs: time, server, counts, error text | `sync_logs` | Plain |
 
 Every reply or message a user starts typing is saved to the server as a draft
 half a second later, whether or not it is ever sent. For replies in the
@@ -124,7 +124,7 @@ and the page loads nothing from another origin (its CSP allows `'self'` only).
 | Drafts, scheduled messages, open cards, cards with a note, and completed cards whose Mattermost unsave failed | Until the user sends, completes or deletes them | Nothing automatic |
 | Attachments no message refers to | 7 days | Daily orphan sweep |
 | Audit events | 90 days; use of a system utility 180 days | Nightly `audit_purge` |
-| Sync logs | 90 days | Nightly `audit_purge` |
+| Failed sync runs | 30 days | Nightly `audit_purge` |
 | Login sessions | Until idle longer than the session cookie lives | Hourly `session_purge` |
 
 Disconnecting a Mattermost account removes its cards, messages, planned

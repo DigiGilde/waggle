@@ -1,7 +1,6 @@
 """Unit tests for waggle.sync_runner.
 
 Covers:
-- _cleanup_interrupted_logs: marks unfinished SyncLogs as 'error / interrupted'.
 - _sync_one_account:
     - silent return when account no longer exists.
     - happy path: run_sync called + reset_failures + set_next_sync_at.
@@ -31,46 +30,6 @@ import pytest
 
 from waggle import sync_runner
 from waggle.config import get_settings
-from waggle.models import SyncLog
-from waggle.models.base import utcnow
-
-# ---------------------------------------------------------------------------
-# _cleanup_interrupted_logs
-# ---------------------------------------------------------------------------
-
-
-async def test_cleanup_interrupted_logs_marks_unfinished_rows(session, user_id) -> None:
-    interrupted = SyncLog(
-        provider="mattermost",
-        job_type="sync_poll",
-        status="success",
-        items_imported=0,
-        items_updated=0,
-        finished_at=None,
-        user_id=user_id,
-    )
-    finished = SyncLog(
-        provider="mattermost",
-        job_type="sync_poll",
-        status="success",
-        items_imported=0,
-        items_updated=0,
-        finished_at=utcnow(),
-        user_id=user_id,
-    )
-    session.add_all([interrupted, finished])
-    await session.commit()
-
-    await sync_runner._cleanup_interrupted_logs()
-
-    await session.refresh(interrupted)
-    await session.refresh(finished)
-    assert interrupted.status == "error"
-    assert interrupted.error_message == "interrupted by restart"
-    assert interrupted.finished_at is not None
-    # Already-finished log left untouched.
-    assert finished.status == "success"
-
 
 # ---------------------------------------------------------------------------
 # _sync_one_account
@@ -474,7 +433,7 @@ async def test_trigger_account_sync_swallows_exceptions(session, user_id, monkey
 
 async def _patched_lifespan_context(monkeypatch, tmp_path):
     """Common setup for lifespan tests: bypass the Alembic-backed _ensure_schema
-    + _cleanup_interrupted_logs so we can drive the loop-handle bookkeeping
+    so we can drive the loop-handle bookkeeping
     against the conftest schema without needing a real migration run.
 
     data_dir goes to tmp_path because startup creates the upload spool dir under
@@ -503,12 +462,8 @@ async def _patched_lifespan_context(monkeypatch, tmp_path):
     async def _noop_schema():
         return None
 
-    async def _noop_cleanup_logs():
-        return None
-
     monkeypatch.setattr(sync_runner, "_sync_tick_loop", fake_sync_loop)
     monkeypatch.setattr(sync_runner, "_ensure_schema", _noop_schema)
-    monkeypatch.setattr(sync_runner, "_cleanup_interrupted_logs", _noop_cleanup_logs)
 
     from waggle.services import cleanup_runner, planned_status_runner, scheduled_runner
 

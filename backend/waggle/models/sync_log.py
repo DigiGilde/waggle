@@ -1,4 +1,4 @@
-"""SyncLog - audit trail of sync cycles and cleanup retries."""
+"""SyncLog - failed sync and cleanup runs. Successful ones leave no row."""
 
 import uuid
 from datetime import datetime

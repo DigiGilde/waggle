@@ -22,13 +22,16 @@ import os
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
+from sqlalchemy import select
+
 from waggle.crypto import encrypt_token
 from waggle.integrations import mattermost as mm_module
 from waggle.integrations.mattermost import (
     MattermostError,
     MattermostTokenInvalidError,
 )
-from waggle.models import Card, ConnectedAccount
+from waggle.models import Card, ConnectedAccount, SyncLog
 from waggle.services import sync_service
 
 # ---------------------------------------------------------------------------
@@ -62,6 +65,10 @@ async def _seed_account(
     session.add(account)
     await session.flush()
     return account
+
+
+async def _sync_rows(session) -> list[SyncLog]:
+    return list((await session.execute(select(SyncLog))).scalars().all())
 
 
 def _mk_post(
@@ -199,6 +206,11 @@ async def test_sync_mattermost_token_invalid_marks_account(session, user_id, mon
     await session.refresh(account)
     assert account.status == "expired"
     assert account.status_detail == "token invalid"
+    [row] = await _sync_rows(session)
+    assert (row.status, row.error_message) == ("error", "token invalid")
+    assert (row.user_id, row.account_id) == (user_id, account.id)
+    assert row.finished_at is not None
+    assert row.started_at <= row.finished_at
 
 
 async def test_sync_mattermost_generic_error_in_flagged_list(session, user_id, monkeypatch) -> None:
@@ -217,6 +229,23 @@ async def test_sync_mattermost_generic_error_in_flagged_list(session, user_id, m
     await session.refresh(account)
     # Account is NOT marked expired on a generic error.
     assert account.status == "ok"
+    assert [r.error_message for r in await _sync_rows(session)] == ["RuntimeError"]
+
+
+async def test_sync_mattermost_logs_an_unexpected_error_and_raises_it(
+    session, user_id, monkeypatch
+) -> None:
+    account = await _seed_account(session, user_id)
+
+    def boom(*_a, **_k):
+        raise RuntimeError("kaboem")
+
+    monkeypatch.setattr(sync_service, "decrypt_token", boom)
+
+    with pytest.raises(RuntimeError):
+        await sync_service.sync_mattermost(session, account, os.environ["WAGGLE_SECRET_KEY"])
+
+    assert [r.error_message for r in await _sync_rows(session)] == ["RuntimeError"]
 
 
 # ---------------------------------------------------------------------------
@@ -241,6 +270,8 @@ async def test_sync_mattermost_bulk_fetch_failure_logs_and_continues(
     # Bulk failure is recorded as an error but does not abort sync.
     assert "bulk failed: HTTP 503" in result.errors
     assert result.imported == 0
+    [row] = await _sync_rows(session)
+    assert (row.status, row.error_message) == ("error", "bulk failed: HTTP 503")
 
 
 # ---------------------------------------------------------------------------
@@ -370,6 +401,7 @@ async def test_sync_mattermost_post_exists_token_invalid_breaks_loop(
     assert "token invalid" in result.errors
     await session.refresh(account)
     assert account.status == "expired"
+    assert [r.error_message for r in await _sync_rows(session)] == ["token invalid"]
 
 
 async def test_sync_mattermost_post_exists_generic_error_defaults_to_present(
@@ -646,6 +678,7 @@ async def test_sync_mattermost_new_post_import_full_path(session, user_id, monke
     await session.refresh(account)
     assert account.last_verified_at is not None
     assert account.status == "ok"
+    assert await _sync_rows(session) == []
 
 
 # ---------------------------------------------------------------------------

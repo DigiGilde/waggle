@@ -2440,9 +2440,10 @@ export interface paths {
          * Sync Status
          * @description When the last completed Mattermost sync ran, and how it ended.
          *
-         *     The most recent *finished* run only: when it started and finished, whether
-         *     it succeeded, and the error it left behind. All null before the first run
-         *     completes. A sync that is in flight does not show up here, so poll until
+         *     Only failed runs are logged. After a success `last_finished_at` is the
+         *     moment a linked server last answered, `last_started_at` is null and there
+         *     is no error; linking a server counts as well. All null while nothing has
+         *     been linked. A sync that is in flight does not show up here, so poll until
          *     `last_finished_at` moves.
          */
         get: operations["sync_status_api_sync_status_get"];

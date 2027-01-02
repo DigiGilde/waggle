@@ -11,12 +11,10 @@ from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 
 import structlog
-from sqlalchemy import select, update
+from sqlalchemy import select
 
 from .config import get_settings
 from .db import session_scope
-from .models import SyncLog
-from .models.sync_log import SyncStatus
 from .services.sync_service import _sanitize_error, run_provider_sync
 
 log = structlog.get_logger(__name__)
@@ -120,22 +118,6 @@ def get_task_statuses() -> dict[str, str]:
         "retention_sweep": _task_status(_retention_sweep_loop_task),
         "session_purge": _task_status(_session_purge_loop_task),
     }
-
-
-async def _cleanup_interrupted_logs() -> None:
-    """Mark sync_logs without finished_at as error=interrupted."""
-    from .models.base import utcnow as _utcnow
-
-    async with session_scope() as s:
-        await s.execute(
-            update(SyncLog)
-            .where(SyncLog.finished_at.is_(None))
-            .values(
-                status=SyncStatus.ERROR,
-                error_message="interrupted by restart",
-                finished_at=_utcnow(),
-            )
-        )
 
 
 async def _sync_one_account(account_id: uuid.UUID) -> None:
@@ -321,7 +303,6 @@ async def lifespan(app):
         )
 
     await _ensure_schema()
-    await _cleanup_interrupted_logs()
     global \
         _loop_task, \
         _cleanup_loop_task, \

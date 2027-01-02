@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import uuid
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, cast
 
 import httpx
@@ -89,31 +89,31 @@ def _sanitize_error(err: Exception) -> str:
     return cls
 
 
-async def _begin_log(
-    session: AsyncSession, provider: SyncProvider, job_type: SyncJobType, *, user_id: uuid.UUID
-) -> SyncLog:
-    entry = SyncLog(
-        provider=provider, job_type=job_type, status=SyncStatus.SUCCESS, user_id=user_id
-    )
-    session.add(entry)
-    await session.flush()
-    return entry
-
-
-async def _end_log(
+async def _log_failure(
     session: AsyncSession,
-    entry: SyncLog,
+    account: ConnectedAccount,
+    job_type: SyncJobType,
+    started_at: datetime,
+    error: str,
     *,
-    status: SyncStatus = SyncStatus.SUCCESS,
     imported: int = 0,
     updated: int = 0,
-    error: str | None = None,
 ) -> None:
-    entry.status = status
-    entry.items_imported = imported
-    entry.items_updated = updated
-    entry.finished_at = utcnow()
-    entry.error_message = error
+    """Record a failed run. A run without errors leaves no row."""
+    session.add(
+        SyncLog(
+            provider=SyncProvider.MATTERMOST,
+            job_type=job_type,
+            status=SyncStatus.ERROR,
+            user_id=account.user_id,
+            account_id=account.id,
+            started_at=started_at,
+            finished_at=utcnow(),
+            items_imported=imported,
+            items_updated=updated,
+            error_message=error[:1000],
+        )
+    )
     await session.flush()
 
 
@@ -136,6 +136,17 @@ def _mm_card_source_data(post: MMPost, channel: MMChannel, permalink: str) -> di
 
 async def sync_mattermost(
     session: AsyncSession, account: ConnectedAccount, secret_key: str
+) -> SyncResult:
+    started_at = utcnow()
+    try:
+        return await _sync_mattermost(session, account, secret_key, started_at)
+    except Exception as e:
+        await _log_failure(session, account, SyncJobType.SYNC_POLL, started_at, _sanitize_error(e))
+        raise
+
+
+async def _sync_mattermost(
+    session: AsyncSession, account: ConnectedAccount, secret_key: str, started_at: datetime
 ) -> SyncResult:
     result = SyncResult(provider="mattermost")
     # user_id from the account row (the Waggle user who owns this connection).
@@ -161,22 +172,18 @@ async def sync_mattermost(
     )
     client = MattermostClient(base_url, token)
 
-    log_entry = await _begin_log(
-        session, SyncProvider.MATTERMOST, SyncJobType.SYNC_POLL, user_id=waggle_user_id
-    )
-
     try:
         flagged_ids = await client.list_flagged_post_ids(mm_user_id)
     except MattermostTokenInvalidError:
         await account_service.mark_account_status(
             session, account, AccountStatus.EXPIRED, "token invalid"
         )
-        await _end_log(session, log_entry, status=SyncStatus.ERROR, error="token invalid")
+        await _log_failure(session, account, SyncJobType.SYNC_POLL, started_at, "token invalid")
         result.errors.append("token invalid")
         return result
     except Exception as e:  # noqa: BLE001 - sync failure must surface as result error, not crash
         msg = _sanitize_error(e)
-        await _end_log(session, log_entry, status=SyncStatus.ERROR, error=msg)
+        await _log_failure(session, account, SyncJobType.SYNC_POLL, started_at, msg)
         result.errors.append(msg)
         return result
 
@@ -298,7 +305,15 @@ async def sync_mattermost(
         await account_service.mark_account_status(
             session, account, AccountStatus.EXPIRED, "token invalid"
         )
-        await _end_log(session, log_entry, status=SyncStatus.ERROR, error="token invalid")
+        await _log_failure(
+            session,
+            account,
+            SyncJobType.SYNC_POLL,
+            started_at,
+            "token invalid",
+            imported=result.imported,
+            updated=result.auto_completed,
+        )
         result.errors.append("token invalid")
         return result
 
@@ -307,24 +322,30 @@ async def sync_mattermost(
     account.status = AccountStatus.OK
     account.status_detail = None
 
-    await _end_log(
-        session,
-        log_entry,
-        imported=result.imported,
-        updated=result.auto_completed,
-    )
+    if result.errors:
+        await _log_failure(
+            session,
+            account,
+            SyncJobType.SYNC_POLL,
+            started_at,
+            "; ".join(dict.fromkeys(result.errors)),
+            imported=result.imported,
+            updated=result.auto_completed,
+        )
+    await session.flush()
     return result
 
 
 async def retry_cleanup(
     session: AsyncSession, account: ConnectedAccount | None, secret_key: str
 ) -> SyncResult:
-    """Walk cards with cleanup_status in (pending, failed) and attempt unsave."""
+    """Walk cards with cleanup_status in (pending, failed) and attempt unsave.
+
+    A card that fails keeps its own error, so it gets no sync_logs row."""
     result = SyncResult(provider="mattermost")
     if account is None or account.status != AccountStatus.OK:
         return result
 
-    waggle_user_id = account.user_id
     meta = account.meta or {}
     mm_user_id = meta.get("user_id")
     base_url = mm_api_base_url(account.base_url) if account.base_url else ""
@@ -343,10 +364,6 @@ async def retry_cleanup(
         secret_legacy=get_settings().secret_key_legacy.get_secret_value() or None,
     )
     client = MattermostClient(base_url, token)
-
-    log_entry = await _begin_log(
-        session, SyncProvider.MATTERMOST, SyncJobType.UNSAVE_RETRY, user_id=waggle_user_id
-    )
 
     now = utcnow()
     q = select(Card).where(
@@ -384,11 +401,12 @@ async def retry_cleanup(
             await account_service.mark_account_status(
                 session, account, AccountStatus.EXPIRED, "token invalid"
             )
-            await _end_log(
+            await _log_failure(
                 session,
-                log_entry,
-                status=SyncStatus.ERROR,
-                error="token invalid",
+                account,
+                SyncJobType.UNSAVE_RETRY,
+                now,
+                "token invalid",
                 updated=processed,
             )
             return result
@@ -408,7 +426,7 @@ async def retry_cleanup(
             result.cleanup_succeeded += 1
             processed += 1
 
-    await _end_log(session, log_entry, updated=result.cleanup_succeeded + result.cleanup_failed)
+    await session.flush()
     return result
 
 
