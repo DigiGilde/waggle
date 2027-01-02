@@ -32,10 +32,11 @@ class AuditEventType(StrEnum):
     # could be silently re-attached without these audit-trails):
     MM_TOKEN_CONNECTED = "mm_token_connected"  # noqa: S105 - event name, not a credential
     MM_TOKEN_REMOVED = "mm_token_removed"  # noqa: S105 - event name, not a credential
-    # Attachment data leaving the system to Mattermost, and the quota-refusal
-    # abuse/capacity signal. Draft-level attach/remove churn is deliberately
-    # NOT logged - it is self-service editing, not a trust-boundary crossing.
+    # No longer written. Rows from before still carry it, and reading one fails
+    # once the member is gone.
     OUTGOING_ATTACHMENT_SENT = "outgoing_attachment_sent"
+    # The quota refusal is an abuse and capacity signal. Attaching, removing and
+    # sending are not logged.
     OUTGOING_ATTACHMENT_QUOTA = "outgoing_attachment_quota"
     # System-initiated deletion the user did not ask for. Draft-level churn
     # stays unlogged (self-service), but this one is not the user's action.

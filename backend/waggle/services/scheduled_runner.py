@@ -28,12 +28,11 @@ from ..integrations.mattermost import POST_MARKER_PROP, MattermostError, client_
 from ..mm_errors import PERMANENT_MM_DETAIL, PERMANENT_MM_STATUSES
 from ..models import Card, ConnectedAccount, OutgoingPost
 from ..models.account import AccountStatus
-from ..models.audit_event import AuditEventType
 from ..models.base import utcnow
 from ..models.card import CardCleanupStatus, CardTrack
 from ..models.outgoing_post import CancellationReason, OutgoingDestination, OutgoingState
 from ..security import mm_api_base_url, validate_base_url_safe
-from . import account_service, audit_service, outgoing_post_service
+from . import account_service, outgoing_post_service
 from .sync_service import _sanitize_error
 
 log = structlog.get_logger(__name__)
@@ -603,14 +602,6 @@ async def _settle_sent(
         op.updated_at = utcnow()
         mark_done = bool(op.mark_card_done_on_send)
         card_id = op.card_id
-        att_count = sum(1 for entry in files if entry.get("ref"))
-        if att_count:
-            await audit_service.emit_event(
-                s,
-                AuditEventType.OUTGOING_ATTACHMENT_SENT,
-                {"count": att_count, "mode": "scheduled", "post_id": sent_post_id},
-                user_id=user_id,
-            )
     # File cleanup runs only after OutgoingState.SENT has committed. If it ran inside the
     # transaction and the process died before the commit, _check_delivery
     # could put this (already-sent) row back in the queue while its bytes were already gone, so

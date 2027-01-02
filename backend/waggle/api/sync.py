@@ -5,10 +5,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import SyncLog, User
+from ..models import ConnectedAccount, SyncLog, User
+from ..models.account import AccountProvider
 from ..models.sync_log import SyncProvider, SyncStatus
 from ..schemas._types import UtcDatetime
 from ..services import account_service
@@ -29,14 +30,17 @@ class SyncStatusResponse(BaseModel):
     mattermost: SyncStatusEntry
 
 
-async def _latest_log(
+async def _latest_failure(
     session: AsyncSession, user_id: uuid.UUID, provider: SyncProvider
 ) -> SyncLog | None:
+    """The newest failed run of a server that is still linked."""
     q = (
         select(SyncLog)
         .where(
             SyncLog.user_id == user_id,
             SyncLog.provider == provider,
+            SyncLog.status == SyncStatus.ERROR,
+            SyncLog.account_id.is_not(None),
             SyncLog.finished_at.is_not(None),
         )
         .order_by(SyncLog.id.desc())
@@ -53,21 +57,41 @@ async def sync_status(
 ) -> SyncStatusResponse:
     """When the last completed Mattermost sync ran, and how it ended.
 
-    The most recent *finished* run only: when it started and finished, whether
-    it succeeded, and the error it left behind. All null before the first run
-    completes. A sync that is in flight does not show up here, so poll until
+    Only failed runs are logged. After a success `last_finished_at` is the
+    moment a linked server last answered, `last_started_at` is null and there
+    is no error; linking a server counts as well. All null while nothing has
+    been linked. A sync that is in flight does not show up here, so poll until
     `last_finished_at` moves.
     """
-    mm_log = await _latest_log(session, user.id, SyncProvider.MATTERMOST)
-    return SyncStatusResponse(
-        mattermost=SyncStatusEntry(
-            provider=SyncProvider.MATTERMOST,
-            last_started_at=mm_log.started_at if mm_log else None,
-            last_finished_at=mm_log.finished_at if mm_log else None,
-            last_status=mm_log.status if mm_log else None,
-            last_error=mm_log.error_message if mm_log else None,
-        ),
+    succeeded_at = (
+        await session.execute(
+            select(func.max(ConnectedAccount.last_verified_at)).where(
+                ConnectedAccount.user_id == user.id,
+                ConnectedAccount.provider == AccountProvider.MATTERMOST,
+            )
+        )
+    ).scalar_one()
+    failure = await _latest_failure(session, user.id, SyncProvider.MATTERMOST)
+    entry = SyncStatusEntry(
+        provider=SyncProvider.MATTERMOST,
+        last_started_at=None,
+        last_finished_at=succeeded_at,
+        last_status=SyncStatus.SUCCESS if succeeded_at else None,
+        last_error=None,
     )
+    if (
+        failure is not None
+        and failure.finished_at is not None
+        and (succeeded_at is None or failure.finished_at >= succeeded_at)
+    ):
+        entry = SyncStatusEntry(
+            provider=SyncProvider.MATTERMOST,
+            last_started_at=failure.started_at,
+            last_finished_at=failure.finished_at,
+            last_status=SyncStatus.ERROR,
+            last_error=failure.error_message,
+        )
+    return SyncStatusResponse(mattermost=entry)
 
 
 @router.post("/{provider}")

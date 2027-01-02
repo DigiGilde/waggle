@@ -31,15 +31,13 @@ from ..integrations.mattermost import (
 from ..mm_errors import RECONNECT_REQUIRED_DETAIL, http_from_mm_error, refuse_dry_run
 from ..mm_ids import MM_ID_PATTERN
 from ..models import User
-from ..models.audit_event import AuditEventType
 from ..models.outgoing_post import ChannelType
 from ..schemas._types import UtcDatetime
 from ..schemas.outgoing_post import DraftList, DraftRead, ScheduledPostRead
-from ..services import audit_service, mm_targets_service
+from ..services import mm_targets_service
 from ..services import outgoing_post_service as ops
 from .auth import limiter
 from .deps import (
-    _ip_hash,
     db_session,
     get_mm_client_for_card,
     require_terms_accepted,
@@ -250,14 +248,6 @@ async def create_postvak_reply(
         root_id=root_id,
         idempotency_key=body.idempotency_key,
     )
-    if files:
-        await audit_service.emit_event(
-            session,
-            AuditEventType.OUTGOING_ATTACHMENT_SENT,
-            {"count": len(files), "channel_id": target.channel_id, "mode": "postvak_reply"},
-            user_id=user.id,
-            ip_hash=_ip_hash(request, settings.secret_key.get_secret_value()),
-        )
     # The bytes are in Mattermost now; the record keeps their names. Same rule as
     # the runner: a ref a live draft still holds is spared.
     await ops._delete_orphan_refs(session, {f["ref"] for f in files}, user.id)

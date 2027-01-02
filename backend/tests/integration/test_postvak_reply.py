@@ -561,16 +561,8 @@ async def test_a_reply_with_an_attachment_uploads_it_and_records_the_names(
     rows = await _outgoing(session, user_id)
     assert [f["name"] for f in rows[0].files] == ["a.txt"]
 
-    events = (
-        (
-            await session.execute(
-                select(AuditEvent).where(AuditEvent.event_type == "outgoing_attachment_sent")
-            )
-        )
-        .scalars()
-        .all()
-    )
-    assert events[0].detail_json["mode"] == "postvak_reply"
+    # Sending an attachment leaves no audit row.
+    assert (await session.execute(select(AuditEvent))).scalars().all() == []
 
     with pytest.raises(outgoing_files.FileNotFoundLocalError):
         outgoing_files.stat_ref(stored.ref, user_id)

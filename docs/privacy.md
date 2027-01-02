@@ -52,8 +52,8 @@ through HKDF (`security.md`, "HKDF domain separation").
 | Planned Mattermost statuses: emoji, begin and end | `planned_statuses` | Plain |
 | The user's placement of channels in the Postvak | `triage_rules` | Plain (ids only) |
 | Preferences, including the retention choice | `settings` | Plain |
-| Account and session events: sign-in, connecting an account (with the Mattermost username), export and import, sent attachments (with channel or post id), cleanup actions | `audit_events` | Plain, with a pseudonymous origin marker (HMAC) instead of an IP address |
-| Sync runs: counts, status, error text | `sync_logs` | Plain |
+| Account and session events: sign-in, connecting an account (with the Mattermost username), export and import, uploads over the storage limit, cleanup actions | `audit_events` | Plain, with a pseudonymous origin marker (HMAC) instead of an IP address |
+| Failed sync runs: time, server, counts, error text | `sync_logs` | Plain |
 
 Every reply or message a user starts typing is saved to the server as a draft
 half a second later, whether or not it is ever sent. For replies in the
@@ -124,7 +124,7 @@ and the page loads nothing from another origin (its CSP allows `'self'` only).
 | Drafts, scheduled messages, open cards, cards with a note, and completed cards whose Mattermost unsave failed | Until the user sends, completes or deletes them | Nothing automatic |
 | Attachments no message refers to | 7 days | Daily orphan sweep |
 | Audit events | 90 days; use of a system utility 180 days | Nightly `audit_purge` |
-| Sync logs | 90 days | Nightly `audit_purge` |
+| Failed sync runs | 30 days | Nightly `audit_purge` |
 | Login sessions | Until idle longer than the session cookie lives | Hourly `session_purge` |
 
 Disconnecting a Mattermost account removes its cards, messages, planned
@@ -143,6 +143,23 @@ and drafts and open cards never age out, storage limitation is a user choice,
 not a system guarantee. Nothing removes an inactive account, or that of
 someone who left: its data stays and its background sync keeps running.
 Deleted data also remains in the platform's backups until those expire.
+
+### On ZAD
+
+For an instance that runs on ZAD, these periods come from the platform's own
+[PRIVACY.md](https://github.com/RijksICTGilde/RIG-Cluster/blob/main/PRIVACY.md)
+(in Dutch, read on 2 January 2027). Another platform has its own.
+
+| Data | Period |
+|---|---|
+| The pod's log | Half a year, at ODCN |
+| Scheduled backups, if set up for the deployment | Up to 12 months |
+| Backups made by hand | Until someone removes them |
+
+What a user deletes in Waggle can therefore stay in a backup for up to 12
+months, or longer in one made by hand. That page does not mention the log of
+the router in front of the pod: neither its period nor whether it holds client
+addresses is known here.
 
 ## Points for a DPIA
 
@@ -164,7 +181,7 @@ Deleted data also remains in the platform's backups until those expire.
   the reader, the message and the channel. Opening a channel in Waggle marks
   nothing as read, but it is not invisible there.
 - **Employees as data subjects**: the audit log records per employee when they
-  sign in, export and send attachments. Its purpose is security; using it to
+  sign in and export. Its purpose is security; using it to
   monitor performance or behaviour falls outside that purpose.
 - **Data subject rights**: a user exports their own data in the app (JSON,
   optionally encrypted, without attachments and planned statuses) and deletes their own account
@@ -184,7 +201,8 @@ The register entry also needs what only the operator of an instance knows:
 - the processor agreement with the platform;
 - who has administrative access to the pod, the database and the secret key;
 - how long the platform keeps backups, the pod's log and the ingress log
-  (which holds raw client addresses);
+  (which can hold raw client addresses); [On ZAD](#on-zad) has what is known
+  there;
 - whether connections should be limited to the organisation's own Mattermost
   server;
 - how accounts of people who left, or of inactive users, are removed;
