@@ -1,101 +1,68 @@
 <!--
-  A page for one category of cards, and a panel beside it to go to another. The
-  address says which one the page shows. Without room for the panel it comes
-  over the page. With a message open the page is that of the message, and the
-  other messages of its category are in a panel beside it.
+  A page for one of a few categories, and a panel beside it to go to another.
+  The address says which one the page shows. Without room for the panel it comes
+  over the page. With a message open the page is that of the message.
 -->
 <script setup lang="ts">
 import { computed, useTemplateRef, watch } from 'vue';
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
 
-import type { CardContentLookup } from '../../api/cardContent';
 import { useStepUp } from '../../composables/useStepUp';
 import { useWidth } from '../../composables/useWidth';
 import { cardPanes } from '../../lib/cardPanes';
 import { setDocumentTitle } from '../../lib/documentTitle';
-import { messageRoute, pageOf } from '../../lib/messageRoute';
 import { PAGE_TITLE_ID } from '../../lib/pageFocus';
-import { isPanelHidden } from '../../stores/hiddenPanels';
+import { isPanelHidden, type PanelId } from '../../stores/hiddenPanels';
 import { menuBesidePage, widthBesideMenu } from '../../stores/menuPanel';
 import { closeSheet, sheetHost, sheetPanel, showInSheet } from '../../stores/panelSheet';
-import type { Card } from '../../types/api';
 import Hint from '../hints/Hint.vue';
 import PageShell from '../PageShell.vue';
-import { cardMatchesQuery, type CardListViewConfig, type CardSectionDef } from './cardListConfig';
-import CardPage from './CardPage.vue';
 import CategoriesPanel, { type CategoryRow } from './CategoriesPanel.vue';
-import MessagesPanel from './MessagesPanel.vue';
 
 const props = defineProps<{
   /** What the categories are of. */
   title: string;
-  config: CardListViewConfig;
-  /** The one the page shows. */
-  category: CardSectionDef;
-  /** Not there while they are loading. */
-  cards?: Card[];
-  content: CardContentLookup;
-  /** What the list is narrowed down to. */
-  query: string;
-  /** The message the page shows, in place of the category. */
-  openId?: string;
-  /** Server-side total for a `countFromTotal` section (e.g. capped Voltooid). */
-  completedTotal?: number;
+  /** One of them is the current one: the page shows it. */
+  categories: CategoryRow[];
+  /** Whether the page shows a message, in place of the category. */
+  isMessage: boolean;
+  /** Whether the others of its category are in a panel beside that message. */
+  hasMessages?: boolean;
   /** The tour's step about the categories. */
   hintActive?: boolean;
-  /** Its step within the message. Absent outside the tour. */
-  tourStep?: number;
 }>();
-const emit = defineEmits<{ hintClose: [reason: string]; tourClose: [reason: string] }>();
+const emit = defineEmits<{ hintClose: [reason: string] }>();
+defineSlots<{
+  default(): unknown;
+  toolbar?(): unknown;
+  dock?(): unknown;
+  messages?(panel: { hiddenPanels: PanelId[] }): unknown;
+  /** What CardPage takes from the page it is on. */
+  message(page: {
+    parent: { text: string; to: RouteLocationRaw };
+    hiddenPanels: PanelId[];
+    sheetPanel?: PanelId;
+  }): unknown;
+}>();
 
 const route = useRoute();
 const router = useRouter();
 const stepUp = useStepUp();
-const page = pageOf(route);
-
-/** The first one is what the address of the page itself shows. */
-function routeTo(category: CardSectionDef): RouteLocationRaw {
-  return { name: page, params: { category: category === props.config.sections[0] ? '' : category.slug } };
-}
+const current = computed(() => props.categories.find((c) => c.current)!);
 
 // The title of the route has no category in it. The router sets it on every
 // change of the address, also one that keeps the category. That of a message
 // stays as it is, which keeps its sender out of the browser history.
-watch([() => route.fullPath, () => props.category], () => {
-  if (!props.openId) setDocumentTitle(`${props.category.label} - ${props.title}`);
+watch([() => route.fullPath, () => current.value.text], () => {
+  if (!props.isMessage) setDocumentTitle(`${current.value.text} - ${props.title}`);
 }, { immediate: true, flush: 'post' });
 
-const sections = computed(() => props.cards && props.config.buildSections(props.cards, Date.now()));
-const rows = computed<CategoryRow[]>(() => {
-  return props.config.sections.map((s) => {
-    const count = s.countFromTotal && props.completedTotal != null
-      ? props.completedTotal
-      : sections.value && s.pick(sections.value).length;
-    return { key: s.key, text: s.label, icon: s.icon, count, to: routeTo(s), current: s === props.category };
-  });
-});
-
-function onPickCategory(key: string): void {
+function onPick(key: string): void {
   closeSheet();
-  const picked = props.config.sections.find((s) => s.key === key)!;
+  const picked = props.categories.find((c) => c.key === key)!;
   // Going to where the reader is would take that page to its top.
-  if (picked !== props.category) void router.push(routeTo(picked));
-  else if (props.openId) stepUp(routeTo(picked));
-}
-
-/** The messages of the list, to go from one to the next. */
-const messages = computed(() => (sections.value ? props.category.pick(sections.value) : [])
-  .filter((c) => cardMatchesQuery(c, props.query, props.content.content(c.id))));
-const openAt = computed(() => messages.value.findIndex((c) => c.id === props.openId));
-const previous = computed(() => messages.value[openAt.value - 1]?.id);
-const next = computed(() => (openAt.value === -1 ? undefined : messages.value[openAt.value + 1]?.id));
-
-function routeToMessage(id: string): RouteLocationRaw {
-  return messageRoute(page, id, props.category.slug);
-}
-/** In place of the one that was open, so that back leads to the list in one step. */
-function goToMessage(id: string): void {
-  void router.replace(routeToMessage(id));
+  if (!picked.current) void router.push(picked.to);
+  else if (props.isMessage) stepUp(picked.to);
 }
 
 const splitView = useTemplateRef<HTMLElement>('splitView');
@@ -103,12 +70,12 @@ const width = useWidth(splitView, widthBesideMenu());
 const panes = computed(() => cardPanes({
   width: width.value,
   sideBySide: menuBesidePage.value,
-  isMessage: props.openId !== undefined,
+  hasMessages: props.hasMessages,
   isHidden: isPanelHidden,
 }));
 
 /** Not where the menu stands beside a message: the list of the message has them. */
-const needsSheet = computed(() => !panes.value.fitsCategories && !(props.openId && menuBesidePage.value));
+const needsSheet = computed(() => !panes.value.fitsCategories && !(props.isMessage && menuBesidePage.value));
 const isInSheet = computed(() => sheetPanel.value === 'categories' && sheetHost.value !== null);
 watch(needsSheet, () => {
   if (isInSheet.value) closeSheet();
@@ -118,61 +85,46 @@ watch(needsSheet, () => {
 <template>
   <!-- Keyed: it reads the widths in .panes once. -->
   <nldd-navigation-split-view
-    :key="openId ? 'message' : 'list'"
+    :key="String(hasMessages)"
     ref="splitView"
     slot="main"
-    :class="[$style.panes, openId && $style.besideMessage]"
+    :class="[$style.panes, hasMessages && $style.besideMessage]"
   >
     <CategoriesPanel
       v-if="panes.shown.includes('categories')"
-      :rows="rows"
+      :rows="categories"
       place="primary-sidebar"
       :hidden-panels="panes.buttons.categories"
-      @pick="onPickCategory"
+      @pick="onPick"
     />
     <Teleport
       v-if="isInSheet"
       :to="sheetHost"
     >
       <CategoriesPanel
-        :rows="rows"
+        :rows="categories"
         place="sheet"
         :parent="menuBesidePage ? undefined : { text: 'Menu' }"
         :hidden-panels="[]"
         @back="showInSheet('menu')"
-        @pick="onPickCategory"
+        @pick="onPick"
       />
     </Teleport>
-    <MessagesPanel
-      v-if="openId && panes.shown.includes('messages')"
-      :key="category.key"
-      :title="category.label"
-      :query="query"
-      :cards="messages"
-      :content="content"
-      :open-id="openId"
-      :route-to="routeToMessage"
+    <slot
+      v-if="panes.shown.includes('messages')"
+      name="messages"
       :hidden-panels="panes.buttons.messages"
-      @pick="goToMessage"
     />
-    <CardPage
-      v-if="openId"
-      :key="openId"
-      :card-id="openId"
-      :parent="{ text: category.label, to: routeTo(category) }"
+    <slot
+      v-if="isMessage"
+      name="message"
+      :parent="{ text: current.text, to: current.to }"
       :hidden-panels="panes.buttons.main"
       :sheet-panel="needsSheet ? 'categories' : undefined"
-      :previous="previous"
-      :next="next"
-      :tour-step="tourStep"
-      @step="goToMessage"
-      @tour-close="emit('tourClose', $event)"
-    >
-      <slot name="dock" />
-    </CardPage>
+    />
     <PageShell
       v-else
-      :title="category.label"
+      :title="current.text"
       :hidden-panels="panes.buttons.main"
       :sheet-panel="needsSheet ? 'categories' : undefined"
     >
@@ -190,7 +142,7 @@ watch(needsSheet, () => {
         <Hint
           :active="!!hintActive"
           text="Categorieën"
-          :supporting-text="`Je berichten staan in categorieën, zodat je focus kan houden op het werk.\nDit is &quot;${category.label}&quot;. Sleep berichten omhoog als je ze meer urgentie wilt geven.`"
+          :supporting-text="`Je berichten staan in categorieën, zodat je focus kan houden op het werk.\nDit is &quot;${current.text}&quot;. Sleep berichten omhoog als je ze meer urgentie wilt geven.`"
           placement="bottom"
           @close="emit('hintClose', $event)"
         >
@@ -200,9 +152,9 @@ watch(needsSheet, () => {
               <!-- A new one for each category, so it gets focus and is read out. -->
               <h1
                 :id="PAGE_TITLE_ID"
-                :key="category.key"
+                :key="current.key"
               >
-                {{ category.label }}
+                {{ current.text }}
               </h1>
             </nldd-title>
           </nldd-container>

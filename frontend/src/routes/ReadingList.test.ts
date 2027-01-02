@@ -2,9 +2,9 @@ import { computed, reactive, ref } from 'vue';
 import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../components/cards/CategoryPanes.vue', () => ({
+vi.mock('../components/cards/CardCategories.vue', () => ({
   default: {
-    name: 'CategoryPanes',
+    name: 'CardCategories',
     props: ['title', 'config', 'category', 'cards', 'content', 'query', 'openId'],
     template: '<div><slot name="toolbar" /><slot /></div>',
   },
@@ -58,7 +58,7 @@ describe('ReadingList', () => {
 
   it('shows the category in the address, or the first one', async () => {
     const wrapper = mount(ReadingList);
-    const panes = wrapper.getComponent({ name: 'CategoryPanes' });
+    const panes = wrapper.getComponent({ name: 'CardCategories' });
     const list = wrapper.getComponent({ name: 'CardListView' });
     expect(panes.props()).toMatchObject({ title: 'Leeslijst', category: { slug: 'nog-te-lezen' }, cards: [] });
     expect(list.props('category')).toMatchObject({ slug: 'nog-te-lezen' });
@@ -71,7 +71,7 @@ describe('ReadingList', () => {
 
   it('opens a message on a page within the category', async () => {
     const wrapper = mount(ReadingList);
-    const panes = wrapper.getComponent({ name: 'CategoryPanes' });
+    const panes = wrapper.getComponent({ name: 'CardCategories' });
     expect(panes.props('openId')).toBeUndefined();
     wrapper.getComponent({ name: 'CardListView' }).vm.$emit('openCard', 'c1');
     expect(push).toHaveBeenCalledExactlyOnceWith({
@@ -86,7 +86,7 @@ describe('ReadingList', () => {
     const wrapper = mount(ReadingList);
     wrapper.getComponent({ name: 'CardListView' }).vm.$emit('update:query', 'notaris');
     await wrapper.vm.$nextTick();
-    expect(wrapper.getComponent({ name: 'CategoryPanes' }).props('query')).toBe('notaris');
+    expect(wrapper.getComponent({ name: 'CardCategories' }).props('query')).toBe('notaris');
     expect(wrapper.getComponent({ name: 'CardListView' }).props('query')).toBe('notaris');
   });
 });

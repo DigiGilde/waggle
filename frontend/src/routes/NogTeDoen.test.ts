@@ -2,9 +2,9 @@ import { ref, computed, reactive } from 'vue';
 import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
-vi.mock('../components/cards/CategoryPanes.vue', () => ({
+vi.mock('../components/cards/CardCategories.vue', () => ({
   default: {
-    name: 'CategoryPanes',
+    name: 'CardCategories',
     props: ['title', 'config', 'category', 'cards', 'content', 'query', 'openId', 'completedTotal', 'hintActive', 'tourStep'],
     emits: ['hintClose', 'tourClose'],
     template: '<div><slot name="toolbar" /><slot /><slot name="dock" /></div>',
@@ -155,7 +155,7 @@ describe('NogTeDoen', () => {
     });
   });
 
-  const panesOf = (wrapper: ReturnType<typeof mount>) => wrapper.getComponent({ name: 'CategoryPanes' });
+  const panesOf = (wrapper: ReturnType<typeof mount>) => wrapper.getComponent({ name: 'CardCategories' });
 
   it('walks the steps: category -> actions -> row', async () => {
     const wrapper = mount(NogTeDoen);
@@ -311,7 +311,7 @@ describe('NogTeDoen', () => {
   });
 
   it('gives the panel what it counts', () => {
-    const panes = mount(NogTeDoen).findComponent({ name: 'CategoryPanes' });
+    const panes = mount(NogTeDoen).findComponent({ name: 'CardCategories' });
     expect(panes.props()).toMatchObject({ title: 'Nog te doen', category: { slug: 'doe-nu' }, completedTotal: 0 });
     // With the card of the tour, as the list has it too.
     expect(panes.props('cards')).toHaveLength(2);
