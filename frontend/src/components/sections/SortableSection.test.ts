@@ -4,6 +4,7 @@ import { h, nextTick } from 'vue';
 
 import SortableSection from './SortableSection.vue';
 import { setShortcutsEnabled } from '../../lib/shortcuts';
+import { isPhone } from '../../stores/menuPanel';
 
 function press(target: Element, key: string, altKey = false, code = ''): KeyboardEvent {
   const ev = new KeyboardEvent('keydown', { key, altKey, code, bubbles: true, cancelable: true });
@@ -407,5 +408,33 @@ describe('SortableSection', () => {
       expect(onReorder).toHaveBeenCalledTimes(1);
       expect(onReorder).toHaveBeenCalledWith({ activeId: 'a', overId: 'b', dropPosition: 'after' });
     });
+  });
+});
+
+describe('SortableSection on a phone', () => {
+  afterEach(() => {
+    isPhone.value = false;
+  });
+
+  it('draws a line before every visible card but the first', async () => {
+    isPhone.value = true;
+    const wrapper = mount(SortableSection, {
+      props: {
+        label: 'Nu',
+        sortable: false,
+        cardIds: ['a', 'b', 'c'],
+        hiddenIds: new Set(['a']),
+        renderItem: (id: string) => id,
+      },
+    });
+    const withLine = () =>
+      wrapper.findAll('li[data-sortable-id]')
+        .filter((li) => li.find('nldd-divider').exists())
+        .map((li) => li.attributes('data-sortable-id'));
+    expect(withLine()).toEqual(['c']);
+
+    isPhone.value = false;
+    await wrapper.vm.$nextTick();
+    expect(withLine()).toEqual([]);
   });
 });

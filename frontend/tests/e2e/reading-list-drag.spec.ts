@@ -71,6 +71,28 @@ test.describe('ReadingList drag-reorder', () => {
     await expect(card).toHaveAttribute('tabindex', '0');
   });
 
+  test('on a phone a card is a row: its text starts at the margin of the page', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/leeslijst');
+    const card = page.locator('nldd-card[data-card-id]').filter({ hasText: 'reading list seed' });
+    await expect(card).toBeVisible();
+    const text = (await card.locator('.wg-prose').boundingBox())!;
+    expect(text.x).toBeCloseTo(16, 0);
+    expect(text.width).toBeCloseTo(358, 0);
+    // No attribute for this: CardShell sets a private variable of nldd-card.
+    const frame = await card.evaluate((el) =>
+      getComputedStyle(el.shadowRoot!.querySelector('.card')!, '::after').outlineWidth);
+    expect(frame).toBe('0px');
+
+    const centre = async (l: import('@playwright/test').Locator) => {
+      const b = (await l.boundingBox())!;
+      return b.y + b.height / 2;
+    };
+    const more = await centre(card.getByRole('button', { name: 'Toon volledig bron-pad' }));
+    const channel = await centre(card.getByTitle('tc'));
+    expect(Math.abs(more - channel)).toBeLessThan(2.5);
+  });
+
   test('"Markeer als gelezen" wisselt naar "Naar nog te lezen" na klik', async ({ page }) => {
     await page.goto('/leeslijst');
 

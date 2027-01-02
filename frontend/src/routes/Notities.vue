@@ -11,6 +11,7 @@ import OverzichtShell from '../components/overzicht/OverzichtShell.vue';
 import PageShell from '../components/PageShell.vue';
 import { OVERVIEW_ICON } from '../lib/cardIcons';
 import { messageRoute } from '../lib/messageRoute';
+import { isPhone } from '../stores/menuPanel';
 
 const router = useRouter();
 const cards = useNotedCards();
@@ -31,16 +32,20 @@ const cardContent = useCardsContent(computed(() => items.value.map((c) => c.id))
       empty-text="Je hebt nog bij geen enkele kaart een notitie gezet."
     >
       <CardContentError :content="cardContent" />
-      <CardRow
+      <template
         v-for="(c, i) in items"
         :key="c.id"
-        :card="c"
-        :config="notesCardRowConfig"
-        :content="cardContent"
-        :on-open="() => router.push(messageRoute('notes', c.id))"
-        :pos-in-set="i + 1"
-        :set-size="items.length"
-      />
+      >
+        <nldd-divider v-if="isPhone && i > 0" />
+        <CardRow
+          :card="c"
+          :config="notesCardRowConfig"
+          :content="cardContent"
+          :on-open="() => router.push(messageRoute('notes', c.id))"
+          :pos-in-set="i + 1"
+          :set-size="items.length"
+        />
+      </template>
     </OverzichtShell>
   </PageShell>
 </template>

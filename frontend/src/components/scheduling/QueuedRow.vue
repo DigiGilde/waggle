@@ -160,6 +160,7 @@ function onCardClick(e: MouseEvent) {
 
 <template>
   <nldd-card
+    :class="$style.card"
     :data-state="post.state"
     :data-row-id="hasCard ? post.id : undefined"
     :background="canRetry ? 'tinted' : 'base'"
@@ -170,6 +171,7 @@ function onCardClick(e: MouseEvent) {
     <nldd-container
       :class="$style.row"
       padding="12"
+      sm-padding-inline="8"
       gap="8"
     >
       <nldd-container
@@ -320,5 +322,15 @@ function onCardClick(e: MouseEvent) {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+/* A row on a phone, like CardShell. */
+@media (max-width: 640px) {
+  .card {
+    --_card-background-color: transparent;
+    --_card-highlight-border-width: 0;
+    width: auto;
+    margin-inline: calc(-1 * var(--primitives-space-8));
+  }
 }
 </style>

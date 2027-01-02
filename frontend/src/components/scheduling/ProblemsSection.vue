@@ -16,6 +16,7 @@ import { useOpenStoppedPost } from '../../composables/useOpenStoppedPost';
 import { useDismissStoppedPost } from '../../composables/useDismissStoppedPost';
 import { useResendPost } from '../../composables/useResendPost';
 import type { Card, ScheduledPost } from '../../types/api';
+import { isPhone } from '../../stores/menuPanel';
 import QueuedRow from './QueuedRow.vue';
 
 export interface ProblemsSectionProps {
@@ -68,6 +69,7 @@ const { open, isOpening } = useOpenStoppedPost((cardId) => emit('openCard', card
         v-for="p in posts"
         :key="p.id"
       >
+        <nldd-divider v-if="isPhone" />
         <QueuedRow
           :post="p"
           :card="cardsById.get(p.card_id ?? '') ?? null"
@@ -121,5 +123,9 @@ const { open, isOpening } = useOpenStoppedPost((cardId) => emit('openCard', card
   display: flex;
   flex-direction: column;
   gap: var(--primitives-space-4);
+}
+
+@media (max-width: 640px) {
+  .list { gap: 0; }
 }
 </style>

@@ -10,6 +10,8 @@
   screen reader would never see the heading.
 -->
 <script setup lang="ts">
+import { isPhone } from '../../stores/menuPanel';
+
 defineProps<{
   /** Heading text, e.g. "Antwoord" or "Notitie". */
   label: string;
@@ -17,25 +19,23 @@ defineProps<{
 </script>
 
 <template>
-  <div :class="$style.block">
-    <h2 :class="$style.heading">{{ label }}</h2>
-    <div :class="$style.content">
-      <slot />
-    </div>
+  <div>
+    <!-- On a phone a line starts the next row, so there is none inside one. -->
+    <nldd-divider v-if="!isPhone" />
+    <nldd-container
+      gap="8"
+      padding-top="12"
+      sm-padding-top="4"
+    >
+      <h2 :class="$style.heading">{{ label }}</h2>
+      <div :class="$style.content">
+        <slot />
+      </div>
+    </nldd-container>
   </div>
 </template>
 
 <style module>
-/* Separation from the message body comes from the divider + padding; no
-   margins, the parents are flex-gap columns. */
-.block {
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-8);
-  border-top: 1px solid var(--semantics-dividers-color);
-  padding-top: var(--primitives-space-12);
-}
-
 .heading {
   margin: 0;
   font-size: inherit;
