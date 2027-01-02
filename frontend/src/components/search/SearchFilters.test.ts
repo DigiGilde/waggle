@@ -238,12 +238,26 @@ describe('the sheet', () => {
     expect(applied(sheet)).toEqual([{ ...EMPTY_FILTERS, people }]);
   });
 
+  it('takes "Zoek precies wat ik typ" along, off by default and explained', async () => {
+    const sheet = mountSheet();
+    const exact = switchField('Zoek precies wat ik typ');
+    expect(exact.hasAttribute('checked')).toBe(false);
+    expect(exact.closest('nldd-form-field')?.getAttribute('help-text')).toBe(
+      'Zonder andere woordvormen, zoals meervoud en vervoegingen.',
+    );
+    await send(exact, 'change', { checked: true });
+    expect(exact.hasAttribute('checked')).toBe(true);
+    await press('Toepassen');
+    expect(applied(sheet)).toEqual([{ ...EMPTY_FILTERS, exactWords: true }]);
+  });
+
   it('"Wis filters" empties the copy only', async () => {
     const sheet = mountSheet(
       { items: [NOOR] },
       {
         onlyMine: true,
         includeArchived: false,
+        exactWords: true,
         dateFrom: '2026-01-01',
         people: [{ accountId: 'a1', userId: 'noor', label: 'Noor Bakker' }],
       },
@@ -253,6 +267,7 @@ describe('the sheet', () => {
     expect(tokenField('Van').getAttribute('values')).toBe('');
     expect(periodList().value).toBe('');
     expect(dateField()).toBeNull();
+    expect(switchField('Zoek precies wat ik typ').hasAttribute('checked')).toBe(false);
     await press('Toepassen');
     expect(applied(sheet)).toEqual([EMPTY_FILTERS]);
   });

@@ -91,8 +91,8 @@ out signs in, and drops it at the first page after that.
   cache inline images for an hour and avatars for a day, and the server reuses
   channel and team names from memory for up to an hour, and the user's sidebar
   categories and team order for five minutes.
-- **Searches**: not the words, not the filters, not the results, and there is
-  no index of messages to search in
+- **Searches**: not the words, not the other forms Waggle makes of them, not
+  the filters, not the results, and there is no index of messages to search in
   ([WDR-0018](wdr/0018-live-search-no-index.md)). The browser holds them in
   memory only, never in the address or in `localStorage`. The request log
   shows that a search was made, as it does for every request.
@@ -176,7 +176,12 @@ Deleted data also remains in the platform's backups until those expire.
 - **Searches are visible to the Mattermost server**: it carries them out, so it
   receives the search words and filters under the user's own account. A server
   with audit logging switched on (off by default) can record the words with the
-  user who searched. Waggle has no say in how long that log is kept.
+  user who searched. Waggle has no say in how long that log is kept. Unless
+  "Zoek precies wat ik typ" is on, the words include the other Dutch forms of
+  what was typed. Waggle makes those itself, by rule: no dictionary service is
+  involved and nothing leaves Waggle for it. They go to Mattermost as extra
+  search words, in up to four searches where the user made one (eight for
+  older hits), and stand in that log under the user's name like the typed ones.
 - **Employees as data subjects**: the audit log records per employee when they
   sign in, export and send attachments. Its purpose is security; using it to
   monitor performance or behaviour falls outside that purpose.

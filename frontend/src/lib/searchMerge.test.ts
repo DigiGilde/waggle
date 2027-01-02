@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ChannelHeader, SearchHit } from '../types/api';
-import { appendOlder, mergeHits, olderTargets, type AccountHits } from './searchMerge';
+import { appendOlder, mergeHits, olderTargets, wordsFirst, type AccountHits } from './searchMerge';
 
 /** Minute `n` the way a message writes it, and the way a cursor does. */
 const START = Date.parse('2026-12-01T09:00:00Z');
@@ -10,6 +10,7 @@ const cursor = (n: number) => new Date(START + n * 60_000).toISOString().replace
 
 function hit(id: string, minute: number, channelId = 'c1'): SearchHit {
   return {
+    exact: true,
     channel_id: channelId,
     card: null,
     message: {
@@ -47,6 +48,7 @@ function account(id: string, hits: SearchHit[], olderCursor: string | null = nul
     hits,
     channels: { c1: header('c1', `Algemeen ${id}`) },
     olderCursor,
+    alsoFound: [],
   };
 }
 
@@ -77,6 +79,11 @@ describe('mergeHits', () => {
     const card = { id: 'k1', track: 'todo' as const, completed: false };
     const [merged] = mergeHits([account('a', [{ ...hit('a1', 1, 'c404'), card }])]).hits;
     expect(merged).toMatchObject({ channelId: 'c404', channel: null, card });
+  });
+
+  it('says of each hit whether it holds the words as typed', () => {
+    const { hits } = mergeHits([account('a', [hit('a2', 2), { ...hit('a1', 1), exact: false }])]);
+    expect(hits.map((h) => h.exact)).toEqual([true, false]);
   });
 
   it('shows one server down to and including the hit its cursor names', () => {
@@ -121,6 +128,21 @@ describe('mergeHits', () => {
   });
 });
 
+describe('wordsFirst', () => {
+  const form = (id: string, minute: number) => ({ ...hit(id, minute), exact: false });
+
+  it('puts the hits with the words as typed first, each part newest first', () => {
+    const newestFirst = mergeHits([
+      account('a', [form('a9', 9), hit('a7', 7), form('a1', 1)]),
+      account('b', [hit('b8', 8), form('b5', 5), hit('b2', 2)]),
+    ]).hits;
+    expect(wordsFirst(newestFirst).map((h) => h.message.post_id)).toEqual([
+      'b8', 'a7', 'b2', 'a9', 'b5', 'a1',
+    ]);
+    expect(newestFirst[0].message.post_id).toBe('a9');
+  });
+});
+
 describe('olderTargets', () => {
   it('is nobody when every server is complete', () => {
     expect(olderTargets([])).toEqual([]);
@@ -145,6 +167,7 @@ describe('appendOlder', () => {
       hits: [hit('a7', 7), hit('a6', 6)],
       channels: {},
       older_cursor: cursor(6),
+      also_found: [],
     });
     expect(next.hits.map((h) => h.message.post_id)).toEqual(['a9', 'a8', 'a7', 'a6']);
     expect(next.olderCursor).toBe(cursor(6));
@@ -157,13 +180,14 @@ describe('appendOlder', () => {
       hits: [hit('a8', 8), hit('a7', 7), hit('a7', 7)],
       channels: {},
       older_cursor: null,
+      also_found: [],
     });
     expect(next.hits.map((h) => h.message.post_id)).toEqual(['a9', 'a8', 'a7']);
   });
 
   it('is complete after an empty last page', () => {
     const held = account('a', [hit('a9', 9)], cursor(9));
-    const next = appendOlder(held, { hits: [], channels: {}, older_cursor: null });
+    const next = appendOlder(held, { hits: [], channels: {}, older_cursor: null, also_found: [] });
     expect(next.hits).toEqual(held.hits);
     expect(next.olderCursor).toBeNull();
   });
@@ -173,6 +197,7 @@ describe('appendOlder', () => {
       hits: [],
       channels: { c1: header('c1', ''), c2: header('c2', ''), c3: header('c3', 'Één 🙂') },
       older_cursor: null,
+      also_found: [],
     });
     expect(next.channels.c1.display_name).toBe('Algemeen a');
     expect(next.channels.c2.display_name).toBe('');
@@ -181,6 +206,19 @@ describe('appendOlder', () => {
 
   it('keeps whatever else the account carries', () => {
     const held = { ...account('a', [], cursor(9)), status: 'done' };
-    expect(appendOlder(held, { hits: [], channels: {}, older_cursor: null }).status).toBe('done');
+    const page = { hits: [], channels: {}, older_cursor: null, also_found: [] };
+    expect(appendOlder(held, page).status).toBe('done');
+  });
+
+  it('adds the forms of the page behind those it has, each once', () => {
+    const held = { ...account('a', [], cursor(9)), alsoFound: ['afspraken', 'reünies'] };
+    const page = {
+      hits: [],
+      channels: {},
+      older_cursor: null,
+      also_found: ['afgesproken', 'afspraken'],
+    };
+    expect(appendOlder(held, page).alsoFound).toEqual(['afspraken', 'reünies', 'afgesproken']);
+    expect(held.alsoFound).toHaveLength(2);
   });
 });

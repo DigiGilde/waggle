@@ -7,6 +7,7 @@ that searching writes nothing in Mattermost.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -34,6 +35,7 @@ from waggle.models import AuditEvent, Card, ConnectedAccount, User
 from waggle.models.base import utcnow
 from waggle.models.card import CardTrack
 from waggle.services import mm_targets_service
+from waggle.word_forms import variants
 
 
 @pytest.fixture(autouse=True)
@@ -139,6 +141,8 @@ class FakeMM:
         self.calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
         # Answers in turn, and the last one repeats. An exception is raised.
         self.answers: list[Any] = [_page(_post(P1, 1_000), _post(P2, 2_000), _post(P3, 3_000))]
+        # When set, answers by what is asked and how, not in turn.
+        self.respond: Callable[[str, dict[str, Any]], Any] | None = None
         self.member_of = [C_OPEN, C_DM, C_GROUP, C_ARCHIVED]
         self.channels = [
             MMChannelBrief(
@@ -190,6 +194,8 @@ class FakeMM:
             ]
 
         async def search_posts(terms, **kwargs):
+            if self.respond is not None:
+                return self.respond(terms, kwargs)
             answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
             if isinstance(answer, Exception):
                 raise answer
@@ -260,8 +266,21 @@ def mm(monkeypatch) -> FakeMM:
 
 @pytest.fixture
 def search(logged_in_client, account):
+    """A search for the words as typed. "Other word forms" has the rest."""
+
     async def post(**body: Any) -> httpx.Response:
-        payload = {"account_id": str(account.id), "terms": "overleg", **body}
+        payload = {"account_id": str(account.id), "terms": "overleg", "exact_words": True, **body}
+        return await logged_in_client.post("/api/mm/search", json=payload)
+
+    return post
+
+
+@pytest.fixture
+def widened(logged_in_client, account):
+    """A search as the page sends it unless told otherwise: other forms too."""
+
+    async def post(**body: Any) -> httpx.Response:
+        payload = {"account_id": str(account.id), **body}
         return await logged_in_client.post("/api/mm/search", json=payload)
 
     return post
@@ -917,6 +936,498 @@ async def test_a_typed_day_filter_cannot_keep_the_client_asking(search, mm):
 
     assert body["hits"] == []
     assert body["older_cursor"] is None
+
+
+# ---------------------------------------------------------------------------
+# Other word forms
+# ---------------------------------------------------------------------------
+
+AS_TYPED = {"time_zone_offset": 0, "include_deleted_channels": True}
+ANY_OF = {**AS_TYPED, "is_or_search": True}
+HOUR = 3_600_000
+
+
+def _with_forms(word: str) -> str:
+    return " ".join([word, *variants(word)])
+
+
+def _said(pid: str, create_at: int, message: str, channel_id: str = C_OPEN) -> dict[str, Any]:
+    return _post(_id(pid), create_at, channel_id, message=message)
+
+
+def _full(prefix: str, create_at: int, message: str) -> list[dict[str, Any]]:
+    return [_said(f"{prefix}{i:03d}", create_at + i, message) for i in range(100)]
+
+
+def _answering(exact: Any = EMPTY, **forms: Any) -> Callable[[str, dict[str, Any]], Any]:
+    """The query as typed gets `exact`, the one for the forms of a word the
+    answer named after that word."""
+
+    def respond(terms: str, options: dict[str, Any]) -> Any:
+        answer = forms.get(terms.split()[0], EMPTY) if options.get("is_or_search") else exact
+        if isinstance(answer, Exception):
+            raise answer
+        return answer(terms) if callable(answer) else answer
+
+    return respond
+
+
+def _exact(body: dict[str, Any]) -> list[bool]:
+    return [h["exact"] for h in body["hits"]]
+
+
+def _at(moment: str) -> datetime:
+    return datetime.fromisoformat(moment)
+
+
+async def test_one_word_is_asked_once_with_its_forms_behind_it(widened, mm):
+    mm.answers = [
+        _page(
+            _said("p3", 3_000, "Twee extra Vergaderingen met de leverancier."),
+            _said("p2", 2_000, "De vergadering is verplaatst."),
+            _said("p1", 1_000, "Alle vergaderingen vervallen, ook het vergaderingje."),
+        )
+    ]
+
+    body = _ok(await widened(terms="vergadering"))
+
+    assert mm.queries == [_with_forms("vergadering")]
+    assert mm.queries[0].startswith("vergadering ")
+    assert "vergaderingen" in mm.queries[0].split()
+    assert mm.options == [ANY_OF]
+    assert _ids(body) == [_id("p3"), _id("p2"), _id("p1")]
+    assert _exact(body) == [False, True, False]
+    assert body["also_found"] == ["vergaderingen", "vergaderingje"]
+    assert body["older_cursor"] is None
+
+
+async def test_exact_words_sends_the_search_as_typed(search, mm):
+    mm.answers = [_page(_said("p1", 1_000, "Alle vergaderingen vervallen."))]
+
+    body = _ok(await search(terms="vergadering", exact_words=True))
+
+    assert mm.queries == ["vergadering"]
+    assert mm.options == [AS_TYPED]
+    assert _exact(body) == [True]
+    assert body["also_found"] == []
+
+
+@pytest.mark.parametrize(
+    ("body", "query"),
+    [
+        ({"terms": '"vergadering"'}, '"vergadering"'),
+        ({"terms": '"de vergadering" "van morgen"'}, '"de vergadering" "van morgen"'),
+        ({"terms": "vergader*"}, "vergader*"),
+        ({"terms": "vergadering #zomer"}, "vergadering #zomer"),
+        ({"terms": "vergadering @sam"}, "vergadering @sam"),
+        ({"terms": "vergadering woo-verzoek"}, "vergadering woo-verzoek"),
+        ({"terms": 'vergadering -"zaal 3"'}, 'vergadering -"zaal 3"'),
+        ({"terms": "vergadering -in:ontw"}, f"vergadering -in:{C_OPEN}"),
+        ({"terms": "vergadering -from:sam"}, "vergadering -from:sam"),
+        ({"terms": "in: vergadering"}, "in: vergadering"),
+        # Too short or too common to have forms.
+        ({"terms": "de op 3"}, "de op 3"),
+        ({"terms": "", "only_mine": True}, "from:ik"),
+        ({"terms": "from:sam"}, "from:sam"),
+    ],
+)
+async def test_a_search_that_cannot_be_widened_goes_as_typed(widened, mm, body, query):
+    mm.answers = [_page(_said("p1", 1_000, "Alle vergaderingen vervallen."))]
+
+    answer = _ok(await widened(**body))
+
+    assert mm.queries == [query]
+    assert mm.options == [AS_TYPED]
+    assert _exact(answer) == [True]
+    assert answer["also_found"] == []
+
+
+@pytest.mark.parametrize(
+    ("body", "behind"),
+    [
+        ({"terms": "from:noor vergadering"}, " from:noor"),
+        (
+            {"terms": "vergadering after:2025-01-01", "from_user_ids": [SAM]},
+            " after:2025-01-01 from:sam",
+        ),
+        ({"terms": "in:ontw Vergadering"}, f" in:{C_OPEN}"),
+        ({"terms": "vergadering from:noor", "only_mine": True}, " from:ik"),
+        ({"terms": "vergadering on:2025-06-03 in:", **_JANUARY}, f" {_IN_JANUARY}"),
+        ({"terms": "vergadering in:"}, ""),
+        ({"terms": "vergadering", "channel_ids": [C_DM, C_OPEN]}, f" in:{C_DM} in:{C_OPEN}"),
+    ],
+)
+async def test_flags_and_filters_follow_the_forms(widened, mm, body, behind):
+    """A flag restricts a query for any of its words as it does one for all."""
+    _ok(await widened(**body))
+
+    word = "Vergadering" if "Vergadering" in body["terms"] else "vergadering"
+    assert mm.queries == [f"{_with_forms(word)}{behind}"]
+    assert mm.options == [ANY_OF]
+
+
+async def test_the_query_as_typed_leaves_out_a_flag_without_a_value_on_the_first_page_too(
+    widened, mm
+):
+    """Mattermost reads a last flag without a value as a word the message has
+    to hold, and the plan does not know that word."""
+    both = _said("e", 5_000, "De notaris maakt een afspraak.")
+    mm.respond = _answering(exact=_page(both), afspraak=_page(both), notaris=_page(both))
+
+    _ok(await widened(terms="notaris afspraak ext:"))
+
+    assert mm.queries[0] == "notaris afspraak"
+
+
+async def test_several_words_are_asked_as_typed_and_each_with_its_forms(widened, mm):
+    both = _said("e", 5_000, "De notaris maakt een afspraak.")
+    forms = _said("f", 6_000, "Twee notarissen maken Afspraken.")
+    mm.respond = _answering(
+        exact=_page(both),
+        afspraak=_page(_said("a", 7_000, "Afspraken genoeg."), forms, both),
+        notaris=_page(forms, both, _said("n", 4_000, "De notarissen bellen terug.")),
+    )
+
+    body = _ok(await widened(terms="notaris afspraak"))
+
+    # The longer word first: it is rarer, so its answer reaches further back.
+    assert mm.queries == ["notaris afspraak", _with_forms("afspraak"), _with_forms("notaris")]
+    assert mm.options == [AS_TYPED, ANY_OF, ANY_OF]
+    assert _ids(body) == [_id("f"), _id("e")]
+    assert _exact(body) == [False, True]
+    assert body["also_found"] == ["notarissen", "afspraken"]
+    assert body["older_cursor"] is None
+    assert mm.names().count("get_users_by_ids") == 1
+
+
+async def test_the_filters_follow_every_query(widened, mm):
+    _ok(await widened(terms="notaris from:noor afspraak in:ontw", date_to="2025-01-31"))
+
+    behind = f"from:noor in:{C_OPEN} before:2025-02-01"
+    assert mm.queries == [
+        f"notaris from:noor afspraak in:{C_OPEN} before:2025-02-01",
+        f"{_with_forms('afspraak')} {behind}",
+        f"{_with_forms('notaris')} {behind}",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("terms", "kept"),
+    [
+        ("vergadering -zaal", ["year", "free"]),
+        ('vergadering "zaal 3"', ["three"]),
+        ("vergadering 2025", ["year"]),
+    ],
+)
+async def test_a_hit_only_the_forms_brought_has_to_pass_the_whole_search(widened, mm, terms, kept):
+    mm.respond = _answering(
+        vergadering=_page(
+            _said("three", 4_000, "De vergaderingen zijn in zaal 3."),
+            _said("room", 3_000, "De vergaderingen zijn in de zaal."),
+            _said("year", 2_000, "Alle vergaderingen van 2025."),
+            _said("free", 1_000, "De vergaderingen vervallen."),
+        )
+    )
+
+    body = _ok(await widened(terms=terms))
+
+    assert mm.queries == [terms, _with_forms("vergadering")]
+    assert _ids(body) == [_id(pid) for pid in kept]
+    assert _exact(body) == [False] * len(kept)
+
+
+async def test_at_most_three_words_are_asked_with_their_forms(widened, mm):
+    _ok(await widened(terms="zaal notaris tafel vergadering afspraak"))
+
+    assert [q.split()[0] for q in mm.queries[1:]] == ["vergadering", "afspraak", "notaris"]
+    assert mm.queries[0] == "zaal notaris tafel vergadering afspraak"
+    assert mm.options == [AS_TYPED, ANY_OF, ANY_OF, ANY_OF]
+
+
+async def test_a_dropped_hit_names_no_form(widened, mm):
+    mm.answers = [
+        _page(
+            _said("p2", 2_000, "Het vergaderingje van gisteren.", C_FOREIGN),
+            _said("p1", 1_000, "Alle vergaderingen vervallen."),
+        )
+    ]
+
+    assert _ok(await widened(terms="vergadering"))["also_found"] == ["vergaderingen"]
+
+
+async def test_the_cursor_is_the_newer_of_what_the_words_and_their_forms_reach(widened, mm):
+    """Forms of a common word fill an answer sooner than the search as typed.
+    What that one found further back waits for the next page."""
+    january, february, march = _ms(2025, 1, 10), _ms(2025, 2, 10), _ms(2025, 3, 10)
+    mm.respond = _answering(
+        exact=_page(*_full("e", january, "De notaris maakt een afspraak.")),
+        afspraak=_page(*_full("a", march, "Twee notarissen maken afspraken.")),
+        notaris=_page(*_full("n", february, "Twee notarissen maken afspraken.")),
+    )
+
+    body = _ok(await widened(terms="notaris afspraak"))
+
+    assert body["older_cursor"] == "2025-02-10T00:00:00Z"
+    assert len(body["hits"]) == 200
+    assert min(_at(h["message"]["posted_at"]) for h in body["hits"]) == _at(body["older_cursor"])
+    assert not any(pid.startswith("e") for pid in _ids(body))
+
+
+async def test_a_form_query_that_is_not_full_makes_the_forms_complete(widened, mm):
+    old = _said("old", 1_000, "Twee notarissen maken afspraken.")
+    mm.respond = _answering(
+        exact=_page(_said("e", 2_000, "De notaris maakt een afspraak.")),
+        afspraak=_page(*_full("a", _ms(2025, 3, 10), "Twee notarissen maken afspraken.")),
+        notaris=_page(old),
+    )
+
+    body = _ok(await widened(terms="notaris afspraak"))
+
+    assert body["older_cursor"] is None
+    assert _ids(body)[-2:] == [_id("e"), _id("old")]
+    assert len(body["hits"]) == 102
+
+
+async def test_a_full_answer_of_one_word_may_have_more(widened, mm):
+    mm.answers = [_page(*_full("v", _ms(2025, 5, 10, 12), "Alle vergaderingen vervallen."))]
+
+    body = _ok(await widened(terms="vergadering"))
+
+    assert body["older_cursor"] == "2025-05-10T12:00:00Z"
+    assert len(body["hits"]) == 100
+
+
+async def test_older_hits_of_one_word_are_asked_with_its_forms(widened, mm):
+    held = _ms(2025, 5, 10, 12)
+    mm.answers = [
+        _page(
+            _said("p3", held + 1, "De vergadering."),
+            _said("p2", held, "De vergadering."),
+            _said("p1", held - 1, "Alle vergaderingen vervallen."),
+        )
+    ]
+
+    body = _ok(await widened(terms="vergadering", older_than="2025-05-10T12:00:00Z"))
+
+    assert mm.queries == [f"{_with_forms('vergadering')} before:2025-05-11"]
+    assert mm.options == [ANY_OF]
+    assert _ids(body) == [_id("p1")]
+    assert body["also_found"] == ["vergaderingen"]
+    assert body["skipped_rest_of_day"] is False
+
+
+async def test_older_hits_are_asked_of_every_query(widened, mm):
+    held = _ms(2025, 5, 10, 12)
+    newer = _said("new", held, "Twee notarissen maken afspraken.")
+    both = _said("e", held - 1, "De notaris maakt een afspraak.")
+    forms = _said("f", held - 2, "Twee notarissen maken afspraken.")
+    mm.respond = _answering(
+        exact=_page(both), afspraak=_page(newer, both, forms), notaris=_page(newer, both, forms)
+    )
+
+    body = _ok(
+        await widened(
+            terms="notaris afspraak", older_than="2025-05-10T12:00:00Z", date_to="2025-05-20"
+        )
+    )
+
+    assert mm.queries == [
+        "notaris afspraak before:2025-05-11",
+        f"{_with_forms('afspraak')} before:2025-05-11",
+        f"{_with_forms('notaris')} before:2025-05-11",
+    ]
+    assert _ids(body) == [_id("e"), _id("f")]
+    assert _exact(body) == [True, False]
+    assert body["older_cursor"] is None
+    assert body["skipped_rest_of_day"] is False
+
+
+async def test_a_day_one_of_the_queries_cannot_get_past_is_skipped(widened, mm):
+    held = _ms(2025, 5, 10, 12)
+    crowded = _page(*_full("c", held, "Afspraken, afspraken."))
+    before = _said("f", _ms(2025, 5, 9, 9), "Twee notarissen maken afspraken.")
+    mm.respond = _answering(
+        exact=_page(_said("e", held - 1, "De notaris maakt een afspraak.")),
+        afspraak=lambda terms: crowded if terms.endswith("before:2025-05-11") else _page(before),
+        notaris=_page(before),
+    )
+
+    body = _ok(await widened(terms="notaris afspraak", older_than="2025-05-10T12:00:00Z"))
+
+    # Each query at most twice.
+    assert mm.queries == [
+        "notaris afspraak before:2025-05-11",
+        f"{_with_forms('afspraak')} before:2025-05-11",
+        f"{_with_forms('afspraak')} before:2025-05-10",
+        f"{_with_forms('notaris')} before:2025-05-11",
+    ]
+    assert _ids(body) == [_id("e"), _id("f")]
+    assert body["skipped_rest_of_day"] is True
+    assert body["older_cursor"] is None
+
+
+async def test_a_typed_day_filter_cannot_keep_the_client_asking_for_forms(widened, mm):
+    mm.answers = [_page(*_full("v", _ms(2025, 5, 10, 12), "Alle vergaderingen vervallen."))]
+
+    body = _ok(await widened(terms="vergadering on:2025-05-10", older_than="2025-05-10T12:00:00Z"))
+
+    assert body["hits"] == []
+    assert body["older_cursor"] is None
+
+
+def _mattermost_over(corpus: list[dict[str, Any]]) -> Callable[[str, dict[str, Any]], Any]:
+    """Mattermost's search as far as paging needs it: whole words, all of them
+    or any, `before:` a day, the newest hundred."""
+
+    def respond(terms: str, options: dict[str, Any]) -> Any:
+        pieces = terms.split()
+        words = [piece for piece in pieces if ":" not in piece]
+        days = [piece.partition(":")[2] for piece in pieces if piece.startswith("before:")]
+        limit = _ms(*map(int, days[-1].split("-"))) if days else None
+        combine = any if options.get("is_or_search") else all
+        hits = [
+            post
+            for post in corpus
+            if (limit is None or post["create_at"] < limit)
+            and combine(word in post["message"].split() for word in words)
+        ]
+        return _page(*sorted(hits, key=lambda post: -post["create_at"])[:100])
+
+    return respond
+
+
+_KINDS = (
+    "notaris afspraak",
+    "afspraken gemaakt",
+    "niets",
+    "notarissen afspraken",
+    "afspraak staat",
+    "afspraken staan",
+    "de notaris belt",
+    "een afspraakje",
+    "niets",
+    "afspraken en notarissen",
+    "afspraak verzet",
+    "notarissen bellen",
+)
+
+
+@pytest.mark.parametrize(
+    ("terms", "matching", "as_typed"),
+    [
+        ("notaris afspraak", {0, 3, 9}, {0}),
+        ("notaris", {0, 3, 6, 9, 11}, {0, 6}),
+        ('notaris -bellen "notarissen afspraken"', {3}, set()),
+    ],
+)
+async def test_paging_on_neither_skips_nor_repeats_a_hit(widened, mm, terms, matching, as_typed):
+    """An hour apart, so no day holds more hits than one answer."""
+    corpus = [
+        _said(f"k{i:04d}", _ms(2025, 1, 1) + i * HOUR, _KINDS[i % len(_KINDS)]) for i in range(1200)
+    ]
+    mm.respond = _mattermost_over(corpus)
+    expected = [p for i, p in enumerate(corpus) if i % len(_KINDS) in matching][::-1]
+
+    seen: list[dict[str, Any]] = []
+    cursor = None
+    for _ in range(20):
+        body = _ok(await widened(terms=terms, older_than=cursor))
+        times = [_at(h["message"]["posted_at"]) for h in body["hits"]]
+        cursor = body["older_cursor"]
+        assert body["skipped_rest_of_day"] is False
+        if cursor is None:
+            seen += body["hits"]
+            break
+        # Nothing older than the cursor, and each page gets somewhere.
+        assert times
+        assert min(times) >= _at(cursor)
+        seen += body["hits"]
+    else:
+        pytest.fail("the cursor never ended")
+
+    assert [h["message"]["post_id"] for h in seen] == [p["id"] for p in expected]
+    typed = {p["id"] for i, p in enumerate(corpus) if i % len(_KINDS) in as_typed}
+    assert {h["message"]["post_id"] for h in seen if h["exact"]} == typed
+
+
+async def test_every_query_empty_asks_the_control_question_once(widened, mm, monkeypatch):
+    monkeypatch.setattr(mm_search, "utcnow", lambda: datetime(2024, 12, 31, 12, tzinfo=UTC))
+    mm.answers = [EMPTY, EMPTY, EMPTY, _page(_post(P1, 1_000))]
+
+    body = _ok(await widened(terms="notaris afspraak"))
+
+    assert body["search_unavailable"] is False
+    assert mm.queries == [
+        "notaris afspraak",
+        _with_forms("afspraak"),
+        _with_forms("notaris"),
+        "before:2025-01-01",
+    ]
+    assert mm.options[3] == AS_TYPED
+
+
+async def test_a_server_that_finds_no_form_either_is_reported(widened, mm):
+    mm.answers = [EMPTY]
+
+    assert _ok(await widened(terms="notaris afspraak"))["search_unavailable"] is True
+    assert _ok(await widened(terms="vergadering"))["search_unavailable"] is True
+    assert len(mm.queries) == 4 + 2
+
+
+async def test_a_form_that_found_something_shows_search_works(widened, mm):
+    mm.respond = _answering(notaris=_page(_said("n", 1_000, "De notarissen bellen terug.")))
+
+    body = _ok(await widened(terms="notaris afspraak"))
+
+    assert body["hits"] == []
+    assert body["search_unavailable"] is False
+    assert len(mm.queries) == 3
+    mm.respond = None
+    mm.answers = [EMPTY]
+    assert _ok(await widened(terms="vergadering"))["search_unavailable"] is False
+    assert len(mm.queries) == 4
+
+
+async def test_the_dev_mock_finds_the_forms_the_page_shows(widened, dev_mm_mock):
+    """The preview and the e2e suite search the dev mock's corpus."""
+    from devtools.mattermost_dev import reset_dev_mock_state
+
+    reset_dev_mock_state()
+    apart = "We plannen twee extra vergaderingen met de leverancier."
+    typed = "De vergadering is verplaatst naar zaal 3."
+
+    body = _ok(await widened(terms="vergadering"))
+
+    assert [h["message"]["message"] for h in body["hits"]] == [apart, typed]
+    assert _exact(body) == [False, True]
+    assert body["also_found"] == ["vergaderingen"]
+    exactly = _ok(await widened(terms="vergadering", exact_words=True))
+    assert [h["message"]["message"] for h in exactly["hits"]] == [typed]
+    assert exactly["also_found"] == []
+    several = _ok(await widened(terms="nachtegaal zingt -zachte"))
+    assert [(h["message"]["message"], h["exact"]) for h in several["hits"]] == [
+        ("De nachtegaal zingt hard vandaag.", True),
+        ("De nachtegaal zong in november.", False),
+    ]
+    assert several["also_found"] == ["zong"]
+
+
+@pytest.mark.parametrize("failing", ["exact", "afspraak", "notaris"])
+async def test_neither_the_words_nor_their_forms_leave_through_a_failure(
+    widened, mm, monkeypatch, caplog, failing
+):
+    said = "notaris afspraak notarissen afspraken"
+    mm.respond = _answering(**{failing: httpx.ConnectError(said)})
+    cap = CapturingLogger()
+    monkeypatch.setattr(mm_search, "log", cap)
+
+    r = await widened(terms="notaris afspraak")
+
+    assert r.status_code == 502
+    assert r.json()["detail"] == "Mattermost gaf een fout terug (ConnectError)."
+    assert len(mm.queries) == 3
+    written = f"{r.text} {cap.calls} {caplog.text}".lower()
+    assert not any(word in written for word in ("notaris", "afspra"))
 
 
 # ---------------------------------------------------------------------------

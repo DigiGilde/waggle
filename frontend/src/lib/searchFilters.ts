@@ -43,6 +43,8 @@ export interface SearchFilters {
   dateFrom: string | null;
   dateTo: string | null;
   includeArchived: boolean;
+  /** Without the other Dutch forms of the words. */
+  exactWords: boolean;
 }
 
 /** The endpoint takes no more of either per search. */
@@ -56,6 +58,7 @@ export const EMPTY_FILTERS: Readonly<SearchFilters> = Object.freeze({
   dateFrom: null,
   dateTo: null,
   includeArchived: true,
+  exactWords: false,
 });
 
 /** Enough to search on without a word. */
@@ -123,6 +126,7 @@ export function sameFilters(a: SearchFilters, b: SearchFilters): boolean {
     a.dateFrom === b.dateFrom &&
     a.dateTo === b.dateTo &&
     a.includeArchived === b.includeArchived &&
+    a.exactWords === b.exactWords &&
     picks(a) === picks(b)
   );
 }
@@ -161,6 +165,7 @@ export function filterTokens(f: SearchFilters): FilterToken[] {
     : periodLabel(f.dateFrom, f.dateTo);
   if (period) tokens.push({ key: 'period', label: period });
   if (!f.includeArchived) tokens.push({ key: 'archived', label: 'Zonder gearchiveerde kanalen' });
+  if (f.exactWords) tokens.push({ key: 'exact', label: 'Precies wat ik typ' });
   return tokens;
 }
 
@@ -168,6 +173,7 @@ export function withoutToken(f: SearchFilters, key: string): SearchFilters {
   if (key === 'mine') return { ...f, onlyMine: false };
   if (key === 'period') return { ...f, period: null, dateFrom: null, dateTo: null };
   if (key === 'archived') return { ...f, includeArchived: true };
+  if (key === 'exact') return { ...f, exactWords: false };
   return {
     ...f,
     people: f.people.filter((p) => `person:${p.accountId}:${p.userId}` !== key),
@@ -183,6 +189,7 @@ export interface AccountFilters {
   date_from: string | null;
   date_to: string | null;
   include_archived: boolean;
+  exact_words: boolean;
 }
 
 /**
@@ -202,5 +209,6 @@ export function accountFilters(f: SearchFilters, accountId: string): AccountFilt
     date_from: f.dateFrom,
     date_to: f.dateTo,
     include_archived: f.includeArchived,
+    exact_words: f.exactWords,
   };
 }

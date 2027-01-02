@@ -554,9 +554,20 @@ server, archived channels included unless you leave them out.
   team only, and this search covers all of them. When a search finds nothing,
   a second query without your words can follow, to tell "no hits" from a server
   that finds nothing at all.
-- **What comes back**: at most 100 messages per request, shaped like the
-  channel page's, with the name of each channel and the card you already have
-  for a message. Older hits are a new request that searches further back.
+- **Other word forms**: unless "Zoek precies wat ik typ" is on, Waggle adds the
+  other Dutch forms of each typed word (a plural, a conjugation, a missing
+  accent). It makes them itself, by rule (`backend/waggle/word_forms.py`):
+  there is no dictionary service and nothing leaves Waggle for it. The forms go
+  to Mattermost as extra search words, any of which may match. One search then
+  costs Mattermost up to four queries where it was one: the words as typed, and
+  one for each of at most three words with its forms. For older hits each can
+  be asked twice, so eight at most, and the control query stays one. With
+  several words, whether a hit that only the forms brought matches the whole
+  search is decided in Waggle, in memory, on the messages Mattermost returned.
+- **What comes back**: at most 100 messages for each query Mattermost is
+  asked, shaped like the channel page's, with the name of each channel and the
+  card you already have for a message. Older hits are a new request that
+  searches further back.
 - **Membership**: a channel you filter on is checked against your memberships
   before the search, and answers 404 when you are not in it. The answer is
   filtered again: a hit in a channel you are not a member of, or one that is
@@ -566,7 +577,8 @@ server, archived channels included unless you leave them out.
   account, not what was searched. The browser holds the words and the hits in
   the page's memory only.
 - **The words are never logged**: they travel in a request body, and a failed
-  search surfaces as an error of our own that does not show the request.
+  search surfaces as an error of our own that does not show the request. The
+  same holds for the forms made from them.
 - **Not in the audit trail**: without the words a row would say little, and it
   would record per employee when they search. Opening a channel shows the same
   messages and leaves no row either.
@@ -590,10 +602,13 @@ A search goes further than that. The server's ordinary audit log, also off by
 default, can record each search with the search terms in it (`searchPosts` in
 `api4/post.go` and `SearchParameter.Auditable` in `model/post.go`, v12.2.1). So
 what Waggle keeps out of its own logs can still be in Mattermost's, as it would
-be for a search in Mattermost's own app.
+be for a search in Mattermost's own app. The word forms Waggle adds are search
+terms like any other there: they stand in that log under your name, in as many
+records as Waggle made queries.
 
 Source: `backend/waggle/api/mm_context.py`, `backend/waggle/api/mm_thread.py`,
-`backend/waggle/api/mm_channels.py`, `backend/waggle/api/mm_search.py` and
+`backend/waggle/api/mm_channels.py`, `backend/waggle/api/mm_search.py`,
+`backend/waggle/search_widening.py` and
 `_assert_post_in_card_channel` in `backend/waggle/api/reactions.py`.
 
 ## Response caching, browser storage and access logs

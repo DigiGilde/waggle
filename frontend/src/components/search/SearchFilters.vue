@@ -509,6 +509,15 @@ function onSheetClose() {
               :checked="draft.includeArchived || undefined"
               @change="patch({ includeArchived: $event.detail.checked })"
             />
+
+            <!-- No label on the form-field: nldd-switch-field renders its own. -->
+            <nldd-form-field help-text="Zonder andere woordvormen, zoals meervoud en vervoegingen.">
+              <nldd-switch-field
+                label="Zoek precies wat ik typ"
+                :checked="draft.exactWords || undefined"
+                @change="patch({ exactWords: $event.detail.checked })"
+              />
+            </nldd-form-field>
           </nldd-container>
         </nldd-simple-section>
         <nldd-container

@@ -41,6 +41,9 @@ const {
   submitted,
   accounts,
   hits,
+  bestFirst,
+  hasBothKinds,
+  alsoFound,
   isLoading,
   isLoadingOlder,
   canLoadOlder,
@@ -357,16 +360,17 @@ async function showOlder(): Promise<void> {
   if (isLoadingOlder.value) return;
   olderBroughtNothing.value = false;
   const query = submitted.value;
-  const before = hits.value.length;
+  const before = new Set(hits.value.map(hitKey));
   await loadOlder();
   olderBroughtNothing.value =
     submitted.value === query &&
-    hits.value.length === before &&
+    hits.value.length === before.size &&
     canLoadOlder.value &&
     olderFailures.value.length === 0;
   await nextTick();
   if (!focusIsOnOlderButton()) return;
-  const brought = hitList.value?.querySelectorAll<HTMLElement>(':scope > li')[before];
+  const firstNew = hits.value.findIndex((hit) => !before.has(hitKey(hit)));
+  const brought = hitList.value?.querySelectorAll<HTMLElement>(':scope > li')[firstNew];
   if (brought) brought.focus();
   else if (!canLoadOlder.value) {
     // No end line while a server or part of a day is missing.
@@ -492,7 +496,10 @@ onMounted(() => {
           {{ tokens.length > 0
             ? 'Je zoekt binnen de filters hierboven.'
             : 'Je zoekt in alle kanalen en gesprekken waar je lid van bent. Je notities, concepten en niet verzonden berichten in Waggle doen ook mee.' }}
-          Mattermost zoekt op hele woorden. Zo zoek je preciezer:
+          {{ filters.exactWords
+            ? 'Mattermost zoekt op hele woorden.'
+            : 'In Mattermost-berichten vind je ook andere vormen van een woord, zoals "vergaderingen" bij "vergadering".' }}
+          Zo zoek je preciezer:
         </p>
         <ul>
           <li><code>"exacte zin"</code> vindt precies die woorden achter elkaar.</li>
@@ -527,6 +534,15 @@ onMounted(() => {
           text="Zoeken..."
         />
         <template v-else>
+          <nldd-text
+            v-if="alsoFound.length > 0"
+            size="sm"
+            color="secondary"
+            data-testid="search-also-found"
+          >
+            <p>Ook gevonden op: {{ alsoFound.join(', ') }}.</p>
+          </nldd-text>
+
           <nldd-banner
             v-if="allFailed"
             variant="critical"
@@ -593,6 +609,13 @@ onMounted(() => {
             data-testid="search-rest-of-day"
           />
 
+          <nldd-switch-field
+            v-if="hasBothKinds"
+            label="Beste eerst"
+            :checked="bestFirst || undefined"
+            @change="bestFirst = $event.detail.checked"
+          />
+
           <ul
             v-if="hits.length > 0"
             ref="hitList"
@@ -614,7 +637,7 @@ onMounted(() => {
           <nldd-inline-dialog
             v-else-if="showNoHits"
             text="Geen berichten gevonden"
-            supporting-text="Mattermost zoekt op hele woorden: &quot;notaris&quot; vindt &quot;notarissen&quot; niet. Met notar* vind je elk woord dat zo begint."
+            supporting-text="Mattermost zoekt op hele woorden. Met notar* vind je elk woord dat zo begint."
             data-testid="search-no-hits"
           />
           <nldd-text

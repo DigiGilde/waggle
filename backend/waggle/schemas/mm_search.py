@@ -50,6 +50,8 @@ class SearchRequest(BaseModel):
     )
     # The `older_cursor` of the answer before this one.
     older_than: SearchMoment | None = None
+    # Only the words as typed, without their other Dutch forms.
+    exact_words: bool = False
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -79,6 +81,9 @@ class SearchHit(BaseModel):
     message: ThreadMessage
     # The card the caller already has for this message.
     card: SearchHitCard | None
+    # Every typed word stands in the message as typed, not only as another
+    # form. One Mattermost ignores does not count, unless it is the only word.
+    exact: bool
 
 
 class SearchResponse(BaseModel):
@@ -95,4 +100,6 @@ class SearchResponse(BaseModel):
     # The day of `older_than` holds more hits than one answer carries: the rest
     # of that day is missing, and `hits` starts at the day before.
     skipped_rest_of_day: bool
+    # The other forms of the typed words that `hits` were found on, most hits first.
+    also_found: list[str]
     current_user: ThreadReactor
