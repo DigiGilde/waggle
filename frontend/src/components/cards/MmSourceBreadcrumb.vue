@@ -197,10 +197,10 @@ const levelsMounted = ref(false);
 .channel {
   display: inline-block;
   max-width: 16rem;
-  overflow: hidden;
+  /* Not hidden: that puts the baseline at the bottom of the box. */
+  overflow: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
-  vertical-align: bottom;
 }
 
 /* Desktop: full trail inline; the collapse affordance is hidden. */

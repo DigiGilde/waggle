@@ -145,8 +145,9 @@ defineExpose({
    outside the first. This only positions and spaces them. */
 .wg-message-actions {
   position: absolute;
-  top: var(--primitives-space-4);
-  right: var(--primitives-space-4);
+  /* On the author line, and with its last button at the edge of the message. */
+  top: var(--primitives-space-6);
+  right: -1px;
   display: flex;
   align-items: center;
   gap: var(--primitives-space-4);
@@ -185,8 +186,8 @@ defineExpose({
      author line; MessageItem keeps the line clear of it. */
   .wg-message-actions-extra {
     position: absolute;
-    top: var(--primitives-space-4);
-    right: var(--primitives-space-4);
+    top: var(--primitives-space-6);
+    right: -1px;
   }
 }
 
