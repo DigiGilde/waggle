@@ -199,6 +199,17 @@ describe('@-mention', () => {
     expect(t.emptyText?.('zzz')).toBe('Geen personen in dit kanaal gevonden');
   });
 
+  it('closes without a word once the sentence goes on after the name', async () => {
+    expect(mentionList(async () => []).emptyText?.('sam komt')).toBeNull();
+    expect(mentionList(async () => [], 'acc1', 'Kies eerst een kanaal bij Aan').emptyText?.('sam komt')).toBeNull();
+
+    const failing = mentionList(async () => {
+      throw new Error('502');
+    });
+    await rows(failing, 'sam komt');
+    expect(failing.emptyText?.('sam komt')).toBeNull();
+  });
+
   it('puts the hint first, typed query or not', () => {
     const hint = 'Kies eerst een kanaal bij Aan';
     const t = mentionList(async () => [], 'acc1', hint);

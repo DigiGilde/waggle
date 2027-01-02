@@ -168,6 +168,8 @@ export function composerTypeaheads(options: ComposerTypeaheadOptions): Typeahead
         );
       },
       emptyText: (query) => {
+        // Past a space it is a full name or the sentence going on; only a match tells.
+        if (query.includes(' ')) return null;
         if (mentionUnavailableHint) return mentionUnavailableHint;
         if (people.failed(query)) return 'Personen konden niet worden geladen';
         return query
