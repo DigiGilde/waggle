@@ -137,6 +137,32 @@ describe('ReactionBar', () => {
     expect(wrapper.find('[aria-label="thumbsup 2"]').exists()).toBe(true);
   });
 
+  it('hands out its new groups on a change and again on a rollback, not on new props', async () => {
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: async () => ({ detail: 'boom' }),
+    });
+    const wrapper = mountBar({
+      target: { kind: 'card', cardId: 'c-1' } as const,
+      postId: 'p-1',
+      reactions: [{ emoji: 'thumbsup', count: 2, mine: false }],
+    });
+    const counts = () =>
+      (wrapper.emitted('reactionsChange') ?? []).map(([groups]) =>
+        (groups as { emoji: string; count: number; mine: boolean }[]).map((g) => [g.emoji, g.count, g.mine]),
+      );
+    expect(counts()).toEqual([]);
+
+    await wrapper.find('[aria-label="thumbsup 2"]').trigger('click');
+    expect(counts()).toEqual([[['thumbsup', 3, true]]]);
+    await vi.waitFor(() => expect(counts()).toHaveLength(2));
+    expect(counts()[1]).toEqual([['thumbsup', 2, false]]);
+
+    await wrapper.setProps({ reactions: [{ emoji: 'tada', count: 1, mine: false }] });
+    expect(counts()).toHaveLength(2);
+  });
+
   const withReactors = {
     target: { kind: 'card', cardId: 'c-1' } as const,
     postId: 'p-1',
@@ -464,6 +490,46 @@ describe('ReactionBar', () => {
       expect(wrapper.find('[role="tabpanel"]').exists()).toBe(false);
       expect(listed(wrapper)).toEqual(['Jij', 'Noor Visser']);
       expect(wrapper.find('[aria-label="tada 2"]').attributes('aria-describedby')).toBe(popover.attributes('id'));
+      wrapper.unmount();
+    });
+  });
+
+  describe('read only, as in an archived channel', () => {
+    it('still shows who reacted, and takes no reaction', async () => {
+      const wrapper = mountBar({ ...withReactors, readOnly: true });
+      const badge = wrapper.find('[aria-label="tada 2"]');
+      expect(badge.attributes('aria-disabled')).toBe('true');
+      expect(badge.attributes('disabled')).toBeUndefined();
+
+      await badge.trigger('click');
+      expect(fetch).not.toHaveBeenCalled();
+      expect(wrapper.find('[aria-label="tada 2"]').attributes('aria-pressed')).toBe('true');
+
+      await badge.trigger('mouseenter');
+      await nextTick();
+      expect(wrapper.find('[role="tooltip"]').exists()).toBe(true);
+      wrapper.unmount();
+    });
+
+    it('offers no control to add one, nor a way around it', async () => {
+      const wrapper = mountBar({
+        target: { kind: 'card', cardId: 'c-1' } as const,
+        postId: 'p-1',
+        reactions: [],
+        readOnly: true,
+      });
+      expect(wrapper.find('[aria-label="Voeg reactie toe"]').exists()).toBe(false);
+
+      (wrapper.vm as unknown as { toggle: (emoji: string) => void }).toggle('rocket');
+      await nextTick();
+      expect(fetch).not.toHaveBeenCalled();
+      expect(wrapper.find('[data-emoji]').exists()).toBe(false);
+    });
+
+    it('is not how a reaction bar starts', () => {
+      const wrapper = mountBar(withReactors);
+      expect(wrapper.find('[aria-label="tada 2"]').attributes('aria-disabled')).toBeUndefined();
+      expect(wrapper.find('[aria-label="Voeg reactie toe"]').exists()).toBe(true);
       wrapper.unmount();
     });
   });

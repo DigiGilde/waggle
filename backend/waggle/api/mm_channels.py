@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from typing import Annotated, Any
+from typing import Annotated, Any, NamedTuple
 
 import httpx
 import structlog
@@ -107,11 +107,12 @@ async def _header(
 ) -> dict[str, Any]:
     """Name, kind and team of a channel the caller is a member of.
 
-    A membership can outlive what Mattermost will describe (an archived
-    channel, a deleted team), so every part that will not resolve stays empty.
+    A membership can outlive what Mattermost will describe (a deleted team),
+    so every part that will not resolve stays empty.
     A lookup that fails outright raises.
     """
-    resolved = (await client.get_channels_with_team_names([channel_id])).get(channel_id)
+    described = await client.get_channels_with_team_names([channel_id], include_archived=True)
+    resolved = described.get(channel_id)
     if resolved is None:
         return _blank_header(channel_id)
     channel, team_display_name = resolved
@@ -135,7 +136,88 @@ async def _header(
         "team_id": channel.team_id or None,
         "team_display_name": team_display_name or None,
         "team_name": team_slug or None,
+        "archived": channel.archived,
     }
+
+
+class _Window(NamedTuple):
+    posts: list[tuple[str, dict[str, Any]]]
+    has_earlier: bool
+    has_later: bool
+    anchor_post_id: str | None = None
+
+
+async def _post_in_channel(
+    client: MattermostClient, channel_id: str, post_id: str
+) -> dict[str, Any]:
+    """404 for every reason a post cannot be shown here, so the answer never
+    tells that it exists in a channel the caller did not name."""
+    try:
+        post = await client.get_post(post_id)
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code != 403:
+            raise
+        post = {}
+    if not post or post.get("channel_id") != channel_id or post.get("delete_at"):
+        raise HTTPException(status_code=404, detail="message not found")
+    return post
+
+
+async def _window_around(
+    client: MattermostClient, channel_id: str, post_id: str, *, limit: int, crt: bool
+) -> _Window:
+    anchor_id = post_id
+    anchor = await _post_in_channel(client, channel_id, post_id)
+    root_id = as_str(anchor.get("root_id"))
+    if crt and root_id:
+        anchor_id = root_id
+        anchor = await _post_in_channel(client, channel_id, root_id)
+    before = await client.get_channel_posts(
+        channel_id, before=anchor_id, per_page=limit, collapsed_threads=crt
+    )
+    earlier = ordered_posts(before)
+    # Only a channel page carries a root's last reply and follow state, so with
+    # collapsed threads the later page starts one message early and brings the
+    # anchor along.
+    pivot = earlier[0][0] if crt and earlier else None
+    after = await client.get_channel_posts(
+        channel_id,
+        after=pivot or anchor_id,
+        per_page=limit + 1 if pivot else limit,
+        collapsed_threads=crt,
+    )
+    later = ordered_posts(after)
+    if all(pid != anchor_id for pid, _ in later):
+        later.append((anchor_id, anchor))
+    return _Window(
+        posts=[*earlier, *later],
+        has_earlier=bool(as_str(before.get("prev_post_id"))),
+        has_later=bool(as_str(after.get("next_post_id"))),
+        anchor_post_id=anchor_id,
+    )
+
+
+async def _window(
+    client: MattermostClient,
+    channel_id: str,
+    *,
+    before_id: str | None,
+    after_id: str | None,
+    around_id: str | None,
+    limit: int,
+    crt: bool,
+) -> _Window:
+    if around_id:
+        return await _window_around(client, channel_id, around_id, limit=limit, crt=crt)
+    page = await client.get_channel_posts(
+        channel_id, before=before_id, after=after_id, per_page=limit, collapsed_threads=crt
+    )
+    has_later = bool(before_id) or (bool(after_id) and bool(as_str(page.get("next_post_id"))))
+    return _Window(
+        posts=ordered_posts(page),
+        has_earlier=bool(as_str(page.get("prev_post_id"))),
+        has_later=has_later,
+    )
 
 
 @router.get(
@@ -152,40 +234,60 @@ async def mm_channel_posts(
     user: Annotated[User, Depends(require_user)],
     settings: Annotated[Settings, Depends(settings_dep)],
     before_id: Annotated[str | None, Query(pattern=MM_ID_PATTERN)] = None,
+    after_id: Annotated[str | None, Query(pattern=MM_ID_PATTERN)] = None,
+    around_id: Annotated[str | None, Query(pattern=MM_ID_PATTERN)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 30,
 ) -> dict[str, Any]:
     """One page of a channel or conversation, oldest message first.
 
-    Without `before_id` it is the newest `limit` messages. With it, the `limit`
-    messages straight before that one. Page back by handing in the id of the
-    oldest message you hold, for as long as `has_earlier` is true. `channel`
-    says what the page shows: a direct message is named after the other person
-    and a group conversation after the others in it. When that lookup fails, the
-    messages still come and `channel` holds an empty name and no team.
+    On its own it is the newest `limit` messages. With `before_id` or
+    `after_id`, the `limit` messages straight before or after that one. Page
+    back by handing in the id of the oldest message you hold, for as long as
+    `has_earlier` is true, and forward with the newest one while `has_later`
+    is. `around_id` opens the channel at a message: up to `limit` messages on
+    either side of it, and the message itself, named in `anchor_post_id`. Pass
+    at most one of the three.
+
+    `channel` says what the page shows: a direct message is named after the
+    other person and a group conversation after the others in it. When that
+    lookup fails, the messages still come and `channel` holds an empty name and
+    no team.
 
     With Collapsed Reply Threads on (`collapsed_threads`), replies stay out of
     `messages` and a root carries its thread's count, last reply and follow
-    state. Fetch the replies from the thread endpoint. With it off, replies sit
-    in `messages` in time order, each naming its root in `root_id`.
+    state. Fetch the replies from the thread endpoint. `around_id` on a reply
+    then opens at its root. Only the first message of a channel, as an anchor,
+    comes without the last reply and follow state. With it off, replies sit in
+    `messages` in time order, each naming its root in `root_id`.
 
     Nothing here moves a read cursor. Shaped like the thread and Postvak
-    endpoints, so one client component renders all of them. 401 when the linked
-    token no longer works, 404 when the account is not yours, you are not in
-    this channel or Mattermost refuses its messages, 422 on an id that is not a
-    Mattermost id, 502 when Mattermost cannot be reached or answers with
-    something unreadable.
+    endpoints, so one client component renders all of them. 400 for more than
+    one of `before_id`, `after_id` and `around_id`, 401 when the linked token no
+    longer works, 404 when the account is not yours, you are not in this
+    channel, Mattermost refuses its messages or `around_id` is not a message in
+    it (any more), 422 on an id that is not a Mattermost id, 502 when Mattermost
+    cannot be reached or answers with something unreadable.
 
     Rate limit: 60/minute."""
+    if sum(p is not None for p in (before_id, after_id, around_id)) > 1:
+        raise HTTPException(status_code=400, detail="pass one of before_id, after_id or around_id")
+
     client = await get_mm_client_for_card(session, settings, user.id, account_id)
 
     async def reader() -> tuple[str, bool]:
         my_id = await my_mm_id(client)
         return my_id, await resolve_crt_enabled(client, my_id)
 
-    async def posts(*, crt: bool) -> dict[str, Any]:
+    async def posts(*, crt: bool) -> _Window:
         try:
-            return await client.get_channel_posts(
-                channel_id, before=before_id, per_page=limit, collapsed_threads=crt
+            return await _window(
+                client,
+                channel_id,
+                before_id=before_id,
+                after_id=after_id,
+                around_id=around_id,
+                limit=limit,
+                crt=crt,
             )
         except httpx.HTTPStatusError as e:
             if e.response.status_code in (403, 404):
@@ -206,11 +308,10 @@ async def mm_channel_posts(
         (my_id, crt), memberships = await asyncio.gather(reader(), membership_map(client))
         require_member(memberships, channel_id)
 
-        page, channel = await asyncio.gather(posts(crt=crt), header(my_id))
-        collected = ordered_posts(page)
-        users = await client.get_users_by_ids(collect_user_ids((p for _, p in collected), my_id))
+        window, channel = await asyncio.gather(posts(crt=crt), header(my_id))
+        users = await client.get_users_by_ids(collect_user_ids((p for _, p in window.posts), my_id))
         messages = shape_messages(
-            collected,
+            window.posts,
             users=users,
             my_id=my_id,
             # A channel window has no root: every post in it stands on its own.
@@ -222,7 +323,9 @@ async def mm_channel_posts(
     return {
         "channel": channel,
         "messages": messages,
-        "has_earlier": bool(as_str(page.get("prev_post_id"))),
+        "has_earlier": window.has_earlier,
+        "has_later": window.has_later,
+        "anchor_post_id": window.anchor_post_id,
         "collapsed_threads": crt,
         "current_user": current_user,
     }

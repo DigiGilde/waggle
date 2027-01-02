@@ -18,6 +18,7 @@ import pytest
 
 from devtools.mattermost_dev import (
     _ANCHOR_INDEX,
+    _ARCHIVED_CHANNEL,
     _CHANNELS,
     _INITIAL_MEMBERSHIPS,
     _ME,
@@ -29,16 +30,16 @@ from devtools.mattermost_dev import (
     _UNREAD_CUSTOM_EMOJI_POS,
     CONTEXT_VARIANTS,
     TIMELINE_CHANNEL_ID,
-    VARIANT_POST_ID_PREFIX,
     DevMockMattermostClient,
     _created_posts,
     _timeline_post,
     _timeline_post_id,
     _unread_post_id,
-    channel_tagged_post_id,
     dev_channels,
     reset_dev_mock_state,
+    seed_post_id,
     variant_card_fields,
+    variant_post_id,
 )
 from waggle.integrations.mattermost import MMCustomStatus
 from waggle.models.outgoing_post import ChannelType
@@ -58,7 +59,7 @@ def _dev_mock_state():
 
 # A card's saved post id comes from dev-seed or an import, so it is never one of
 # the timeline's own ids - that is the case the mock has to survive.
-_FOREIGN_ANCHOR = "dev-seed-post-0042"
+_FOREIGN_ANCHOR = seed_post_id(42, TIMELINE_CHANNEL_ID)
 
 # Mattermost ids are 26-char lowercase alphanumerics; submit-time validation
 # (mm_targets_service) enforces it, so the mock's ids must match or a schedule /
@@ -113,7 +114,7 @@ async def test_list_my_channels_returns_the_fixed_channel_set() -> None:
 
 def test_every_channel_has_its_own_last_post_at() -> None:
     # Or recency ordering has ties nobody chose.
-    stamps = [c.last_post_at for c in _CHANNELS]
+    stamps = [c.last_post_at for c in (*_CHANNELS, _ARCHIVED_CHANNEL)]
     assert len(set(stamps)) == len(stamps)
 
 
@@ -317,8 +318,8 @@ async def test_the_anchor_gets_a_body_of_its_own_rather_than_the_slot_it_borrows
 
 async def test_two_cards_do_not_share_one_body() -> None:
     client = _client()
-    first = await client.get_post("dev-seed-post-0042")
-    second = await client.get_post("dev-seed-post-0043")
+    first = await client.get_post(seed_post_id(42, TIMELINE_CHANNEL_ID))
+    second = await client.get_post(seed_post_id(43, TIMELINE_CHANNEL_ID))
     assert first["message"] != second["message"]
 
 
@@ -480,7 +481,7 @@ async def test_the_no_thread_variant_is_a_single_post() -> None:
 
 async def test_an_unrecognised_variant_slug_keeps_the_default_long_thread() -> None:
     client = DevMockMattermostClient()
-    thread = await client.get_thread(VARIANT_POST_ID_PREFIX + "nonsense")
+    thread = await client.get_thread("devvariantnonsensexxxxxxxx")
     assert len(thread["order"]) == 11
 
 
@@ -526,13 +527,17 @@ async def test_every_attachment_id_is_one_the_file_proxy_and_fake_mm_accept() ->
 
 
 async def test_a_post_without_extras_carries_empty_metadata() -> None:
-    post = await _client().get_post("dev-seed-post-0041")
+    post = await _client().get_post(seed_post_id(41, TIMELINE_CHANNEL_ID))
     assert post["metadata"] == {}
 
 
 async def test_some_cards_carry_a_file_so_a_row_has_an_attachment_to_draw() -> None:
     client = _client()
-    files = [f for n in range(21) for f in _files(await client.get_post(f"dev-seed-post-{n:04d}"))]
+    files = [
+        f
+        for n in range(21)
+        for f in _files(await client.get_post(seed_post_id(n, TIMELINE_CHANNEL_ID)))
+    ]
     assert files
     assert all(f["id"].startswith(("devimg", "devpdf", "devhtml")) for f in files), files
 
@@ -720,9 +725,23 @@ async def test_dev_channels_mirrors_the_channel_set() -> None:
     assert dev_channels() == tuple(_CHANNELS)
 
 
-async def test_list_my_channel_memberships_covers_every_channel() -> None:
+async def test_list_my_channel_memberships_covers_every_channel_and_the_archived_one() -> None:
     memberships = await _client().list_my_channel_memberships()
-    assert {m.channel_id for m in memberships} == {c.id for c in _CHANNELS}
+    assert {m.channel_id for m in memberships} == {c.id for c in (*_CHANNELS, _ARCHIVED_CHANNEL)}
+
+
+async def test_an_archived_channel_is_only_known_by_id_or_on_request() -> None:
+    client = _client()
+    assert _ARCHIVED_CHANNEL.delete_at > 0
+    assert _ARCHIVED_CHANNEL.id not in {c.id for c in await client.list_my_channels()}
+    assert await client.list_my_channels(include_deleted=True) == [*_CHANNELS, _ARCHIVED_CHANNEL]
+
+    channel = await client.get_channel(_ARCHIVED_CHANNEL.id)
+    assert channel.archived
+    assert not (await client.get_channel(_CHANNELS[0].id)).archived
+    assert channel.display_name == _ARCHIVED_CHANNEL.display_name
+    assert channel.team_id == _TEAM.id
+    assert (await client.get_unread_posts(_ME.id, channel.id))["order"] == []
 
 
 async def test_a_muted_channel_keeps_its_unread_and_its_mentions() -> None:
@@ -981,6 +1000,7 @@ async def test_the_write_endpoints_carry_the_latency_decorator_too() -> None:
         "get_collapsed_threads_setting",
         "get_user_preference",
         "get_team_order",
+        "search_posts",
     ):
         fn = getattr(DevMockMattermostClient, name)
         assert fn.__wrapped__ is not None
@@ -1040,36 +1060,31 @@ async def test_auto_follow_updates_the_membership() -> None:
     assert unknown not in {m.channel_id for m in await client.list_my_channel_memberships()}
 
 
-# --- Cards spread across channels: post-id channel tagging -------------------
+# --- Cards spread across channels: the channel in a seeded post id -----------
 
 
-async def test_channel_tagged_post_id_round_trips_through_get_post() -> None:
+async def test_a_seeded_post_id_is_mattermosts_own_shape_and_names_its_channel() -> None:
     client = _client()
-    tagged = channel_tagged_post_id("dev-seed-post-0007", _DESIGN.id)
-    assert tagged != "dev-seed-post-0007"
+    ids = [seed_post_id(7, c.id) for c in _CHANNELS]
 
-    post = await client.get_post(tagged)
-    assert post["channel_id"] == _DESIGN.id
-
-
-async def test_channel_tagged_post_id_of_an_unknown_channel_is_unchanged() -> None:
-    assert channel_tagged_post_id("dev-seed-post-0007", "unknown-channelxxxxxxxxxxxx") == (
-        "dev-seed-post-0007"
-    )
+    assert all(_MM_ID.match(pid) for pid in ids)
+    assert [(await client.get_post(pid))["channel_id"] for pid in ids] == [c.id for c in _CHANNELS]
 
 
-async def test_an_out_of_range_channel_tag_falls_back_to_town_square() -> None:
-    post = await _client().get_post("dev-seed-post-0007-ch999")
+async def test_a_seeded_id_with_an_out_of_range_channel_falls_back_to_town_square() -> None:
+    known = seed_post_id(7, _DESIGN.id)
+    post = await _client().get_post(f"{known[:13]}99{known[15:]}")
     assert post["channel_id"] == TIMELINE_CHANNEL_ID
 
 
-async def test_a_channel_tag_does_not_change_the_cards_content_variety() -> None:
-    """_card_slot must read the id underneath the "-chN" tag, or every card
-    seeded into the same channel would collapse onto one content pattern."""
-    plain = await _client().get_post("dev-seed-post-0042")
-    tagged = await _client().get_post(channel_tagged_post_id("dev-seed-post-0042", _DESIGN.id))
-    assert plain["message"] == tagged["message"]
-    assert plain["user_id"] == tagged["user_id"]
+async def test_the_channel_in_a_seeded_id_does_not_change_the_cards_content() -> None:
+    """Or every card seeded into the same channel would show one message."""
+    here = await _client().get_post(seed_post_id(42, TIMELINE_CHANNEL_ID))
+    there = await _client().get_post(seed_post_id(42, _DESIGN.id))
+    other = await _client().get_post(seed_post_id(43, _DESIGN.id))
+    assert here["message"] == there["message"]
+    assert here["user_id"] == there["user_id"]
+    assert other["message"] != there["message"]
 
 
 async def test_a_non_town_square_channel_window_never_offers_a_neighbour_thread() -> None:
@@ -1084,8 +1099,7 @@ async def test_a_non_town_square_channel_window_never_offers_a_neighbour_thread(
 
 
 async def test_a_spread_cards_thread_replies_share_its_own_channel() -> None:
-    tagged = channel_tagged_post_id("dev-seed-post-0099", _DESIGN.id)
-    thread = await _client().get_thread(tagged)
+    thread = await _client().get_thread(seed_post_id(99, _DESIGN.id))
     assert all(p["channel_id"] == _DESIGN.id for p in thread["posts"].values())
 
 
@@ -1265,6 +1279,23 @@ async def test_a_channels_history_pages_forward_from_one_of_its_own_posts() -> N
     page = await client.get_channel_posts(_PROJECT_X.id, after=oldest_id, per_page=5)
 
     assert page["order"] == [newest_id, middle_id]
+    assert "next_post_id" not in page
+
+
+async def test_a_history_page_names_the_post_after_its_newest() -> None:
+    client = _client()
+    newest = await client.get_channel_posts(_PROJECT_X.id, per_page=4)
+    fourth, third, second, first = newest["order"]
+    assert "next_post_id" not in newest
+
+    before = await client.get_channel_posts(_PROJECT_X.id, before=third, per_page=1)
+    assert (before["order"], before["next_post_id"]) == ([second], third)
+
+    after = await client.get_channel_posts(_PROJECT_X.id, after=first, per_page=2)
+    assert (after["order"], after["next_post_id"]) == ([third, second], fourth)
+
+    rest = await client.get_channel_posts(_PROJECT_X.id, after=first, per_page=3)
+    assert "next_post_id" not in rest
 
 
 async def test_a_post_written_here_ends_the_channels_history() -> None:
@@ -1291,3 +1322,60 @@ async def test_a_channels_history_stays_newest_first_after_reading_it() -> None:
     stamps = [page["posts"][pid]["create_at"] for pid in page["order"]]
     assert stamps == sorted(stamps, reverse=True)
     assert 0 < page["order"].index(posted.id) < len(page["order"]) - 1
+
+
+# --- A card's own post in its channel ----------------------------------------
+
+
+async def _window_ids(client: DevMockMattermostClient, channel_id: str, post_id: str) -> list[str]:
+    before = await client.get_channel_posts(channel_id, before=post_id, per_page=3)
+    after = await client.get_channel_posts(channel_id, after=post_id, per_page=3)
+    return [*reversed(before["order"]), post_id, *reversed(after["order"])]
+
+
+async def test_a_seeded_card_keeps_its_neighbours_when_it_is_answered() -> None:
+    client = _client()
+    post_id = seed_post_id(42, _PROJECT_X.id)
+    window = await _window_ids(client, _PROJECT_X.id, post_id)
+
+    await client.create_post(channel_id=_PROJECT_X.id, message="Antwoord", root_id=post_id)
+
+    assert await _window_ids(client, _PROJECT_X.id, post_id) == window
+    history = (await client.get_channel_posts(_PROJECT_X.id, per_page=500))["order"]
+    assert set(window) <= set(history)
+
+
+@pytest.mark.parametrize(
+    "post_id",
+    [
+        seed_post_id(42, TIMELINE_CHANNEL_ID),
+        variant_post_id("root-one"),
+        variant_post_id("no-thread"),
+        _timeline_post_id(3),
+        _timeline_post_id(_THREAD_ROOT_INDEX),
+    ],
+)
+async def test_an_answered_card_is_in_its_channel_with_its_count(post_id: str) -> None:
+    client = _client()
+    answer = await client.create_post(
+        channel_id=TIMELINE_CHANNEL_ID, message="Antwoord", root_id=post_id
+    )
+
+    page = await client.get_channel_posts(TIMELINE_CHANNEL_ID, per_page=500)
+    thread = await client.get_thread(post_id)
+
+    assert page["order"].count(post_id) == 1
+    assert page["posts"][post_id]["reply_count"] == len(thread["order"]) - 1
+    assert page["posts"][post_id]["last_reply_at"] == answer.create_at_ms
+    assert thread["order"][-1] == answer.id
+
+
+async def test_an_answered_history_post_is_not_doubled() -> None:
+    client = _client()
+    history = (await client.get_channel_posts(_PROJECT_X.id, per_page=500))["order"]
+    for root_id in history:
+        await client.create_post(channel_id=_PROJECT_X.id, message="Antwoord", root_id=root_id)
+
+    page = await client.get_channel_posts(_PROJECT_X.id, per_page=500)
+
+    assert page["order"] == history

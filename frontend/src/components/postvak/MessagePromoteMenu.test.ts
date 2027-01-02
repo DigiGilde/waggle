@@ -131,6 +131,14 @@ describe('MessagePromoteMenu', () => {
     select(wrapper, 'todo-doe-nu');
     await flushPromises();
     expect(message()).toContain('mislukt');
+    expect(wrapper.emitted('promoted')).toBeUndefined();
+  });
+
+  it('hands out the card it made or moved', async () => {
+    const wrapper = mount(MessagePromoteMenu, { props });
+    select(wrapper, 'todo-doe-nu');
+    await flushPromises();
+    expect(wrapper.emitted('promoted')).toEqual([[{ id: 'card-1' }]]);
   });
 
   it('opens the shared time picker for bubble-up instead of promoting right away', async () => {
@@ -157,6 +165,7 @@ describe('MessagePromoteMenu', () => {
     expect(promote.mock.calls[0]![0].destination).toEqual({ track: 'todo', stage: 'doe-nu' });
     expect(promote.mock.calls[0]![0].bubbleUpAt).toBeTruthy();
     expect(message()).toContain('Doe nu');
+    expect(wrapper.emitted('promoted')).toEqual([[{ id: 'card-1' }]]);
   });
 
   it('closing the time picker without a pick does not promote', async () => {

@@ -37,6 +37,10 @@ const props = defineProps<{
   subject: string;
   /** Set while this message is being answered: what the composer answers. */
   replyTarget: ReplyTarget | null;
+  /** Leave "Antwoord" out, for a place where the reply would not show. */
+  hideReply?: boolean;
+  /** An archived channel: no reaction, and the caller hides "Antwoord". */
+  readOnly?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -103,6 +107,7 @@ defineExpose({
     :nav-id="item.tracked ? item.msg.post_id : undefined"
     relative-time
     hide-add-reaction
+    :read-only="readOnly"
     @open-images="(images, index) => emit('openImages', images, index)"
     @focus-add-reaction="bar?.focusReact()"
   >
@@ -114,6 +119,8 @@ defineExpose({
         :subject="subject"
         :active="replying || menuOpen"
         :reply-open="replying"
+        :hide-reply="hideReply"
+        :hide-react="readOnly"
         :reply-shortcut="item.tracked ? shortcutFor('item.reply') : ''"
         :account-id="accountId"
         @react="message?.toggleReaction($event)"

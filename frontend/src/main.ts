@@ -54,6 +54,7 @@ import '@nldd/design-system/skip-link';
 import '@nldd/design-system/spacer';
 import '@nldd/design-system/spacer-cell';
 import '@nldd/design-system/status-bar';
+import '@nldd/design-system/switch-field';
 import '@nldd/design-system/tab-bar';
 import '@nldd/design-system/table';
 import '@nldd/design-system/tag';
@@ -65,6 +66,8 @@ import '@nldd/design-system/title';
 import '@nldd/design-system/title-cell';
 import '@nldd/design-system/toggle-button';
 import '@nldd/design-system/toggle-button-group';
+import '@nldd/design-system/token';
+import '@nldd/design-system/token-field';
 import '@nldd/design-system/toolbar';
 import '@nldd/design-system/tooltip';
 import '@nldd/design-system/top-title-bar';
@@ -95,6 +98,7 @@ import { preloadEditor } from './lib/preloadEditor';
 import { rememberScroll, restoreScroll } from './lib/restoreScroll';
 import { mainScroller } from './lib/scrollport';
 import { installStaleBundleRecovery } from './lib/staleBundle';
+import { resetSearchSession } from './stores/searchSession';
 
 const routes: RouteRecordRaw[] = [
   { path: '/inloggen', name: 'login', component: () => import('./routes/Login.vue'), meta: { title: 'Inloggen' } },
@@ -120,6 +124,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/voorwaarden', name: 'terms', component: () => import('./routes/Voorwaarden.vue'), meta: { requiresAuth: true, title: 'Voorwaarden' } },
   { path: '/', name: 'postvak', component: () => import('./routes/Postvak.vue'), meta: { requiresAuth: true, title: 'Postvak' } },
   { path: '/meelezen', name: 'meelezen', component: () => import('./routes/Meelezen.vue'), meta: { requiresAuth: true, title: 'Meelezen' } },
+  { path: '/zoeken', name: 'search', component: () => import('./routes/Zoeken.vue'), meta: { requiresAuth: true, title: 'Zoeken' } },
   { path: '/kanalen', name: 'channels', component: () => import('./routes/Kanalen.vue'), meta: { requiresAuth: true, title: 'Kanalen' } },
   // Static titles: the name of a team, channel or person stays out of the browser history.
   { path: '/kanalen/:accountId/team/:team', name: 'channel-team', component: () => import('./routes/Kanalen.vue'), meta: { requiresAuth: true, title: 'Kanalen' } },
@@ -204,6 +209,7 @@ onAuthExpired(() => {
   // session gone -> drop persisted personal data
   clearMentionCache();
   clearPersonalLocalStorage();
+  resetSearchSession();
   if (router.currentRoute.value.meta.requiresAuth) {
     rememberReturnTo(router.currentRoute.value.fullPath);
     window.location.href = '/api/auth/login';

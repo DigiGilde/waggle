@@ -20,8 +20,10 @@ their behalf through that same Mattermost account. The Postvak and Meelezen
 show the unread messages of the user's own channels; those are shown, not
 stored. The channel page does the same for any channel or conversation the
 user is a member of, read or unread, and opening one there marks nothing as
-read. A background sync uses the token every 5 minutes, also while the user
-is not signed in, until the account or the connection is removed.
+read. The search page searches those same channels and conversations, archived
+ones included, through the Mattermost server's own search. A background sync
+uses the token every 5 minutes, also while the user is not signed in, until
+the account or the connection is removed.
 
 ## Data subjects
 
@@ -86,6 +88,11 @@ out signs in, and drops it at the first page after that.
   cache inline images for an hour and avatars for a day, and the server reuses
   channel and team names from memory for up to an hour, and the user's sidebar
   categories and team order for five minutes.
+- **Searches**: not the words, not the filters, not the results, and there is
+  no index of messages to search in
+  ([WDR-0018](wdr/0018-live-search-no-index.md)). The browser holds them in
+  memory only, never in the address or in `localStorage`. The request log
+  shows that a search was made, as it does for every request.
 - **Raw client addresses**, in the database or in its own log: both carry the
   origin marker above instead. Two places do see the address. The rate
   limiter keys a request without a session on it, in process memory only. And
@@ -163,6 +170,10 @@ Deleted data also remains in the platform's backups until those expire.
   (off by default) can write an audit record per message it hands out, naming
   the reader, the message and the channel. Opening a channel in Waggle marks
   nothing as read, but it is not invisible there.
+- **Searches are visible to the Mattermost server**: it carries them out, so it
+  receives the search words and filters under the user's own account. A server
+  with audit logging switched on (off by default) can record the words with the
+  user who searched. Waggle has no say in how long that log is kept.
 - **Employees as data subjects**: the audit log records per employee when they
   sign in, export and send attachments. Its purpose is security; using it to
   monitor performance or behaviour falls outside that purpose.

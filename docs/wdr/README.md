@@ -45,6 +45,7 @@ Number files `NNNN-short-slug.md`, sequentially, never reused.
 | [0015](0015-composer-typeaheads-are-nldds.md) | The composer's typeaheads run in nldd-text-editor | Accepted | 2026-10-25 |
 | [0016](0016-nldd-hides-markdown-syntax.md) | The composer hides markdown syntax with NLDD's `syntax="hidden"` | Accepted | 2026-10-27 |
 | [0017](0017-nldd-imports-stay-per-component.md) | NLDD stays imported per component, for size alone | Accepted | 2026-11-14 |
+| [0018](0018-live-search-no-index.md) | Waggle searches Mattermost live and keeps no index | Accepted | 2026-12-22 |
 
 ## Candidates not yet written
 

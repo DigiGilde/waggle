@@ -31,6 +31,7 @@ from .api import (
     mm_context,
     mm_reactions,
     mm_reply,
+    mm_search,
     mm_thread,
     mm_unread,
     outgoing_posts,
@@ -298,6 +299,7 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
     api.include_router(mm_thread.router)
     api.include_router(mm_context.router)
     api.include_router(mm_channels.router)
+    api.include_router(mm_search.router)
     api.include_router(mm_unread.router)
     api.include_router(mm_reply.router)
     api.include_router(mm_reply.draft_router)

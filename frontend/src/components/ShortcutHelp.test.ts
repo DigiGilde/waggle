@@ -58,7 +58,7 @@ describe('ShortcutHelp', () => {
     expect(w.find('nldd-window').exists()).toBe(true);
     expect(w.text()).toContain('Sneltoetsen');
     expect(w.text()).toContain('Nieuw bericht opstellen');
-    expect(w.text()).toContain('Zoeken');
+    expect(w.text()).toContain('Zoek op deze pagina');
     w.unmount();
   });
 
@@ -293,7 +293,7 @@ describe('ShortcutHelp', () => {
   }
 
   const EXPECTATIONS: Expectation[] = [
-    { label: 'Zoeken', rowDead: true, deadGroups: [] },
+    { label: 'Zoek op deze pagina', rowDead: true, deadGroups: [] },
     { label: 'Nieuw bericht opstellen', rowDead: true, deadGroups: [] },
     { label: 'Deze sneltoetsen tonen', rowDead: true, deadGroups: [] },
     { label: 'Laatste statuswijziging ongedaan maken', rowDead: true, deadGroups: [] },
@@ -302,6 +302,7 @@ describe('ShortcutHelp', () => {
     { label: 'Naar nog te doen', rowDead: true, deadGroups: [] },
     { label: 'Naar meelezen', rowDead: true, deadGroups: [] },
     { label: 'Naar leeslijst', rowDead: true, deadGroups: [] },
+    { label: 'Naar zoeken', rowDead: true, deadGroups: [] },
     { label: 'Naar kanalen', rowDead: true, deadGroups: [] },
     { label: 'Naar concepten', rowDead: true, deadGroups: [] },
     { label: 'Naar uitgaande post', rowDead: true, deadGroups: [] },

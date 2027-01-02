@@ -44,7 +44,7 @@ const ARGS: ReplyScheduleArgs = {
   markDoneOnSend: false,
 };
 
-function target(draftId?: string) {
+function target(draftId?: string, threadOnly?: boolean) {
   return postReplyTarget({
     accountId: 'acc-1',
     channelId: 'chan-1',
@@ -52,6 +52,7 @@ function target(draftId?: string) {
     authorName: 'Noor',
     channelTarget: { kind: 'channel', name: 'algemeen' },
     draftId,
+    threadOnly,
     draft: {
       rootId: 'root-1',
       channelType: 'O',
@@ -87,6 +88,14 @@ describe('postReplyTarget', () => {
 
   it('offers the abort option: the thread it answers is the baseline', () => {
     expect(target().options.abortOnThreadChange).toBe(true);
+  });
+
+  it('offers the channel as a destination too, unless told to stay in the thread', () => {
+    expect(target().options.destination).toBe(true);
+    expect(target(undefined, true).options).toEqual({
+      ...target().options,
+      destination: false,
+    });
   });
 
   it('carries the abort flag into the scheduled reply', async () => {

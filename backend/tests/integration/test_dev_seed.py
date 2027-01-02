@@ -6,11 +6,12 @@ from devtools.dev_seed import _assert_safe_target, _seed_into
 from devtools.mattermost_dev import (
     CONTEXT_VARIANTS,
     TIMELINE_CHANNEL_ID,
-    VARIANT_POST_ID_PREFIX,
     DevMockMattermostClient,
     dev_channels,
+    variant_post_id,
 )
 from waggle.config import DEV_SYNTHETIC_OIDC_SUB
+from waggle.mm_ids import MM_ID_RE
 from waggle.models import Card, ConnectedAccount, OutgoingPost, User
 from waggle.models.base import utcnow
 from waggle.models.outgoing_post import OutgoingState
@@ -126,12 +127,9 @@ async def _primary_cards(session) -> list[Card]:
 
 
 def _variant_cards(cards: list[Card]) -> dict[str, Card]:
-    out = {}
-    for c in cards:
-        pid = str(c.source_data.get("post_id", ""))
-        if pid.startswith(VARIANT_POST_ID_PREFIX):
-            out[pid[len(VARIANT_POST_ID_PREFIX) :]] = c
-    return out
+    by_post = {c.source_data["post_id"]: c for c in cards}
+    slugs = {variant_post_id(slug): slug for slug in CONTEXT_VARIANTS}
+    return {slug: by_post[pid] for pid, slug in slugs.items() if pid in by_post}
 
 
 async def test_seed_into_adds_reply_cards_for_the_is_reply_branch(session):
@@ -172,11 +170,9 @@ async def test_seed_into_adds_one_card_per_channel_context_variant(session):
 async def test_seed_into_spreads_cards_across_more_than_one_channel(session):
     await _seed_into(session)
     cards = await _primary_cards(session)
+    variants = _variant_cards(cards).values()
     non_special = [
-        c
-        for c in cards
-        if not str(c.source_data.get("post_id", "")).startswith(VARIANT_POST_ID_PREFIX)
-        and c.source_data.get("thread_root_id") is None
+        c for c in cards if c not in variants and c.source_data.get("thread_root_id") is None
     ]
 
     channel_ids = {c.source_data["channel_id"] for c in non_special}
@@ -211,6 +207,33 @@ async def test_a_spread_cards_post_id_resolves_to_its_own_channel_in_the_mock(se
     assert all(p["channel_id"] == card.source_data["channel_id"] for p in thread["posts"].values())
 
 
+async def test_a_seeded_card_names_one_post_in_mattermosts_own_id_shape(session):
+    """A card's content is fetched by source_id and its window by the post_id
+    in source_data: two ids made one card show two messages. The thread and
+    channel endpoints refuse an id that Mattermost could not have made."""
+    await _seed_into(session)
+    cards = await _primary_cards(session)
+
+    assert cards
+    for c in cards:
+        assert c.source_id == c.source_data["post_id"]
+        assert MM_ID_RE.match(c.source_id)
+        root = c.source_data["thread_root_id"]
+        assert root is None or MM_ID_RE.match(root)
+    assert len({c.source_id for c in cards}) == len(cards)
+
+
+async def test_a_seeded_cards_content_comes_from_the_channel_it_names(session):
+    await _seed_into(session)
+    cards = await _primary_cards(session)
+
+    posts = await DevMockMattermostClient().get_posts_bulk([c.source_id for c in cards])
+
+    assert {c.source_id: posts[c.source_id].channel_id for c in cards} == {
+        c.source_id: c.source_data["channel_id"] for c in cards
+    }
+
+
 async def test_the_reply_card_and_variant_cards_stay_pinned_to_town_square(session):
     """Their thread mechanics only work rooted on Town Square's neighbour
     post (see DevMockMattermostClient._thread_shape); spreading them across
@@ -218,13 +241,10 @@ async def test_the_reply_card_and_variant_cards_stay_pinned_to_town_square(sessi
     await _seed_into(session)
     cards = await _primary_cards(session)
 
-    plain_reply = [
-        c
-        for c in cards
-        if c.source_data.get("thread_root_id")
-        and not str(c.source_data.get("post_id", "")).startswith(VARIANT_POST_ID_PREFIX)
-    ]
     variants = _variant_cards(cards)
+    plain_reply = [
+        c for c in cards if c.source_data.get("thread_root_id") and c not in variants.values()
+    ]
 
     assert plain_reply
     assert all(c.source_data["channel_id"] == TIMELINE_CHANNEL_ID for c in plain_reply)

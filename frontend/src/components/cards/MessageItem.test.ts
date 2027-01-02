@@ -126,6 +126,27 @@ describe('MessageItem', () => {
     ]);
   });
 
+  it('shows its reactions without taking one when read only', () => {
+    const reactions = [{ emoji: 'tada', count: 1, mine: false }];
+    const open = mountItem({ reactions });
+    expect(open.find('[aria-label="tada 1"]').attributes('aria-disabled')).toBeUndefined();
+    expect(open.find('[aria-label="Voeg reactie toe"]').exists()).toBe(true);
+
+    const readOnly = mount(MessageItem, {
+      props: {
+        msg: msg({ reactions }),
+        target: cardReactionTarget('card-1'),
+        accountId: 'acct-1',
+        mentions: {},
+        currentUser: null,
+        readOnly: true,
+      },
+      global: { plugins: [VueQueryPlugin] },
+    });
+    expect(readOnly.find('[aria-label="tada 1"]').attributes('aria-disabled')).toBe('true');
+    expect(readOnly.find('[aria-label="Voeg reactie toe"]').exists()).toBe(false);
+  });
+
   it('applies the reply-indent class only when indented', () => {
     const plain = mountItem();
     const indented = mountItem({}, true);

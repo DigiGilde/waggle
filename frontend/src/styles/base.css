@@ -1,8 +1,9 @@
-/* Both hold a native <dialog> in their shadow root, and slotted content inherits
+/* These hold a native <dialog> in their shadow root, and slotted content inherits
    through it. The UA gives that dialog `color: CanvasText`, which beats the
    colour NLDD puts on body - without this, dialog text is pure black or white. */
 nldd-window > *,
-nldd-modal-dialog > * {
+nldd-modal-dialog > *,
+nldd-sheet > * {
   color: var(--semantics-content-color);
 }
 

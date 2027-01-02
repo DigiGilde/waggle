@@ -35,6 +35,7 @@ const NLDD_TAGS = [
   'nldd-activity-indicator',
   'nldd-validation-list', 'nldd-validation-item',
   'nldd-skip-link', 'nldd-tab-bar', 'nldd-tab-bar-item', 'nldd-visually-hidden',
+  'nldd-sheet', 'nldd-token', 'nldd-token-field', 'nldd-top-title-bar',
 ];
 
 class NlddStub extends HTMLElement {}

@@ -2,9 +2,14 @@
   One channel or conversation, opened to look something up: its name, its
   messages and a composer to write in it. One instance per channel - the route
   keys it - because the pages it holds belong to that channel alone.
+
+  Opened at a message (`anchorId`, from a search hit) it shows the messages
+  around that one. While the channel goes on after them there is no composer:
+  a message sent would not show up under a window into history.
 -->
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 
 import { useChannelHistory } from '../../api/channels';
 import { ApiError } from '../../api/client';
@@ -12,10 +17,13 @@ import { useMattermostAccounts } from '../../api/hooks';
 import { isTokenExpired, type PostvakRowData } from '../../api/unread';
 import { useCursorWrites } from '../../composables/useCursorWrites';
 import { useStepUp } from '../../composables/useStepUp';
+import { OVERVIEW_ICON } from '../../lib/cardIcons';
 import { channelMeta, channelTargetFromPost } from '../../lib/channelLabel';
 import { isSendBusy } from '../../lib/delayedSend';
 import { failureText, relinkText } from '../../lib/mattermostFailure';
+import { isPlainClick } from '../../lib/plainClick';
 import type { PanelId } from '../../stores/hiddenPanels';
+import { useSearchSession } from '../../stores/searchSession';
 import ReplyComposer from '../composer/ReplyComposer.vue';
 import { channelMessageKey, channelMessageTarget } from '../composer/replyTarget';
 import { notificationBus } from '../notifications';
@@ -25,6 +33,8 @@ import ChannelMessages from './ChannelMessages.vue';
 const props = defineProps<{
   accountId: string;
   channelId: string;
+  /** The message to open at, the newest one without it. */
+  anchorId?: string;
   /** What is unread in it, when that is anything. */
   unread?: PostvakRowData;
   /** The hidden panels to bring back from here. */
@@ -33,25 +43,63 @@ const props = defineProps<{
   sheetPanel?: PanelId;
 }>();
 
-const history = useChannelHistory(props.accountId, props.channelId);
+const router = useRouter();
+const history = useChannelHistory(props.accountId, props.channelId, props.anchorId);
 const { mattermostAccounts } = useMattermostAccounts();
+
+/** This channel at its newest message. */
+const latestRoute = computed(() => ({
+  name: 'channel',
+  params: { accountId: props.accountId, channelId: props.channelId },
+}));
+
+function toLatest(e: MouseEvent): void {
+  if (!isPlainClick(e)) return;
+  e.preventDefault();
+  void router.push(latestRoute.value);
+}
 
 const channel = computed(() => history.channel.value);
 const account = computed(() => mattermostAccounts.value.find((a) => a.id === props.accountId));
 const title = computed(() => channel.value?.display_name || 'Kanaal');
 
-const meta = computed(
-  () =>
-    channel.value &&
-    channelMeta(
-      channel.value,
-      mattermostAccounts.value.length > 1 ? account.value?.label : null,
-    ),
-);
+const meta = computed(() => {
+  const c = channel.value;
+  if (!c) return undefined;
+  const server = mattermostAccounts.value.length > 1 ? account.value?.label : null;
+  return [channelMeta(c, server), c.archived && 'gearchiveerd'].filter(Boolean).join(', ');
+});
 
 const stepUp = useStepUp();
 
-type Failure = { text: string; supportingText?: string; action: 'retry' | 'channels' | null };
+const isConversation = computed(
+  () => channel.value?.channel_type === 'D' || channel.value?.channel_type === 'G',
+);
+
+// The search page opens with this channel as its only filter. The words and
+// results of an earlier search go: this starts a new one.
+function searchHere(): void {
+  const c = channel.value;
+  if (!c) return;
+  useSearchSession().startIn({
+    accountId: props.accountId,
+    channelId: c.channel_id,
+    label: c.display_name,
+  });
+  void router.push({ name: 'search' });
+}
+
+type Failure = {
+  text: string;
+  supportingText?: string;
+  action: 'retry' | 'channels' | 'latest' | null;
+};
+
+/** The channel answered, the message to open at did not. */
+function isMessageGone(error: Error): boolean {
+  if (!(error instanceof ApiError) || error.status !== 404) return false;
+  return (error.body as { detail?: unknown } | null)?.detail === 'message not found';
+}
 
 const failure = computed<Failure | null>(() => {
   const error = history.error.value;
@@ -63,6 +111,13 @@ const failure = computed<Failure | null>(() => {
   const unlinked = notFound && account.value !== undefined && account.value.status !== 'ok';
   if (isTokenExpired(error) || unlinked) {
     return { text: relinkText('Berichten'), action: null };
+  }
+  if (isMessageGone(error)) {
+    return {
+      text: 'Dit bericht is niet gevonden.',
+      supportingText: 'Het is verwijderd, of het staat niet in dit kanaal.',
+      action: 'latest',
+    };
   }
   // 422 is an id Mattermost could never have issued: as unknown as a 404.
   if (notFound) {
@@ -157,6 +212,17 @@ function onScheduled(): void {
       <h1 id="page-title">
         {{ title }}
       </h1>
+      <!-- A channel Mattermost no longer describes has no name for the filter. -->
+      <nldd-button
+        v-if="channel?.display_name"
+        slot="end"
+        appearance="secondary"
+        size="sm"
+        :start-icon="OVERVIEW_ICON.search"
+        :text="isConversation ? 'Zoek in dit gesprek' : 'Zoek in dit kanaal'"
+        data-testid="channel-search"
+        @click="searchHere"
+      />
     </nldd-title>
 
     <nldd-container
@@ -191,19 +257,35 @@ function onScheduled(): void {
           data-testid="channel-other"
           @click="stepUp({ name: 'channels' })"
         />
+        <!-- replace: the address of a message that is gone stays out of the
+             way of "back". -->
+        <nldd-button
+          v-else-if="failure.action === 'latest'"
+          slot="actions"
+          appearance="secondary"
+          text="Toon het kanaal"
+          data-testid="channel-latest"
+          @click="router.replace(latestRoute)"
+        />
       </nldd-banner>
       <ChannelMessages
         v-else-if="channel"
         :account-id="accountId"
         :channel="channel"
         :messages="history.messages.value"
-        :has-unread="!!unread"
+        :has-unread="!!unread && !history.hasLater.value"
         :collapsed-threads="history.collapsedThreads.value"
         :current-user="history.currentUser.value"
         :has-earlier="history.hasEarlier.value"
         :loading-earlier="history.isLoadingEarlier.value"
         :earlier-failed="history.earlierFailed.value"
+        :anchor-id="anchorId"
+        :anchor-root-id="history.anchorPostId.value"
+        :has-later="history.hasLater.value"
+        :loading-later="history.isLoadingLater.value"
+        :later-failed="history.laterFailed.value"
         @load-earlier="history.loadEarlier"
+        @load-later="history.loadLater"
       >
         <template #end>
           <nldd-container
@@ -212,7 +294,7 @@ function onScheduled(): void {
             tabindex="-1"
           >
             <nldd-container
-              v-if="unread"
+              v-if="unread && !history.hasLater.value"
               horizontal-alignment="left"
             >
               <nldd-button
@@ -231,21 +313,38 @@ function onScheduled(): void {
               size="sm"
               text="Verversen is mislukt. Je ziet de berichten van eerder."
             />
+            <nldd-button
+              v-if="history.hasLater.value"
+              appearance="accent-transparent"
+              width="full"
+              end-icon="arrow-right"
+              text="Naar de nieuwste berichten"
+              :href="router.resolve(latestRoute).href"
+              data-testid="channel-to-latest"
+              @click="toLatest"
+            />
             <nldd-activity-indicator
-              v-if="earlierSend"
+              v-else-if="earlierSend"
               show-text
               text="Bericht verzenden..."
               data-testid="channel-sending"
             />
-            <!-- A channel Mattermost no longer describes cannot be written in. -->
+            <!-- A channel Mattermost no longer describes cannot be written in,
+                 and neither can an archived one. -->
             <ReplyComposer
-              v-else-if="messageTarget && channel.display_name"
+              v-else-if="messageTarget && channel.display_name && !channel.archived"
               :key="composerRound"
               ref="composerRef"
               :target="messageTarget"
               data-testid="channel-compose"
               @sent="onSent"
               @scheduled="onScheduled"
+            />
+            <nldd-inline-dialog
+              v-if="channel.archived"
+              text="Dit kanaal is gearchiveerd"
+              supporting-text="Je kunt het lezen. Schrijven en reageren kan hier niet meer."
+              data-testid="channel-archived"
             />
           </nldd-container>
         </template>

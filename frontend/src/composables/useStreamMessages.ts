@@ -46,6 +46,8 @@ interface StreamMessagesOptions {
   formatTime: (iso: string) => string;
   /** Before a composer opens in this thread. */
   onAnswer?: (rootId: string) => void;
+  /** Keep a reply out of the channel, where it would not show. */
+  threadOnly?: () => boolean;
   /** Seen-tracking. Only ever handed a tracked item: context moves no cursor. */
   observe?: (el: Element | null, postId: string) => void;
 }
@@ -138,6 +140,7 @@ export function useStreamMessages(opts: StreamMessagesOptions) {
         channel_display_name: channel.display_name,
       }),
       threadId: rootId,
+      threadOnly: opts.threadOnly?.(),
       draft: {
         rootId,
         channelType,
@@ -197,6 +200,8 @@ export function useStreamMessages(opts: StreamMessagesOptions) {
   }
 
   return {
+    drawn,
+    replyingTo,
     messageBindings,
     registerMessage,
     toggleReply,

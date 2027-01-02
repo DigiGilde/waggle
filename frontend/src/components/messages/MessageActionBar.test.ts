@@ -79,6 +79,49 @@ describe('MessageActionBar', () => {
     expect(wrapper.find('[data-testid="message-action-reply"]').exists()).toBe(true);
   });
 
+  // Search results have no composer to open: the hit leads to the channel instead.
+  it('leaves the reply action out when asked, and keeps the rest', () => {
+    const wrapper = mount(MessageActionBar, {
+      props: { subject: 'Noor Bakker', hideReply: true },
+      slots: { extra: '<button data-testid="extra-control">Meer</button>' },
+    });
+
+    expect(wrapper.find('[data-testid="message-action-reply"]').exists()).toBe(false);
+    expect(wrapper.find('nldd-tooltip').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="message-action-react"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="extra-control"]').exists()).toBe(true);
+    // Nothing to focus, and no throw for a caller that still asks.
+    expect(() => (wrapper.vm as unknown as { focusReply: () => void }).focusReply()).not.toThrow();
+  });
+
+  // An archived channel takes no reaction.
+  it('leaves the emoji button out when asked, and keeps the rest', () => {
+    const wrapper = mount(MessageActionBar, {
+      props: { subject: 'Noor Bakker', hideReact: true },
+      slots: { extra: '<button data-testid="extra-control">Meer</button>' },
+    });
+
+    expect(wrapper.find('[data-testid="message-action-react"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="message-action-reply"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="extra-control"]').exists()).toBe(true);
+    // Nothing to focus, and no throw for a caller that still asks.
+    expect(() => (wrapper.vm as unknown as { focusReact: () => void }).focusReact()).not.toThrow();
+  });
+
+  it('closes an open picker when reacting is no longer possible, and keeps it closed', async () => {
+    const wrapper = mountBar();
+    await wrapper.find('[data-testid="message-action-react"]').trigger('click');
+    expect(wrapper.find('[data-testid="pick-plus-one"]').exists()).toBe(true);
+
+    await wrapper.setProps({ hideReact: true });
+    expect(wrapper.find('[data-testid="pick-plus-one"]').exists()).toBe(false);
+    expect(wrapper.find('.wg-message-actions').attributes('data-open')).toBeUndefined();
+
+    await wrapper.setProps({ hideReact: false });
+    expect(wrapper.find('[data-testid="message-action-react"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="pick-plus-one"]').exists()).toBe(false);
+  });
+
   // A control the caller brings whole, so the bar stays free of what it means.
   it('puts a caller-supplied control in the bar itself', () => {
     const wrapper = mountBar();

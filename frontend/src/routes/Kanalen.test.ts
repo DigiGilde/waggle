@@ -20,7 +20,7 @@ vi.mock('../components/PageShell.vue', () => ({
 vi.mock('../components/channel/ChannelView.vue', () => ({
   default: {
     name: 'ChannelView',
-    props: ['accountId', 'channelId', 'unread', 'hiddenPanels', 'sheetPanel'],
+    props: ['accountId', 'channelId', 'anchorId', 'unread', 'hiddenPanels', 'sheetPanel'],
     template: '<div slot="main">{{ channelId }}</div>',
   },
 }));
@@ -144,6 +144,16 @@ describe('Kanalen', () => {
     expect(page.findAll('[current]').map((row) => row.get('nldd-text-cell').attributes('text')))
       .toEqual(['Digitale Overheid', 'random']);
     expect(page.find('[heading-level="1"]').exists()).toBe(false);
+  });
+
+  it('opens a channel at the message in its address, and anew for another one', async () => {
+    const [one, other] = ['a'.repeat(26), 'b'.repeat(26)];
+    const page = await mountPage(`${CHANNEL}?bericht=${one}`);
+    const first = pane(page, 'main').element;
+    expect(channel(page).anchorId).toBe(one);
+    await go(`${CHANNEL}?bericht=${other}`);
+    expect(channel(page).anchorId).toBe(other);
+    expect(pane(page, 'main').element).not.toBe(first);
   });
 
   it('has what is unread in the panels and on the page of the channel', async () => {

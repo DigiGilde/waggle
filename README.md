@@ -38,6 +38,9 @@ A personal command centre for saved Mattermost messages.
   mental model, one source of truth.
 - Rich preview per card: markdown body, attachments (images in a lightbox,
   files as chips), author avatar, thread context, notes.
+- **Search** ("Zoeken") through every channel and conversation you are in, on
+  all connected servers, with filters on person, channel and period. The
+  Mattermost server does the searching, and Waggle stores no messages for it.
 - Bubble-up: defer a card to a moment in the future.
 - Blocked flag: mark that you are waiting on someone else.
 - A card stays in "Nieuw", also after you opened it, until you choose what to do
@@ -168,6 +171,10 @@ podman compose -f compose.dev.yaml down
 
 Waggle needs a Mattermost token. There are two routes, depending on how your
 Mattermost instance is configured.
+
+Search needs Mattermost 6.2 or newer: it searches all teams at once (a route
+from 6.1) and first reads your channel memberships (a route from 6.2, which the
+Postvak needs too). It was developed and measured against 12.2.1.
 
 ### Route A - Personal access token (preferred)
 

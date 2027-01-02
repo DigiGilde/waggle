@@ -1,11 +1,12 @@
 /**
  * The messages of one channel as the channel page holds them: the newest page,
- * refreshed by a poll, plus every older page the reader asked for.
+ * refreshed by a poll, plus every older page the reader asked for. Opened at a
+ * message it starts as a window around that one, which grows both ways until
+ * it reaches the newest message.
  *
- * Mattermost only pages by "before this post", so a refresh can only ever ask
- * for the newest page again. These two functions lay such pages over what is
- * already held without drawing a message twice and without silently skipping
- * one.
+ * A refresh can only ever ask for the newest page again. These functions lay
+ * such pages over what is already held without drawing a message twice and
+ * without silently skipping one.
  */
 import type { ChannelPostsResponse, ThreadMessage } from '../types/api';
 
@@ -26,6 +27,19 @@ export function prependPage(history: ChannelHistory, page: Page): ChannelHistory
   return {
     messages: [...page.messages.filter((m) => !held.has(m.post_id)), ...history.messages],
     hasEarlier: page.has_earlier,
+  };
+}
+
+/** A later page of a window into history, put after what is held. The window's
+ *  own start stands: a page asked for by "after" cannot tell where that is. */
+export function appendPage(
+  history: ChannelHistory,
+  page: Pick<ChannelPostsResponse, 'messages'>,
+): ChannelHistory {
+  const held = new Set(history.messages.map((m) => m.post_id));
+  return {
+    messages: [...history.messages, ...page.messages.filter((m) => !held.has(m.post_id))],
+    hasEarlier: history.hasEarlier,
   };
 }
 

@@ -6,6 +6,7 @@ import { useAccounts, useMe } from '../api/hooks';
 
 const ROUTES_WITH_BANNER = new Set<unknown>([
   'postvak', 'meelezen', 'nog-te-doen', 'reading-list', 'channels', 'channel-team', 'channel',
+  'search',
 ]);
 
 const accounts = useAccounts();

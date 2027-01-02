@@ -21,8 +21,8 @@ from sqlalchemy.future import select
 
 from devtools.mattermost_dev import (
     CONTEXT_VARIANTS,
-    channel_tagged_post_id,
     dev_channels,
+    seed_post_id,
     variant_card_fields,
 )
 from waggle.config import DEV_SYNTHETIC_EMAIL, DEV_SYNTHETIC_OIDC_SUB, get_settings
@@ -85,22 +85,17 @@ def _assert_safe_target(settings: Any) -> None:
     raise SystemExit(1)
 
 
-def _post_id(n: int) -> str:
-    return f"dev-seed-post-{n:04d}"
-
-
 def _mm_source_data(n: int, channel: str, channel_id: str) -> dict:
     """Refs only, the same keys production writes. Body, author, timestamp and
     attachments come from Mattermost per request - locally the dev mock.
 
-    `channel_id` picks one of the mock's fixed channels; channel_tagged_post_id
-    encodes which one into post_id, so the mock's get_post/get_thread resolve
-    to that same channel instead of always answering with Town Square (see
-    devtools.mattermost_dev._foreign_post_channel).
+    `channel_id` picks one of the mock's fixed channels, and seed_post_id
+    encodes which one, so the mock answers with that same channel. The card's
+    source_id is this same post_id, as sync writes it.
     """
-    post_id = _post_id(n)
+    post_id = seed_post_id(n, channel_id)
     return {
-        "post_id": channel_tagged_post_id(post_id, channel_id),
+        "post_id": post_id,
         "channel_id": channel_id,
         "channel_name": channel,
         "permalink": f"https://chat.localhost/dev-team/pl/{post_id}",
@@ -165,7 +160,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
             id=uuid.uuid4(),
             user_id=uid,
             source="mattermost",
-            source_id=f"dev-seed-{n}",
+            source_id=sd["post_id"],
             track=CardTrack.READING_LIST,
             position=(n + 1) * 100,
             completed_at=None,
@@ -184,7 +179,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
             id=uuid.uuid4(),
             user_id=uid,
             source="mattermost",
-            source_id=f"dev-seed-{n}",
+            source_id=sd["post_id"],
             track=CardTrack.READING_LIST,
             position=(n + 1) * 100,
             completed_at=None,
@@ -203,7 +198,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
             id=uuid.uuid4(),
             user_id=uid,
             source="mattermost",
-            source_id=f"dev-seed-{n}",
+            source_id=sd["post_id"],
             track=CardTrack.READING_LIST,
             position=(n + 1) * 100,
             completed_at=now - timedelta(days=read_i + 1),
@@ -224,7 +219,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
             id=uuid.uuid4(),
             user_id=uid,
             source="mattermost",
-            source_id=f"dev-seed-{n}",
+            source_id=sd["post_id"],
             track=CardTrack.TODO,
             position=(n + 1) * 100,
             started_at=None,
@@ -245,7 +240,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
             id=uuid.uuid4(),
             user_id=uid,
             source="mattermost",
-            source_id=f"dev-seed-{n}",
+            source_id=sd["post_id"],
             track=CardTrack.TODO,
             position=(n + 1) * 100,
             started_at=now - timedelta(hours=doe_i + 2),
@@ -266,7 +261,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
             id=uuid.uuid4(),
             user_id=uid,
             source="mattermost",
-            source_id=f"dev-seed-{n}",
+            source_id=sd["post_id"],
             track=CardTrack.TODO,
             position=(n + 1) * 100,
             started_at=None,
@@ -287,7 +282,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
             id=uuid.uuid4(),
             user_id=uid,
             source="mattermost",
-            source_id=f"dev-seed-{n}",
+            source_id=sd["post_id"],
             track=CardTrack.TODO,
             position=(n + 1) * 100,
             started_at=now - timedelta(days=done_i + 2),
@@ -308,7 +303,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
             id=uuid.uuid4(),
             user_id=uid,
             source="mattermost",
-            source_id=f"dev-seed-{n}",
+            source_id=sd["post_id"],
             track=CardTrack.TODO,
             position=(n + 1) * 100,
             started_at=None,
@@ -333,12 +328,12 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     # regardless of which channel the card claims.
     ch, _, cid = _CHANNELS[0]
     sd = _mm_source_data(n, ch, cid)
-    sd["thread_root_id"] = _post_id(9000)
+    sd["thread_root_id"] = seed_post_id(9000, cid)
     reply_card = Card(
         id=uuid.uuid4(),
         user_id=uid,
         source="mattermost",
-        source_id=f"dev-seed-{n}",
+        source_id=sd["post_id"],
         track="todo",
         position=50,
         started_at=None,
@@ -390,7 +385,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
                 id=uuid.uuid4(),
                 user_id=uid,
                 source="mattermost",
-                source_id=f"dev-seed-{n}",
+                source_id=sd["post_id"],
                 track=CardTrack.TODO,
                 position=(var_i + 1) * 5,
                 started_at=None,
@@ -520,7 +515,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         content="Dank voor de update, ik neem het mee naar het teamoverleg.",
         scheduled_at=now - timedelta(days=1, hours=2),
         sent_at=now - timedelta(days=1, hours=2) + timedelta(seconds=5),
-        sent_post_id=_post_id(9999),
+        sent_post_id=seed_post_id(9999, todo_cards[8].source_data["channel_id"]),
         sending_attempts=1,
         last_attempt_at=now - timedelta(days=1, hours=2),
         idempotency_key=f"{ikey_base}-sent1",
@@ -606,18 +601,19 @@ async def _seed_persona(
     for n in range(reading + todo):
         ch, _, cid = _CHANNELS[n % len(_CHANNELS)]
         track = "reading_list" if n < reading else "todo"
+        sd = _mm_source_data(n, ch, cid)
         session.add(
             Card(
                 id=uuid.uuid4(),
                 user_id=uid,
                 account_id=account_id,
                 source="mattermost",
-                source_id=f"dev-{oidc_sub}-{n}",
+                source_id=sd["post_id"],
                 track=track,
                 position=(n + 1) * 100,
                 created_at=now - timedelta(days=n % 14),
                 updated_at=now - timedelta(hours=n % 24),
-                source_data=_mm_source_data(n, ch, cid),
+                source_data=sd,
             )
         )
     await session.flush()

@@ -30,6 +30,7 @@ const ROUTES = [
   // dropped the task list's coverage; fixed here alongside adding Postvak's).
   '/',
   '/meelezen',
+  '/zoeken',
   '/kanalen',
   '/kanalen/a1/ch-1',
   '/nog-te-doen',
@@ -197,10 +198,13 @@ for (const route of ROUTES) {
     await login(page);
     await page.addInitScript({ path: 'node_modules/axe-core/axe.min.js' });
 
-    if (route.startsWith('/kanalen')) await stubTargets(page);
+    if (route.startsWith('/kanalen') || route === '/zoeken') await stubTargets(page);
     if (route === '/kanalen/a1/ch-1') await stubChannelPosts(page);
 
     await page.goto(route);
+    if (route === '/zoeken') {
+      await expect(page.getByTestId('search-hint')).toBeVisible();
+    }
     if (route === '/kanalen') {
       // With a team open, so its rows are checked too.
       await page.getByRole('link', { name: 'Directe berichten' }).click();

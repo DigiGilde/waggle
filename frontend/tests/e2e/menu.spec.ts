@@ -150,7 +150,7 @@ test.describe('beside the page', () => {
     await page.goto('/leeslijst');
     // Inside the list: the row sticks no longer than its list lasts.
     await page.addStyleTag({ content: '[role="search"] + * { margin-bottom: 3000px; }' });
-    const search = page.getByRole('button', { name: /^Zoeken/ });
+    const search = page.getByRole('button', { name: /^Zoek in deze lijst/ });
     await search.click();
     const field = page.getByRole('searchbox');
     await expect(field).toBeFocused();

@@ -179,6 +179,8 @@ per user, never one global key. Endpoints without a cookie
 - Channel/people picker (`GET /api/mm/targets` / `POST /api/mm/people`): 60
   and 20/minute respectively
 - The user's own sidebar arrangement (`GET /api/mm/sidebar`): 60/minute
+- Searching Mattermost (`POST /api/mm/search`): 60/minute. The search page
+  asks once per linked server, and searches by itself while you type
 
 The IP fallback needs the client address the ZAD router appends to
 `X-Forwarded-For`. `WAGGLE_TRUSTED_PROXY_HOPS` (image default `1`) makes the app
@@ -516,13 +518,17 @@ Mattermost itself; the difference only counts for a hijacked session, which the
 session cookie, the Origin check and the same rate limit stand against.
 
 The channel page (`/kanalen`) is a third reader, and not tied to a card: it
-fetches the messages of any channel or conversation you are a member of, the
-newest 30 and 30 older ones per click. Pass-through like the panels, and
-looking is read-only: no read it makes moves a Mattermost read cursor, so a
-channel stays as unread as it was (`kanaal.spec.ts` fails on any write made
-while looking around). The channel id is checked against your own memberships
-before any other lookup names it, and a channel you are not in answers 404, the
-same as one that does not exist. It carries the 60 per minute limit too.
+fetches the messages of any channel or conversation you are a member of, by
+default the newest 30 and 30 more per step, back (`before_id`) or forward
+(`after_id`). `around_id` opens the channel at one message, with up to 30 on
+either side. A message that is deleted, unreadable or in another channel than
+the one named answers 404 `message not found`, the same as one that does not
+exist. Pass-through like the panels, and looking is read-only: no read it makes
+moves a Mattermost read cursor, so a channel stays as unread as it was
+(`kanaal.spec.ts` fails on any write made while looking around). The channel id
+is checked against your own memberships before any other lookup names it, and a
+channel you are not in answers 404, the same as one that does not exist. It
+carries the 60 per minute limit too.
 
 Writing on that page is the "Nieuw bericht" send, addressed to the open
 channel. Mattermost marks a channel as viewed for whoever posts a message of
@@ -533,22 +539,62 @@ That takes the reach of a hijacked session from channels holding a card or an
 unread message to every channel of that user, back to its first message. The
 token could always read those. The session cookie, the Origin check and the
 rate limit are what stand in between. The page's own address carries the
-account and channel id, so the edge's request log shows which channel was
-opened on a page load too, not only in the API path.
+account and channel id, and the message id when it opens at a message, so the
+edge's request log shows which channel was opened on a page load too, not only
+in the API path.
+
+Search (`/zoeken`, `POST /api/mm/search`) is the fourth reader and the widest:
+one request searches every channel and conversation you are in on one linked
+server, archived channels included unless you leave them out.
+
+- **What goes to Mattermost**: the words you typed, with the filters added as
+  Mattermost's own modifiers (usernames, channel ids, days), in the body of
+  `POST /posts/search`. A channel name typed behind `in:` is replaced by the
+  ids of your own channels of that name: Mattermost resolves a name within one
+  team only, and this search covers all of them. When a search finds nothing,
+  a second query without your words can follow, to tell "no hits" from a server
+  that finds nothing at all.
+- **What comes back**: at most 100 messages per request, shaped like the
+  channel page's, with the name of each channel and the card you already have
+  for a message. Older hits are a new request that searches further back.
+- **Membership**: a channel you filter on is checked against your memberships
+  before the search, and answers 404 when you are not in it. The answer is
+  filtered again: a hit in a channel you are not a member of, or one that is
+  deleted, is dropped, whatever Mattermost returned.
+- **Nothing is stored**: no index, no search history, no copy of a hit. The
+  server remembers for ten minutes, in memory, that searching worked for an
+  account, not what was searched. The browser holds the words and the hits in
+  the page's memory only.
+- **The words are never logged**: they travel in a request body, and a failed
+  search surfaces as an error of our own that does not show the request.
+- **Not in the audit trail**: without the words a row would say little, and it
+  would record per employee when they search. Opening a channel shows the same
+  messages and leaves no row either.
+
+For a hijacked session this adds speed, not reach: the same messages were
+already readable channel by channel, but a search finds the sensitive one at
+once. The session cookie, the Origin check and the 60 per minute limit stand in
+between.
 
 Mattermost can record these reads itself. With post delivery tracking switched
 on (a feature flag plus a setting, both off by default), the server writes an
 audit record per message of someone else it hands out over the REST API,
 naming the reader, the message and the channel. It does so only in the
 channels it is set to track, and never in a direct or group conversation.
-Reads by Waggle count like any other, this page included. Read in the server
-source: `app/delivery_tracking.go`, `api4/post.go` and
-`store/sqlstore/delivery_tracking_store.go`, `mattermost/mattermost` master
-at `0d64fc2f7` on 2026-12-23.
+Reads by Waggle count like any other, the channel page and search hits
+included. Read in the server source: `app/delivery_tracking.go`,
+`api4/post.go` and `store/sqlstore/delivery_tracking_store.go`,
+`mattermost/mattermost` master at `0d64fc2f7` on 2026-12-23.
+
+A search goes further than that. The server's ordinary audit log, also off by
+default, can record each search with the search terms in it (`searchPosts` in
+`api4/post.go` and `SearchParameter.Auditable` in `model/post.go`, v12.2.1). So
+what Waggle keeps out of its own logs can still be in Mattermost's, as it would
+be for a search in Mattermost's own app.
 
 Source: `backend/waggle/api/mm_context.py`, `backend/waggle/api/mm_thread.py`,
-`backend/waggle/api/mm_channels.py` and `_assert_post_in_card_channel` in
-`backend/waggle/api/reactions.py`.
+`backend/waggle/api/mm_channels.py`, `backend/waggle/api/mm_search.py` and
+`_assert_post_in_card_channel` in `backend/waggle/api/reactions.py`.
 
 ## Response caching, browser storage and access logs
 
@@ -561,7 +607,8 @@ lines outlive it at the edge. Three rules keep those surfaces small:
   for a day, custom emoji for seven days - all `private`. Documents, video,
   forced downloads and the HTML preview are `no-store`.
 - **User-typed text never travels in a query string.** Mention-candidates,
-  resolve-mentions and people search are POST with the text in the body.
+  resolve-mentions, people search and message search are POST with the text in
+  the body.
   Rationale: uvicorn's access log and the ZAD ingress both record request
   lines verbatim, and the ingress log is outside our reach. The production
   image runs uvicorn with `--no-access-log`; the edge still records request

@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AccountStatusResponse, ChannelHeader, ThreadMessage } from '../../types/api';
 
-const { runWrites, useChannelHistory, push, back, historyEntry, accounts } = vi.hoisted(() => ({
+const { runWrites, useChannelHistory, push, replace, back, historyEntry, accounts } = vi.hoisted(() => ({
   runWrites: vi.fn(),
   useChannelHistory: vi.fn(),
   push: vi.fn(),
+  replace: vi.fn(),
   back: vi.fn(),
   historyEntry: { back: null as string | null },
   accounts: { value: [] as unknown[] },
@@ -28,8 +29,11 @@ vi.mock('../../api/hooks', async () => {
 vi.mock('vue-router', () => ({
   useRouter: () => ({
     push,
+    replace,
     back,
-    resolve: () => ({ href: '/kanalen' }),
+    resolve: (to: { params?: { accountId: string; channelId: string } }) => ({
+      href: to.params ? `/kanalen/${to.params.accountId}/${to.params.channelId}` : '/kanalen',
+    }),
     options: { history: { state: historyEntry } },
     afterEach: () => () => {},
     onError: () => () => {},
@@ -43,13 +47,19 @@ vi.mock('./ChannelMessages.vue', () => ({
       'accountId',
       'channel',
       'messages',
+      'hasUnread',
       'collapsedThreads',
       'currentUser',
       'hasEarlier',
       'loadingEarlier',
       'earlierFailed',
+      'anchorId',
+      'anchorRootId',
+      'hasLater',
+      'loadingLater',
+      'laterFailed',
     ],
-    emits: ['loadEarlier'],
+    emits: ['loadEarlier', 'loadLater'],
     template: '<div data-testid="messages"><slot name="end" /></div>',
   },
 }));
@@ -79,6 +89,8 @@ import {
   scheduleDelayedSend,
   SEND_UNDO_WINDOW_MS,
 } from '../../lib/delayedSend';
+import { EMPTY_FILTERS } from '../../lib/searchFilters';
+import { resetSearchSession, useSearchSession } from '../../stores/searchSession';
 import { _resetNotificationsForTests, useNotificationList } from '../notifications';
 
 import ChannelView from './ChannelView.vue';
@@ -92,6 +104,7 @@ const CHANNEL: ChannelHeader = {
   team_id: 't1',
   team_display_name: 'Rijk',
   team_name: 'rijk',
+  archived: false,
 };
 
 function account(id: string, label: string): AccountStatusResponse {
@@ -115,6 +128,8 @@ function historyState() {
     currentUser: ref({ user_id: 'me', username: 'me', display_name: 'Ik', avatar_version: 0, mine: true }),
     messages: shallowRef<ThreadMessage[]>([]),
     hasEarlier: ref(true),
+    anchorPostId: ref<string | null>(null),
+    hasLater: ref(false),
     isLoading: ref(false),
     isFetching: ref(false),
     error: shallowRef<Error | null>(null),
@@ -122,14 +137,18 @@ function historyState() {
     isLoadingEarlier: ref(false),
     earlierFailed: ref(false),
     loadEarlier: vi.fn(),
+    isLoadingLater: ref(false),
+    laterFailed: ref(false),
+    loadLater: vi.fn(),
     refetch: vi.fn(),
   };
 }
 
 let history: ReturnType<typeof historyState>;
 
-function mountView(options: { attachTo?: HTMLElement } = {}) {
-  return mount(ChannelView, { props: { accountId: 'a1', channelId: 'c1', hiddenPanels: [] }, ...options });
+function mountView(options: { attachTo?: HTMLElement; anchorId?: string } = {}) {
+  const { anchorId, ...rest } = options;
+  return mount(ChannelView, { props: { accountId: 'a1', channelId: 'c1', anchorId, hiddenPanels: [] }, ...rest });
 }
 
 /** A message sent from this channel's own field, as the composer starts one. */
@@ -154,6 +173,7 @@ beforeEach(() => {
   useChannelHistory.mockReset();
   useChannelHistory.mockImplementation(() => history);
   push.mockReset();
+  replace.mockReset();
   back.mockReset();
   historyEntry.back = null;
   accounts.value = [account('a1', 'Rijksoverheid')];
@@ -170,7 +190,7 @@ afterEach(() => {
 describe('ChannelView', () => {
   it('asks for the channel the route names', () => {
     mountView();
-    expect(useChannelHistory).toHaveBeenCalledWith('a1', 'c1');
+    expect(useChannelHistory).toHaveBeenCalledWith('a1', 'c1', undefined);
   });
 
   it('holds the place of the name and the messages while they load', () => {
@@ -199,6 +219,13 @@ describe('ChannelView', () => {
       expect(readAll(view).exists()).toBe(false);
       await view.setProps({ unread: row });
       expect(readAll(view).attributes('text')).toBe('Alles gelezen');
+    });
+
+    it('is not there while the channel goes on after what is shown', () => {
+      history.hasLater.value = true;
+      const view = mount(ChannelView, { props: { ...props, unread: row } });
+      expect(readAll(view).exists()).toBe(false);
+      expect(view.getComponent({ name: 'ChannelMessages' }).props('hasUnread')).toBe(false);
     });
 
     it('moves the cursor of the channel and of every thread in it that counts', async () => {
@@ -282,6 +309,48 @@ describe('ChannelView', () => {
       expect(supportingText(mountView())).toBe('Groepsgesprek');
     });
 
+    describe('"Zoek in dit kanaal"', () => {
+      const session = useSearchSession();
+      const button = (wrapper: ReturnType<typeof mountView>) => wrapper.find('[data-testid="channel-search"]');
+
+      beforeEach(() => resetSearchSession());
+
+      it('sits at the end of the title line, named after what is searched', () => {
+        const channelButton = button(mountView());
+        expect(channelButton.attributes('slot')).toBe('end');
+        expect(channelButton.element.parentElement?.tagName).toBe('NLDD-TITLE');
+        expect(channelButton.attributes('text')).toBe('Zoek in dit kanaal');
+        expect(channelButton.attributes('start-icon')).toBe('magnifier');
+
+        for (const channel_type of ['D', 'G'] as const) {
+          history.channel.value = { ...CHANNEL, channel_type, team_display_name: null };
+          expect(button(mountView()).attributes('text')).toBe('Zoek in dit gesprek');
+        }
+      });
+
+      it('opens the search page with this channel as the only filter, and nothing of a search before', async () => {
+        session.terms.value = 'notaris';
+        session.filters.value = { ...EMPTY_FILTERS, onlyMine: true, period: 'last-month' };
+
+        await button(mountView()).trigger('click');
+        expect(session.terms.value).toBe('');
+        expect(session.filters.value).toEqual({
+          ...EMPTY_FILTERS,
+          channels: [{ accountId: 'a1', channelId: 'c1', label: 'Algemeen' }],
+        });
+        expect(session.submitted.value).toBeNull();
+        expect(push).toHaveBeenCalledWith({ name: 'search' });
+      });
+
+      it('is not offered before the channel is known, or for one without a name', () => {
+        history.channel.value = null;
+        expect(button(mountView()).exists()).toBe(false);
+
+        history.channel.value = { ...CHANNEL, display_name: '' };
+        expect(button(mountView()).exists()).toBe(false);
+      });
+    });
+
     it('hands the messages what the history holds, and pages back on request', async () => {
       history.isLoadingEarlier.value = true;
       const wrapper = mountView();
@@ -300,6 +369,16 @@ describe('ChannelView', () => {
 
       messages.vm.$emit('loadEarlier');
       expect(history.loadEarlier).toHaveBeenCalledTimes(1);
+    });
+
+    it('opens at the newest message: no message to show, nothing later to page to', () => {
+      const wrapper = mountView();
+      const messages = wrapper.findComponent({ name: 'ChannelMessages' });
+
+      expect(messages.props('anchorId')).toBeUndefined();
+      expect(messages.props('anchorRootId')).toBeNull();
+      expect(messages.props('hasLater')).toBe(false);
+      expect(wrapper.find('[data-testid="channel-to-latest"]').exists()).toBe(false);
     });
 
     it('takes a message in place, addressed to this channel and no other', () => {
@@ -432,8 +511,46 @@ describe('ChannelView', () => {
       });
     });
 
-    // An archived channel comes back without a name, and Mattermost would
-    // refuse the message.
+    describe('archived', () => {
+      beforeEach(() => {
+        history.channel.value = { ...CHANNEL, archived: true };
+      });
+
+      it('says so under its name and where a message would be written', () => {
+        const wrapper = mountView();
+        expect(supportingText(wrapper)).toBe('Rijk, gearchiveerd');
+        expect(wrapper.find('[data-testid="channel-compose"]').exists()).toBe(false);
+
+        const note = wrapper.find('[data-testid="channel-archived"]');
+        expect(note.element.tagName).toBe('NLDD-INLINE-DIALOG');
+        expect(note.attributes('text')).toBe('Dit kanaal is gearchiveerd');
+        expect(note.attributes('supporting-text')).toBe(
+          'Je kunt het lezen. Schrijven en reageren kan hier niet meer.',
+        );
+        expect(wrapper.findComponent({ name: 'ChannelMessages' }).props('channel').archived).toBe(true);
+      });
+
+      it('says so in a window into its history too, next to the way to its newest messages', () => {
+        history.hasLater.value = true;
+        const wrapper = mountView({ anchorId: 'p1' });
+        expect(wrapper.find('[data-testid="channel-to-latest"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="channel-archived"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="channel-compose"]').exists()).toBe(false);
+      });
+
+      it('can still be searched', () => {
+        expect(mountView().find('[data-testid="channel-search"]').exists()).toBe(true);
+      });
+    });
+
+    it('has no such note for a channel that is open', () => {
+      const wrapper = mountView();
+      expect(wrapper.find('[data-testid="channel-archived"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="channel-compose"]').exists()).toBe(true);
+    });
+
+    // A server that will not describe an archived channel gives it no name,
+    // and Mattermost would refuse the message.
     it('takes no message in a channel Mattermost no longer describes', () => {
       history.channel.value = { ...CHANNEL, display_name: '', team_id: null, team_display_name: null };
       const wrapper = mountView();
@@ -450,6 +567,113 @@ describe('ChannelView', () => {
       const stale = mountView().find('nldd-banner');
       expect(stale.attributes('variant')).toBe('warning');
       expect(stale.attributes('text')).toBe('Verversen is mislukt. Je ziet de berichten van eerder.');
+    });
+  });
+
+  describe('opened at a message', () => {
+    const ANCHOR = 'reply0000000000000000000a1';
+    const ROOT = 'root00000000000000000000a1';
+    const toLatest = (wrapper: ReturnType<typeof mountView>) =>
+      wrapper.find('[data-testid="channel-to-latest"]');
+
+    beforeEach(() => {
+      history.channel.value = CHANNEL;
+      history.anchorPostId.value = ROOT;
+      history.hasLater.value = true;
+    });
+
+    it('asks for the channel around that message', () => {
+      mountView({ anchorId: ANCHOR });
+      expect(useChannelHistory).toHaveBeenCalledWith('a1', 'c1', ANCHOR);
+    });
+
+    it('hands the messages the message asked for and the one it was found under', () => {
+      history.isLoadingLater.value = true;
+      history.laterFailed.value = true;
+      const messages = mountView({ anchorId: ANCHOR }).findComponent({ name: 'ChannelMessages' });
+
+      expect(messages.props()).toMatchObject({
+        anchorId: ANCHOR,
+        anchorRootId: ROOT,
+        hasLater: true,
+        loadingLater: true,
+        laterFailed: true,
+      });
+    });
+
+    it('pages forward on request', () => {
+      const wrapper = mountView({ anchorId: ANCHOR });
+      wrapper.findComponent({ name: 'ChannelMessages' }).vm.$emit('loadLater');
+      expect(history.loadLater).toHaveBeenCalledTimes(1);
+      expect(history.loadEarlier).not.toHaveBeenCalled();
+    });
+
+    // A message sent from here would land at the end of the channel, which a
+    // window into its history does not show.
+    it('takes no message while the channel goes on after what is shown', () => {
+      const wrapper = mountView({ anchorId: ANCHOR });
+      expect(wrapper.findComponent({ name: 'ReplyComposer' }).exists()).toBe(false);
+      expect(wrapper.find('[data-testid="channel-compose"]').exists()).toBe(false);
+    });
+
+    it('links to the same channel at its newest messages, without the message', () => {
+      const link = toLatest(mountView({ anchorId: ANCHOR }));
+      expect(link.attributes('text')).toBe('Naar de nieuwste berichten');
+      expect(link.attributes('href')).toBe('/kanalen/a1/c1');
+    });
+
+    it('goes there in place on a plain click', async () => {
+      const wrapper = mountView({ anchorId: ANCHOR });
+      const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+      toLatest(wrapper).element.dispatchEvent(click);
+
+      expect(click.defaultPrevented).toBe(true);
+      expect(push).toHaveBeenCalledWith({
+        name: 'channel',
+        params: { accountId: 'a1', channelId: 'c1' },
+      });
+    });
+
+    it.each([
+      ['with Cmd', { metaKey: true }],
+      ['with Ctrl', { ctrlKey: true }],
+      ['with Shift', { shiftKey: true }],
+      ['with Alt', { altKey: true }],
+      ['of the middle button', { button: 1 }],
+    ])('leaves a click %s to the browser, so a new tab works', (_label, init) => {
+      const wrapper = mountView({ anchorId: ANCHOR });
+      const click = new MouseEvent('click', { bubbles: true, cancelable: true, ...init });
+      toLatest(wrapper).element.dispatchEvent(click);
+
+      expect(click.defaultPrevented).toBe(false);
+      expect(push).not.toHaveBeenCalled();
+    });
+
+    it('does not offer a send from before as going out here', () => {
+      vi.useFakeTimers();
+      startSend(() => new Promise<void>(() => {}));
+      const wrapper = mountView({ anchorId: ANCHOR });
+      expect(wrapper.find('[data-testid="channel-sending"]').exists()).toBe(false);
+      expect(toLatest(wrapper).exists()).toBe(true);
+    });
+
+    it('becomes the channel page once nothing later is left', async () => {
+      const wrapper = mountView({ anchorId: ANCHOR });
+      history.hasLater.value = false;
+      await wrapper.vm.$nextTick();
+
+      expect(toLatest(wrapper).exists()).toBe(false);
+      expect(wrapper.findComponent({ name: 'ReplyComposer' }).props('target')).toMatchObject({
+        key: 'channel:a1:c1',
+      });
+      expect(wrapper.findComponent({ name: 'ChannelMessages' }).props('hasLater')).toBe(false);
+    });
+
+    it('has neither link nor window when the message is a recent one', () => {
+      history.hasLater.value = false;
+      const wrapper = mountView({ anchorId: ANCHOR });
+      expect(toLatest(wrapper).exists()).toBe(false);
+      expect(wrapper.findComponent({ name: 'ReplyComposer' }).exists()).toBe(true);
     });
   });
 
@@ -497,6 +721,67 @@ describe('ChannelView', () => {
       expect(mountView().find('nldd-banner').attributes('text')).toBe(
         'Dit kanaal of gesprek is niet gevonden.',
       );
+    });
+
+    describe('at a message that is gone', () => {
+      const ANCHOR = 'weg00000000000000000000001';
+      const gone = () => new ApiError(404, { detail: 'message not found' }, 'message not found');
+
+      it('says the message is not there, and shows the channel instead on request', async () => {
+        history.error.value = gone();
+        const wrapper = mountView({ anchorId: ANCHOR });
+        const banner = wrapper.find('nldd-banner');
+
+        expect(banner.attributes('variant')).toBe('critical');
+        expect(banner.attributes('text')).toBe('Dit bericht is niet gevonden.');
+        expect(banner.attributes('supporting-text')).toBe(
+          'Het is verwijderd, of het staat niet in dit kanaal.',
+        );
+        expect(wrapper.find('[data-testid="channel-other"]').exists()).toBe(false);
+        expect(wrapper.find('[data-testid="channel-retry"]').exists()).toBe(false);
+        expect(wrapper.find('[data-testid="messages"]').exists()).toBe(false);
+
+        const show = wrapper.find('[data-testid="channel-latest"]');
+        expect(show.attributes('text')).toBe('Toon het kanaal');
+        await show.trigger('click');
+        // Replaced, not pushed: "back" should not land on the dead address.
+        expect(replace).toHaveBeenCalledWith({
+          name: 'channel',
+          params: { accountId: 'a1', channelId: 'c1' },
+        });
+        expect(push).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['the channel itself is not there', { detail: 'channel not found' }],
+        ['the answer names no reason', null],
+        ['the answer is not JSON', '<html>Not Found</html>'],
+        ['the reason is a validation list', { detail: [{ loc: ['query'], msg: 'message not found' }] }],
+      ])('still reads a 404 as the channel when %s', (_label, body) => {
+        history.error.value = new ApiError(404, body, 'nee');
+        const wrapper = mountView({ anchorId: ANCHOR });
+        expect(wrapper.find('nldd-banner').attributes('text')).toBe(
+          'Dit kanaal of gesprek is niet gevonden.',
+        );
+        expect(wrapper.find('[data-testid="channel-latest"]').exists()).toBe(false);
+      });
+
+      it('does not take another status with the same words for it', () => {
+        history.error.value = new ApiError(502, { detail: 'message not found' }, 'down');
+        const wrapper = mountView({ anchorId: ANCHOR });
+        expect(wrapper.find('nldd-banner').attributes('text')).toBe('Mattermost is niet bereikbaar.');
+      });
+
+      // The link is what is broken then, and the message may well be there.
+      it('points at the Mattermost link first when the account is not linked any more', () => {
+        accounts.value = [{ ...account('a1', 'Rijksoverheid'), status: 'expired' }];
+        history.error.value = gone();
+        const wrapper = mountView({ anchorId: ANCHOR });
+        expect(wrapper.find('nldd-banner').attributes('text')).toBe(
+          'Berichten kunnen niet worden geladen tot de Mattermost-koppeling is hersteld.',
+        );
+        expect(wrapper.find('[data-testid="channel-latest"]').exists()).toBe(false);
+      });
     });
 
     it('asks for patience when Mattermost rate-limits', () => {

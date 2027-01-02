@@ -7,7 +7,7 @@ import { authorName } from '../../lib/messageAuthor';
 import { mmAvatarUrl } from '../../lib/mmLinks';
 import { formatRelative } from '../../lib/timeFormat';
 import type { LightboxImage } from '../../composables/useImageLightbox';
-import type { Reactor, ThreadAttachment, ThreadMessage } from '../../types/api';
+import type { ReactionGroup, Reactor, ThreadAttachment, ThreadMessage } from '../../types/api';
 import AttachmentPreview, { attachmentKind } from '../attachments/AttachmentPreview.vue';
 import { initials } from './cardViewUtils';
 import ReactionBar from '../composer/ReactionBar.vue';
@@ -26,6 +26,8 @@ const props = defineProps<{
   /** The caller offers an add-reaction control of its own (the Postvak's
    *  floating action bar), so this message's own inline one stays off. */
   hideAddReaction?: boolean;
+  /** Reactions can be read, not given: the channel is archived. */
+  readOnly?: boolean;
   /** The Postvak stream dates every message relatively, so a thread's own
    *  message may not arrive in the card view's absolute notation beside it. */
   relativeTime?: boolean;
@@ -39,8 +41,13 @@ const props = defineProps<{
 }>();
 
 /** Every image of the message, so the lightbox can step through them.
- *  `focusAddReaction`: the caller's add-reaction control should take focus. */
-const emit = defineEmits<{ openImages: [images: LightboxImage[], index: number]; focusAddReaction: [] }>();
+ *  `focusAddReaction`: the caller's add-reaction control should take focus.
+ *  `reactionsChange`: see ReactionBar. */
+const emit = defineEmits<{
+  openImages: [images: LightboxImage[], index: number];
+  focusAddReaction: [];
+  reactionsChange: [groups: ReactionGroup[]];
+}>();
 
 const reactionBar = ref<{ toggle: (emoji: string) => void } | null>(null);
 
@@ -148,7 +155,9 @@ function lightboxImages(): LightboxImage[] {
           :account-id="accountId"
           :current-user="currentUser"
           :hide-add="hideAddReaction"
+          :read-only="readOnly"
           @focus-add="emit('focusAddReaction')"
+          @reactions-change="emit('reactionsChange', $event)"
         />
       </div>
     </div>

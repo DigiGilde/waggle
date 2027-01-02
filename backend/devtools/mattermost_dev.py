@@ -27,11 +27,12 @@ import os
 import re
 import time
 import uuid
-from collections.abc import Callable, Coroutine
-from datetime import datetime
+from collections.abc import Callable, Coroutine, Iterator
+from datetime import UTC, datetime
 from typing import Any
 
 from devtools.fake_files import png_bytes
+from devtools.search_corpus import ARCHIVED_CHANNEL_ID, CORPUS, CorpusMessage
 from waggle.integrations.mattermost import (
     POST_MARKER_PROP,
     MattermostClient,
@@ -206,25 +207,28 @@ _SHORT_MESSAGES = (
 )
 
 
-# A dev-seed post id may carry a "-chN" suffix (see channel_tagged_post_id)
-# naming which _CHANNELS entry it belongs to; content selection below must
-# read the id underneath that tag, or every card in the same channel would
-# collapse onto one content pattern.
-_CHANNEL_SUFFIX_RE = re.compile(r"-ch(\d+)$")
+_SEED_POST_RE = re.compile(r"^devseedpostch(\d{2})\d{11}$")
+
+
+def seed_post_id(n: int, channel_id: str) -> str:
+    """The post id of dev-seed card `n` in one of the mock's channels. It is
+    shaped like Mattermost's own, because the API refuses any other, and it
+    names its channel, so the mock can answer with that one."""
+    idx = next(i for i, c in enumerate(_CHANNELS) if c.id == channel_id)
+    return f"devseedpostch{idx:02d}{n:011d}"
 
 
 def _card_slot(post_id: str) -> int:
     """A stable number per post id; its trailing digits when it has them, so
     consecutive seeded cards do not all look alike."""
-    base = _CHANNEL_SUFFIX_RE.sub("", post_id)
-    digits = "".join(c for c in base[-4:] if c.isdigit())
+    digits = "".join(c for c in post_id[-4:] if c.isdigit())
     return int(digits) if digits else sum(post_id.encode())
 
 
 def _foreign_post_channel(post_id: str) -> str:
-    """The channel a foreign (card-owned) post id names via its "-chN" tag;
-    Town Square for an untagged id or an out-of-range index."""
-    m = _CHANNEL_SUFFIX_RE.search(post_id)
+    """The channel a foreign (card-owned) post id names (see seed_post_id), or
+    Town Square for any other id or an out-of-range index."""
+    m = _SEED_POST_RE.match(post_id)
     if m:
         idx = int(m.group(1))
         if 0 <= idx < len(_CHANNELS):
@@ -242,16 +246,6 @@ def dev_teams() -> tuple[MMTeam, ...]:
     """The mock's teams, so fake-mm can serve an icon for one of them without
     reaching into this module's private names."""
     return (_TEAM, _TEAM2)
-
-
-def channel_tagged_post_id(post_id: str, channel_id: str) -> str:
-    """Tag `post_id` with `channel_id`'s position in the mock's channel list,
-    so a foreign anchor resolves to that channel instead of the Town Square
-    default. `channel_id` outside the mock's set leaves `post_id` untouched."""
-    for idx, c in enumerate(_CHANNELS):
-        if c.id == channel_id:
-            return f"{post_id}-ch{idx}"
-    return post_id
 
 
 def _saved_post_message(post_id: str) -> str:
@@ -398,7 +392,12 @@ CONTEXT_VARIANTS: dict[str, tuple[int, int]] = {
     "no-thread": (0, 0),
 }
 
-VARIANT_POST_ID_PREFIX = "dev-variant-"
+
+def variant_post_id(slug: str) -> str:
+    return _mmid(f"devvariant{slug.replace('-', '')}")
+
+
+_VARIANT_SLUGS = {variant_post_id(slug): slug for slug in CONTEXT_VARIANTS}
 
 # What each variant card says, so a tester reads what the panel below it should
 # be doing. The counts come from CONTEXT_VARIANTS, so a card cannot describe a
@@ -464,17 +463,14 @@ def variant_card_fields(slug: str) -> dict[str, Any]:
     """
     _, saved_pos = CONTEXT_VARIANTS[slug]
     return {
-        "post_id": VARIANT_POST_ID_PREFIX + slug,
+        "post_id": variant_post_id(slug),
         # A saved reply hangs off the channel post the mock roots its thread on.
         "thread_root_id": _timeline_post_id(_THREAD_ROOT_INDEX) if saved_pos else None,
     }
 
 
 def _variant_slug(post_id: str) -> str | None:
-    if not post_id.startswith(VARIANT_POST_ID_PREFIX):
-        return None
-    slug = post_id[len(VARIANT_POST_ID_PREFIX) :]
-    return slug if slug in CONTEXT_VARIANTS else None
+    return _VARIANT_SLUGS.get(post_id)
 
 
 # total_msg_count(_root) feed unread_service.unread_count; a value equal to
@@ -639,6 +635,21 @@ _CHANNELS = [
     ),
 ]
 
+# Left out of _CHANNELS as Mattermost leaves it out of /users/me/channels
+# without include_deleted: otherwise only the membership, a lookup by id and a
+# search still know it. Its history is the search corpus alone.
+_ARCHIVED_CHANNEL = MMChannelBrief(
+    id=ARCHIVED_CHANNEL_ID,
+    type="O",
+    display_name="Project Sperwer",
+    name="pro-sperwer",
+    team_id=_TEAM.id,
+    last_post_at=500,
+    delete_at=1_740_000_000_000,
+    total_msg_count=5,
+    total_msg_count_root=5,
+)
+
 # channel_id -> (msg_count, msg_count_root, mention_count, mention_count_root,
 # last_viewed_at_ms, muted). The current-user's channel_member row, before any
 # write endpoint touches it. A count below the channel's own total_msg_count*
@@ -782,6 +793,15 @@ _INITIAL_MEMBERSHIPS: dict[str, MMChannelMembership] = {
         last_viewed_at_ms=_TIMELINE_BASE_MS,
         muted=False,
     ),
+    ARCHIVED_CHANNEL_ID: MMChannelMembership(
+        channel_id=ARCHIVED_CHANNEL_ID,
+        msg_count=5,
+        msg_count_root=5,
+        mention_count=0,
+        mention_count_root=0,
+        last_viewed_at_ms=_TIMELINE_BASE_MS,
+        muted=False,
+    ),
 }
 
 # Sidebar categories per team. Favorites and direct_messages seed "top"
@@ -916,7 +936,7 @@ def reset_dev_mock_state() -> None:
 
 
 def _channel_by_id(channel_id: str) -> MMChannelBrief | None:
-    return next((c for c in _CHANNELS if c.id == channel_id), None)
+    return next((c for c in (*_CHANNELS, _ARCHIVED_CHANNEL) if c.id == channel_id), None)
 
 
 # Ids for the synthetic posts get_unread_posts hands back around a channel's
@@ -1067,31 +1087,149 @@ def _created_roots(channel_id: str) -> list[dict[str, Any]]:
     )
 
 
-def _channel_history(channel_id: str) -> list[dict[str, Any]] | None:
-    """A channel's own root posts, oldest first: the read history, what is
-    still unread, and what this process wrote. The same posts the Postvak
-    shows for it, so the two views agree. None for a channel the mock holds no
-    membership for."""
+def _corpus_post_id(key: str) -> str:
+    return _mmid(f"devzoek{key}")
+
+
+_CORPUS_BY_KEY = {m.key: m for m in CORPUS}
+_CORPUS_BY_ID = {_corpus_post_id(m.key): m for m in CORPUS}
+
+
+def _corpus_root(message: CorpusMessage) -> CorpusMessage:
+    return _CORPUS_BY_KEY[message.reply_to] if message.reply_to else message
+
+
+def _corpus_replies(root: CorpusMessage) -> list[CorpusMessage]:
+    return sorted((m for m in CORPUS if m.reply_to == root.key), key=lambda m: m.create_at)
+
+
+def _corpus_post(message: CorpusMessage) -> dict[str, Any]:
+    post_id = _corpus_post_id(message.key)
+    root = _corpus_root(message)
+    root_id = _corpus_post_id(root.key)
+    replies = [(m.author, m.create_at) for m in _corpus_replies(root)]
+    replies += [(p["user_id"], p["create_at"]) for p in _created_replies(root_id)]
+    post: dict[str, Any] = {
+        "id": post_id,
+        "channel_id": message.channel,
+        "user_id": message.author,
+        "message": message.text,
+        "create_at": message.create_at,
+        "root_id": root_id if message.reply_to else "",
+        "metadata": _metadata(post_id, message.create_at, None, ()),
+        # Mattermost counts the whole thread on a reply too.
+        "reply_count": len(replies),
+    }
+    if replies and not message.reply_to:
+        mine = _ME.id in {root.author, *(author for author, _ in replies)}
+        post["last_reply_at"] = max(create_at for _, create_at in replies)
+        post["is_following"] = _follow_state.get(post_id, mine)
+    return post
+
+
+def _corpus_thread(message: CorpusMessage) -> dict[str, Any]:
+    root = _corpus_root(message)
+    return _post_list(
+        [
+            _corpus_post(root),
+            *(_corpus_post(m) for m in _corpus_replies(root)),
+            *_created_replies(_corpus_post_id(root.key)),
+        ]
+    )
+
+
+def _anchor_post(post_id: str) -> dict[str, Any]:
+    # A card's saved post id comes from dev-seed or an import, so it is not on
+    # the timeline: it gets the anchor slot and keeps its own id. Body and
+    # author come from the id: a refs-only card carries neither. A dev-seed
+    # id (see seed_post_id) names its own channel, any other one defaults
+    # to Town Square.
+    channel_id = _foreign_post_channel(post_id) if _is_foreign(post_id) else _CHANNELS[0].id
+    post = {**_timeline_post(_timeline_index(post_id), channel_id), "id": post_id}
+    if _is_foreign(post_id):
+        post["message"] = _saved_post_message(post_id)
+        post["user_id"] = _saved_post_author(post_id)
+        post["metadata"] = _metadata(post_id, int(post["create_at"]), _saved_post_file(post_id), ())
+    # The card's own thread is fetched separately: a count here would only
+    # duplicate it, and on a saved reply it would fold the reply onto itself.
+    # Production only zeroes it for a saved reply, so the mock cannot
+    # reproduce a window where the card's own root renders as a foreign one.
+    post["reply_count"] = 0
+    return post
+
+
+def _saved_thread_replies(root_id: str) -> int:
+    """How many replies get_thread puts under a card's post or a timeline one."""
+    slug = _variant_slug(root_id)
+    if slug is not None:
+        return CONTEXT_VARIANTS[slug][0]
+    if not _is_foreign(root_id):
+        return _TIMELINE_REPLIES.get(_timeline_index(root_id), _THREAD_SIZE - 1)
+    return _THREAD_SIZE - 1
+
+
+def _saved_roots(channel_id: str, cursor: str | None) -> list[dict[str, Any]]:
+    """The cards' own posts a channel's history has to hold: every one answered
+    here, and the seeded one a page is asked around. Not that one in Town
+    Square, where a card sits on the timeline until it is answered."""
+    root_ids = {
+        p["root_id"]
+        for p in _created_posts.values()
+        if p["channel_id"] == channel_id
+        and p["root_id"]
+        and p["root_id"] not in _created_posts
+        and p["root_id"] not in _CORPUS_BY_ID
+        and _parse_unread_post_id(p["root_id"]) is None
+    }
+    if (
+        cursor
+        and channel_id != TIMELINE_CHANNEL_ID
+        and _SEED_POST_RE.match(cursor)
+        and _foreign_post_channel(cursor) == channel_id
+    ):
+        root_ids.add(cursor)
+    posts = []
+    for root_id in sorted(root_ids):
+        post = _anchor_post(root_id)
+        written = _created_replies(root_id)
+        post["reply_count"] = _saved_thread_replies(root_id) + len(written)
+        if written:
+            post["last_reply_at"] = written[-1]["create_at"]
+            post["is_following"] = _follow_state.get(root_id, True)
+        posts.append(post)
+    return posts
+
+
+def _channel_history(channel_id: str, cursor: str | None = None) -> list[dict[str, Any]] | None:
+    """A channel's own root posts, oldest first: its part of the search corpus,
+    the read history, what is still unread, what this process wrote, and the
+    cards' own posts (see _saved_roots). From the read history on, the same
+    posts the Postvak shows for it, so the two views agree. None for a channel
+    the mock holds no membership for."""
     member = _membership_state.get(channel_id)
     channel = _channel_by_id(channel_id)
     if member is None or channel is None:
         return None
-    posts = _synthetic_unread_posts(
-        channel_id,
-        member,
-        channel,
-        limit_before=_READ_HISTORY_DEPTH,
-        limit_after=channel.total_msg_count_root,
-    )
+    posts = [_corpus_post(m) for m in CORPUS if m.channel == channel_id and not m.reply_to]
+    if not channel.delete_at:
+        posts += _synthetic_unread_posts(
+            channel_id,
+            member,
+            channel,
+            limit_before=_READ_HISTORY_DEPTH,
+            limit_after=channel.total_msg_count_root,
+        )
     # The synthetic posts move along with the read cursor, past a written one.
-    return sorted([*posts, *_created_roots(channel_id)], key=lambda p: p["create_at"])
+    posts += [*_saved_roots(channel_id, cursor), *_created_roots(channel_id)]
+    return sorted(posts, key=lambda p: p["create_at"])
 
 
 def _history_page(
     history: list[dict[str, Any]], *, before: str | None, after: str | None, per_page: int
 ) -> dict[str, Any]:
     """A page of `history` in Mattermost's shape: newest first, with
-    `prev_post_id` naming the post before its oldest one when there is one."""
+    `prev_post_id` naming the post before its oldest one when there is one, and
+    `next_post_id` the one after its newest."""
     ids = [p["id"] for p in history]
     if before is not None:
         end = ids.index(before)
@@ -1105,7 +1243,201 @@ def _history_page(
     page = _post_list(history[start:end][::-1])
     if page["order"] and start > 0:
         page["prev_post_id"] = ids[start - 1]
+    if end < len(ids):
+        page["next_post_id"] = ids[end]
     return page
+
+
+# ---- Search: what a Mattermost server with its database search answers ----
+
+_SEARCH_CAP = 100
+
+# PostgreSQL's english.stop.
+_ENGLISH_STOP = """
+    i me my myself we our ours ourselves you your yours yourself yourselves he
+    him his himself she her hers herself it its itself they them their theirs
+    themselves what which who whom this that these those am is are was were be
+    been being have has had having do does did doing a an the and but if or
+    because as until while of at by for with about against between into through
+    during before after above below to from up down in out on off over under
+    again further then once here there when where why how all any both each few
+    more most other some such no nor not only own same so than too very s t can
+    will just don should now
+"""
+_STOP_WORDS = frozenset(_ENGLISH_STOP.split())
+
+_WORD = r"[^\W_]+"
+_URL = rf"(?P<host>{_WORD}(?:[.-]{_WORD})*\.{_WORD})(?P<path>/\S*)"
+_LEXEME_RE = re.compile(rf"{_URL}|{_WORD}(?:[.-]{_WORD})*")
+_PROTOCOL_RE = re.compile(r"https?://")
+_HASHTAG_RE = re.compile(r"(?<!\S)#[^\W\d_][\w.-]*[^\W_]")
+_SEARCH_WORD_RE = re.compile(r'-?"[^"]*"|[^\s"]+')
+_MODIFIER_RE = re.compile(r"(-?)(from|in|before|after|on):(.*)", re.IGNORECASE)
+# Mattermost turns these into spaces before it queries.
+_SEARCH_SPECIAL_RE = re.compile(r"[<>+()~:]")
+
+
+def _search_lexemes(text: str) -> list[str]:
+    """The indexed words of `text`, in order. A hyphenated word counts as a
+    whole and by its parts, a URL as a whole and by its host and path, and a
+    dotted word (a version, an IP address) only as a whole."""
+    out: list[str] = []
+    for m in _LEXEME_RE.finditer(_PROTOCOL_RE.sub(" ", text.lower())):
+        out.append(m[0])
+        if m["host"]:
+            out += [m["host"], m["path"]]
+        elif "-" in m[0] and "." not in m[0]:
+            out += m[0].split("-")
+    return out
+
+
+@dataclasses.dataclass(frozen=True)
+class _SearchTerm:
+    """Lexemes that have to follow one another. None is a stop word, which
+    keeps its place without being compared."""
+
+    lexemes: tuple[str | None, ...]
+    prefix: bool = False
+
+    def found_in(self, text: list[str]) -> bool:
+        return any(
+            all(
+                want is None or (have.startswith(want) if self.prefix else have == want)
+                for want, have in zip(self.lexemes, text[start:], strict=False)
+            )
+            for start in range(len(text) - len(self.lexemes) + 1)
+        )
+
+
+def _search_term(text: str, *, prefix: bool = False) -> _SearchTerm | None:
+    """None when nothing but stop words or punctuation is left."""
+    lexemes = [None if word in _STOP_WORDS else word for word in _search_lexemes(text)]
+    while lexemes and lexemes[0] is None:
+        del lexemes[0]
+    while lexemes and lexemes[-1] is None:
+        del lexemes[-1]
+    return _SearchTerm(tuple(lexemes), prefix) if lexemes else None
+
+
+@dataclasses.dataclass(frozen=True)
+class _SearchQuery:
+    terms: list[_SearchTerm] = dataclasses.field(default_factory=list)
+    excluded: list[_SearchTerm] = dataclasses.field(default_factory=list)
+    hashtags: list[str] = dataclasses.field(default_factory=list)
+    # (name, negated) -> values
+    modifiers: dict[tuple[str, bool], list[str]] = dataclasses.field(default_factory=dict)
+    # Something other than a modifier was typed, stop words included.
+    has_text: bool = False
+
+
+def _split_modifiers(terms: str) -> tuple[list[str], dict[tuple[str, bool], list[str]]]:
+    """The plain words of a query and its modifiers. A modifier without a value
+    takes the next word: `from: sam`."""
+    words: list[str] = []
+    modifiers: dict[tuple[str, bool], list[str]] = {}
+    rest = iter(_SEARCH_WORD_RE.findall(terms))
+    for word in rest:
+        m = _MODIFIER_RE.fullmatch(word)
+        value = (m[3] or next(rest, "")) if m else ""
+        if m and value:
+            modifiers.setdefault((m[2].lower(), bool(m[1])), []).append(value)
+        else:
+            words.append(word)
+    if ("on", False) in modifiers:
+        # Mattermost ignores every other date modifier next to an `on:`.
+        modifiers = {
+            key: values
+            for key, values in modifiers.items()
+            if key == ("on", False) or key[0] in ("from", "in")
+        }
+    return words, modifiers
+
+
+def _parse_search(terms: str) -> _SearchQuery:
+    words, modifiers = _split_modifiers(terms)
+    query = _SearchQuery(
+        modifiers=modifiers, has_text=any(c.isalnum() for word in words for c in word)
+    )
+    for word in words:
+        negated = word.startswith("-")
+        bare = word.removeprefix("-")
+        if _HASHTAG_RE.fullmatch(bare):
+            # An excluded hashtag is a query of its own upstream, and an
+            # invalid one: it takes nothing away.
+            if not negated:
+                query.hashtags.append(bare.lower())
+            continue
+        parts = [bare] if bare.startswith('"') else _SEARCH_SPECIAL_RE.split(bare)
+        found = [_search_term(part, prefix=part.endswith("*")) for part in parts]
+        (query.excluded if negated else query.terms).extend(t for t in found if t)
+    return query
+
+
+def _text_matches(query: _SearchQuery, message: str, *, is_or: bool) -> bool:
+    """A query of only stop words or only exclusions finds nothing. Hashtags
+    are looked up apart from the words, and either one is a hit."""
+    if not query.has_text:
+        return True
+    combine = any if is_or else all
+    if query.terms:
+        lexemes = _search_lexemes(message)
+        if combine(t.found_in(lexemes) for t in query.terms) and not any(
+            t.found_in(lexemes) for t in query.excluded
+        ):
+            return True
+    tags = {tag.lower() for tag in _HASHTAG_RE.findall(message)}
+    return bool(query.hashtags) and combine(tag in tags for tag in query.hashtags)
+
+
+_DAY_MS = 86_400_000
+
+
+def _day_start_ms(value: str, time_zone_offset: int) -> int | None:
+    """When the day `value` names starts, `time_zone_offset` seconds east of UTC."""
+    try:
+        day = datetime.strptime(value, "%Y-%m-%d").replace(tzinfo=UTC)
+    except ValueError:
+        return None
+    return int(day.timestamp()) * 1000 - time_zone_offset * 1000
+
+
+def _modifier_holds(
+    name: str, values: list[str], post: dict[str, Any], time_zone_offset: int
+) -> bool:
+    if name == "from":
+        return _KNOWN_USERS[post["user_id"]].username in {v.lstrip("@").lower() for v in values}
+    if name == "in":
+        # Across all teams Mattermost looks no channel up by its name.
+        return post["channel_id"] in values
+    # The last of several dates counts. Both before: and after: leave out the
+    # day they name.
+    start = _day_start_ms(values[-1], time_zone_offset)
+    if start is None:
+        return False
+    if name == "before":
+        return post["create_at"] < start
+    if name == "after":
+        return post["create_at"] >= start + _DAY_MS
+    return start <= post["create_at"] < start + _DAY_MS
+
+
+def _modifiers_hold(query: _SearchQuery, post: dict[str, Any], time_zone_offset: int) -> bool:
+    return all(
+        _modifier_holds(name, values, post, time_zone_offset) != negated
+        for (name, negated), values in query.modifiers.items()
+    )
+
+
+def _searchable_posts(*, include_archived: bool) -> Iterator[dict[str, Any]]:
+    """Roots and replies of every channel I am a member of."""
+    for channel in (*_CHANNELS, _ARCHIVED_CHANNEL):
+        if channel.delete_at and not include_archived:
+            continue
+        yield from _channel_history(channel.id) or ()
+        yield from (_corpus_post(m) for m in CORPUS if m.channel == channel.id and m.reply_to)
+        yield from (
+            p for p in _created_posts.values() if p["channel_id"] == channel.id and p["root_id"]
+        )
 
 
 def _apply_read_progress(channel_id: str, read_through: int) -> None:
@@ -1182,8 +1514,8 @@ class DevMockMattermostClient(MattermostClient):
     async def list_my_teams(self, ttl: float = 300.0) -> list[MMTeam]:
         return [_TEAM, _TEAM2]
 
-    async def list_my_channels(self) -> list[MMChannelBrief]:
-        return list(_CHANNELS)
+    async def list_my_channels(self, include_deleted: bool = False) -> list[MMChannelBrief]:
+        return [*_CHANNELS, *([_ARCHIVED_CHANNEL] if include_deleted else [])]
 
     async def get_custom_status(self) -> MMCustomStatus | None:
         return _custom_status
@@ -1212,7 +1544,7 @@ class DevMockMattermostClient(MattermostClient):
     ) -> dict[str, Any]:
         member = _membership_state.get(channel_id)
         channel = _channel_by_id(channel_id)
-        if member is None or channel is None:
+        if member is None or channel is None or channel.delete_at:
             return _post_list([])
         posts = _synthetic_unread_posts(
             channel_id, member, channel, limit_before=limit_before, limit_after=limit_after
@@ -1312,13 +1644,14 @@ class DevMockMattermostClient(MattermostClient):
     async def get_channel(self, channel_id: str, ttl: float = 3600.0) -> MMChannel:
         # An unknown id falls back to the timeline channel, so a card whose
         # channel_id predates the mock still resolves to a team.
-        brief = next((c for c in _CHANNELS if c.id == channel_id), _CHANNELS[0])
+        brief = _channel_by_id(channel_id) or _CHANNELS[0]
         return MMChannel(
             id=channel_id,
             name=brief.name,
             display_name=brief.display_name,
             team_id=brief.team_id,
             type=brief.type,
+            archived=bool(brief.delete_at),
         )
 
     async def search_people(
@@ -1371,27 +1704,6 @@ class DevMockMattermostClient(MattermostClient):
             }
         return out
 
-    def _anchor_post(self, post_id: str) -> dict[str, Any]:
-        # A card's saved post id comes from dev-seed or an import, so it is not on
-        # the timeline; it gets the anchor slot and keeps its own id. Body and
-        # author come from the id: a refs-only card carries neither. A tagged id
-        # (see channel_tagged_post_id) names its own channel; an untagged one
-        # (or a real timeline id) defaults to Town Square.
-        channel_id = _foreign_post_channel(post_id) if _is_foreign(post_id) else _CHANNELS[0].id
-        post = {**_timeline_post(_timeline_index(post_id), channel_id), "id": post_id}
-        if _is_foreign(post_id):
-            post["message"] = _saved_post_message(post_id)
-            post["user_id"] = _saved_post_author(post_id)
-            post["metadata"] = _metadata(
-                post_id, int(post["create_at"]), _saved_post_file(post_id), ()
-            )
-        # The card's own thread is fetched separately; a count here would only
-        # duplicate it, and on a saved reply it would fold the reply onto itself.
-        # Production only zeroes it for a saved reply, so the mock cannot
-        # reproduce a window where the card's own root renders as a foreign one.
-        post["reply_count"] = 0
-        return post
-
     async def get_post(self, post_id: str) -> dict[str, Any]:
         # mm_unread_channel_read verifies the post's channel before moving the
         # cursor: a get_unread_posts id must resolve here to its real channel,
@@ -1399,12 +1711,15 @@ class DevMockMattermostClient(MattermostClient):
         created = _created_posts.get(post_id)
         if created is not None:
             return created
+        corpus = _CORPUS_BY_ID.get(post_id)
+        if corpus is not None:
+            return _corpus_post(corpus)
         parsed = _parse_unread_post_id(post_id)
         if parsed is not None:
             channel_id, pos = parsed
             member = _membership_state[channel_id]
             return _make_unread_post(channel_id, pos, member.last_viewed_at_ms + pos * 60_000)
-        return self._anchor_post(post_id)
+        return _anchor_post(post_id)
 
     async def add_reaction(self, *, user_id: str, post_id: str, emoji_name: str) -> None:
         stored = _reaction_state.setdefault(post_id, [])
@@ -1441,9 +1756,13 @@ class DevMockMattermostClient(MattermostClient):
         # count: it is what puts "Toon de thread" on a card.
         out: dict[str, MMPost] = {}
         for pid in post_ids:
-            anchor = self._anchor_post(pid)
-            replies, saved_pos = self._thread_shape(pid)
-            anchor["reply_count"] = 0 if saved_pos else replies
+            corpus = _CORPUS_BY_ID.get(pid)
+            if corpus is not None:
+                anchor = _corpus_post(corpus)
+            else:
+                anchor = _anchor_post(pid)
+                replies, saved_pos = self._thread_shape(pid)
+                anchor["reply_count"] = 0 if saved_pos else replies
             out[pid] = MMPost(
                 id=pid,
                 channel_id=str(anchor.get("channel_id") or _CHANNELS[0].id),
@@ -1454,6 +1773,27 @@ class DevMockMattermostClient(MattermostClient):
                 reply_count=int(anchor.get("reply_count") or 0),
             )
         return out
+
+    async def search_posts(
+        self,
+        terms: str,
+        *,
+        is_or_search: bool = False,
+        time_zone_offset: int = 0,
+        include_deleted_channels: bool = True,
+    ) -> dict[str, Any]:
+        query = _parse_search(terms)
+        if not query.has_text and not query.modifiers:
+            return _post_list([])
+        hits = [
+            # Mattermost's search answer lacks the two thread fields.
+            {k: v for k, v in post.items() if k not in ("last_reply_at", "is_following")}
+            for post in _searchable_posts(include_archived=include_deleted_channels)
+            if _modifiers_hold(query, post, time_zone_offset)
+            and _text_matches(query, post["message"], is_or=is_or_search)
+        ]
+        hits.sort(key=lambda p: p["create_at"], reverse=True)
+        return _post_list(hits[:_SEARCH_CAP])
 
     async def _get_team(self, team_id: str, ttl: float) -> tuple[str, str]:
         team = next((t for t in (_TEAM, _TEAM2) if t.id == team_id), _TEAM)
@@ -1468,11 +1808,11 @@ class DevMockMattermostClient(MattermostClient):
         per_page: int = 5,
         collapsed_threads: bool = True,
     ) -> dict[str, Any]:
-        # The channel page asks without a cursor, or with one from an earlier
-        # page of the channel's own history. So does a card saved from the
-        # Postvak (a "devu..." id). Any other card's window gets the timeline.
-        history = _channel_history(channel_id)
+        # The channel page asks without a cursor, or with one from the channel's
+        # own history. So does a card's window (see _saved_roots), except one on
+        # the timeline.
         cursor = before or after
+        history = _channel_history(channel_id, cursor)
         if history is not None and (cursor is None or any(p["id"] == cursor for p in history)):
             return _history_page(history, before=before, after=after, per_page=per_page)
         if before:
@@ -1501,6 +1841,9 @@ class DevMockMattermostClient(MattermostClient):
         the thread where it really starts; a root card is its own root. Replies
         get thread wording, or the two views would be indistinguishable.
         """
+        corpus = _CORPUS_BY_ID.get(post_id)
+        if corpus is not None:
+            return _corpus_thread(corpus)
         neighbour = _timeline_neighbour_thread(post_id)
         if neighbour is not None:
             return neighbour
@@ -1518,7 +1861,7 @@ class DevMockMattermostClient(MattermostClient):
         if anchor_pos:
             root = _timeline_post(_THREAD_ROOT_INDEX, _CHANNELS[0].id)
         else:
-            root = self._anchor_post(post_id)
+            root = _anchor_post(post_id)
         # Replies inherit the root's channel: mm_context_thread rejects a
         # thread whose posts disagree on channel_id (expect_channel_id).
         channel_id = str(root.get("channel_id") or _CHANNELS[0].id)

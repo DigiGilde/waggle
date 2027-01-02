@@ -37,11 +37,14 @@ const props = defineProps<{
   /** The caller already offers an add-reaction control of its own (the Postvak's
    *  floating action bar does), so this bar only shows what is already there. */
   hideAdd?: boolean;
+  /** Shows who reacted and takes no reaction, as in an archived channel. */
+  readOnly?: boolean;
 }>();
 
-/** The last badge went under a keyboard user and the add control is the
- *  caller's (see `hideAdd`): it should take focus. */
-const emit = defineEmits<{ focusAdd: [] }>();
+/** `focusAdd`: the last badge went under a keyboard user and the add control is
+ *  the caller's (see `hideAdd`), so that should take focus.
+ *  `reactionsChange`: the groups after a toggle, and again after a rollback. */
+const emit = defineEmits<{ focusAdd: []; reactionsChange: [groups: ReactionGroup[]] }>();
 
 const local = ref<ReactionGroup[]>(props.reactions);
 const pickerOpen = ref(false);
@@ -275,10 +278,11 @@ function apply(emoji: string, mineNext: boolean) {
       );
     }
   }
+  emit('reactionsChange', local.value);
 }
 
 function handleToggle(emoji: string) {
-  if (props.disabled) return;
+  if (props.disabled || props.readOnly) return;
   const existing = local.value.find((r) => r.emoji === emoji);
   const willBeMine = !existing?.mine;
   apply(emoji, willBeMine);
@@ -341,6 +345,7 @@ function handlePickerSelect(e: { name: string }) {
       :disabled="disabled"
       :aria-label="`${r.emoji} ${r.count}`"
       :aria-pressed="Boolean(r.mine)"
+      :aria-disabled="readOnly || undefined"
       :aria-describedby="activeEmoji === r.emoji && popoverVisible && !sheet ? popoverId : undefined"
       @click="onBadgeClick($event, r.emoji)"
       @pointerdown="onPointerDown(r, $event)"
@@ -368,7 +373,7 @@ function handlePickerSelect(e: { name: string }) {
       <span :class="$style.count">{{ r.count }}</span>
     </button>
     <nldd-tooltip
-      v-if="!hideAdd"
+      v-if="!hideAdd && !readOnly"
       text="Voeg reactie toe"
     >
       <button
@@ -454,7 +459,7 @@ function handlePickerSelect(e: { name: string }) {
   background: var(--semantics-buttons-neutral-tinted-background-color);
 }
 
-.badge:hover:not(:disabled),
+.badge:hover:not(:disabled, [aria-disabled='true']),
 .addBtn:hover:not(:disabled) {
   background: var(--semantics-buttons-neutral-tinted-background-color);
 }
