@@ -3,6 +3,7 @@ import { expect, test } from './fixtures/stack';
 import { MAX_VISIBLE_ATTACHMENTS } from '../../src/components/attachments/attachmentLimits';
 import { stubCardContent, type CardContentOverrides } from './fixtures/cardContent';
 import { login } from './fixtures/login';
+import { messagePage } from './fixtures/page';
 // Mirror the env var that playwright.config.ts uses; defaults to the same 18190.
 
 // 1x1 transparent PNG (smallest valid PNG).
@@ -87,6 +88,7 @@ function makeCard(opts: { id: string; attachments: AttachmentSeed[]; message: st
     source: 'mattermost',
     source_id: `post-${opts.id}`,
     track: 'todo',
+    started_at: now,
     position: 100,
     created_at: now,
     updated_at: now,
@@ -378,8 +380,8 @@ test.describe('AttachmentPreview multi-attachment rendering', () => {
 
     // The time holds nothing that is lifted, so a click there is the row's.
     await row.click({ position: { x: 12, y: 12 } });
-    await expect(page.locator('nldd-window[accessible-label^="Kaartdetails"]')).toBeVisible();
-    await expect(page.locator('nldd-window[accessible-label^="PDF-voorvertoning"]')).toHaveCount(0);
+    await expect(messagePage(page)).toBeVisible();
+    await expect(windows).toHaveCount(0);
   });
 
   // A clickable nldd-card reacts to the focus of any card overlay inside it, so

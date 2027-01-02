@@ -35,6 +35,8 @@ const ALLOWED: Record<string, string> = {
   'nldd-cell divider-start': 'read by nldd-list-item',
   'nldd-icon-cell divider-start': 'read by nldd-list-item',
   'nldd-spacer-cell divider-start': 'read by nldd-list-item',
+  // Looked for on its panes, to tell which one shows when only one fits (navigation-split-view.js).
+  'nldd-page empty': 'read by nldd-navigation-split-view',
 };
 
 interface Manifest {

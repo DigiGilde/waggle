@@ -1,10 +1,10 @@
 <!--
   Bubble-up (snooze) trigger button. Two variants:
-    - 'full': wide button with label (in modal Actions section)
+    - 'full': wide button with label (among the actions of an open card)
     - 'icon': compact icon-only button (in card list header row)
 -->
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 
 import { usePatchCard } from '../../api/hooks';
 import { STAGE_ICON } from '../../lib/cardIcons';
@@ -15,7 +15,7 @@ import type { Card } from '../../types/api';
 
 const props = withDefaults(defineProps<{
   card: Card;
-  // 'full' = wide button with label (in modal). 'icon' = compact icon-only
+  // 'full' = wide button with label (on the page of a card). 'icon' = compact icon-only
   // button (in reading-list row or where space is limited).
   variant?: 'full' | 'icon';
   // -1 keeps the trigger button out of the Tab order. Used in card lists
@@ -33,8 +33,6 @@ const showMenu = ref(false);
 const triggerRef = ref<HTMLElement | null>(null);
 
 const moment = ref<CustomMoment>();
-// The card window keeps this button while it steps to the next card.
-watch(() => props.card.id, () => { moment.value = undefined; });
 
 // 'confirmed' vs 'cancelled' lets a keyboard caller (CardActions' 'b' key)
 // tell "a time was actually set" apart from "the user backed out" - see

@@ -9,7 +9,7 @@ import { api } from './client';
 const CHUNK = 200;
 
 /**
- * What a row, a modal or the search filter needs to render one card. Handed
+ * What a row, the page of a card or the search filter needs to render one card. Handed
  * down as a single value, the way `CardRowConfig` is: two props that must be
  * passed together are a pair that can be forgotten separately.
  */
@@ -32,7 +32,7 @@ const STALE_MS = 30_000;
  * what the backend stopped storing, and a localStorage copy would put it back
  * at rest.
  *
- * It is what makes a single-card query cheap: the modal opens on a card the
+ * It is what makes a single-card query cheap: a page opens on a card the
  * list fetched a moment ago, so it paints from here and does not ask again.
  * `value: null` = the post is gone (tombstone), distinct from "not fetched".
  */
@@ -46,7 +46,7 @@ export function _resetCardContentCache(): void {
 /**
  * The cached answer for exactly these cards, or undefined when one of them was
  * never fetched. Seeds a new query as `initialData` with the time it was
- * fetched, which is what keeps the modal's single-card query from asking again
+ * fetched, which is what keeps the page's single-card query from asking again
  * for what the list behind it just loaded - while leaving it a normal query
  * that goes stale and refetches.
  */

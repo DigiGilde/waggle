@@ -5,6 +5,15 @@
 import type { Locator, Page } from '@playwright/test';
 
 import { login } from './fixtures/login';
+import {
+  mainPage,
+  menu,
+  panel,
+  scrollMax,
+  scrollPageToEnd,
+  scrollTop,
+  sheet,
+} from './fixtures/page';
 import { expect, test } from './fixtures/stack';
 
 const target = {
@@ -65,52 +74,123 @@ async function stubMattermost(page: Page): Promise<void> {
   }));
 }
 
-function groups(page: Page): Locator {
-  return page.locator('nldd-list[type="tree"] > nldd-list-item');
+/** The rows of a list with links, wherever that is on the screen. */
+function rowsOf(page: Page, list: string): Locator {
+  return page.locator(`nldd-list[accessible-label="${list}"] > nldd-list-item`);
 }
 
-function group(page: Page, label: string): Locator {
-  return groups(page).filter({ has: page.locator(`nldd-text-cell[text="${label}"]`) });
+const teams = (page: Page) => rowsOf(page, 'Teams');
+const matches = (page: Page) => rowsOf(page, 'Kanalen en gesprekken');
+const team = (page: Page, label: string) =>
+  teams(page).filter({ has: page.locator(`nldd-text-cell[text="${label}"]`) });
+const input = (page: Page) => page.locator('nldd-search-field').locator('input');
+const title = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true });
+const hide = (page: Page, name: string) => page.getByRole('button', { name: `${name} verbergen` });
+const show = (page: Page, name: string) => page.getByRole('button', { name: `${name} tonen` });
+
+const MINISTRY = 'Ministerie van Binnenlandse Zaken en Koninkrijksrelaties';
+
+/** The panel has room for one tab. NLDD has the others in a menu. */
+async function chooseServer(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: 'Meer tabs' }).click();
+  await page.getByRole('menuitem', { name, exact: true }).click();
 }
 
-/** The group's own button, which carries aria-expanded. Its channels are links. */
-function groupButton(page: Page, label: string): Locator {
-  return group(page, label).getByRole('button');
+/** A team too long to show at once, which wins from the one in stubMattermost. */
+const channelName = (i: number) => `kanaal-${String(i).padStart(3, '0')}`;
+async function stubManyChannels(page: Page): Promise<void> {
+  await page.route('**/api/mm/targets**', (route) => route.fulfill({
+    json: {
+      items: Array.from({ length: 250 }, (_, i) => (
+        { ...target, channel_id: `ch-${i}`, display_name: channelName(i) }
+      )),
+    },
+  }));
 }
+
+// The focused control sits in the row's shadow root. The host still matches.
+const hasFocus = (row: Locator) => row.evaluate((el) => el.matches(':focus-within'));
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test('the menu leads to the picker, and Enter opens the filtered channel', async ({ page }) => {
+  test('the menu leads on to the teams and their channels, over any page', async ({ page }) => {
     await stubMattermost(page);
     await login(page);
     await page.goto('/');
 
-    await page.getByRole('button', { name: 'Menu', exact: true }).tap();
-    await page.getByRole('menuitem', { name: 'Kanalen', exact: true }).tap();
-    await expect(page).toHaveURL(/\/kanalen$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Kanalen' })).toBeVisible();
+    await show(page, 'Menu').tap();
+    await menu(page).getByRole('link', { name: 'Kanalen' }).tap();
+    await expect(teams(page)).toHaveCount(3);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await team(page, MINISTRY).tap();
+    await expect(page).toHaveURL(/\/$/);
+    await rowsOf(page, MINISTRY).tap();
+    await expect(page).toHaveURL(/\/kanalen\/a1\/ch-2$/);
+    await expect(sheet(page)).toHaveCount(0);
+  });
 
-    await expect(page.getByRole('tree', { name: 'Kanalen en gesprekken' })).toBeVisible();
-    // On the host: slotted rows are no DOM descendants of the tree role in its shadow root.
-    const rows = page.locator('nldd-list').getByRole('link');
-    await expect(groups(page)).toHaveCount(3);
-    // Every team starts folded.
-    await expect(rows).toHaveCount(0);
-    await groupButton(page, 'Digitale Overheid').tap();
-    await expect(group(page, 'Digitale Overheid').getByRole('link')).toHaveCount(1);
-    await groupButton(page, 'Directe berichten').tap();
-    await expect(group(page, 'Directe berichten').getByRole('link', { name: /Noor Bakker/ })).toBeVisible();
-    await groupButton(page, 'Ministerie van Binnenlandse Zaken en Koninkrijksrelaties').tap();
-    await expect(rows).toHaveCount(3);
+  test('Enter opens the filtered channel', async ({ page }) => {
+    await stubMattermost(page);
+    await login(page);
+    await page.goto('/kanalen');
+    await expect(teams(page)).toHaveCount(3);
+    await expect(teams(page).getByRole('link')).toHaveCount(3);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
-    const input = page.locator('nldd-search-field').locator('input');
-    await expect(input).not.toBeFocused();
-    await input.fill('noor');
-    await expect(rows).toHaveCount(1);
-    await input.press('Enter');
+    await expect(input(page)).not.toBeFocused();
+    await input(page).fill('noor');
+    await expect(matches(page)).toHaveCount(1);
+    await input(page).press('Enter');
     await expect(page).toHaveURL(/\/kanalen\/a1\/dm-1$/);
+  });
+
+  test('a team opens its channels, and from one the others come over it', async ({ page }) => {
+    await stubMattermost(page);
+    await login(page);
+    await page.goto('/kanalen');
+
+    await team(page, MINISTRY).tap();
+    await expect(page).toHaveURL(/\/kanalen\/a1\/team\/t2$/);
+    await expect(title(page, MINISTRY)).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await rowsOf(page, MINISTRY).tap();
+    await expect(page).toHaveURL(/\/kanalen\/a1\/ch-2$/);
+    await expect(teams(page)).toHaveCount(0);
+
+    // By way of the teams, over the channel, which stays until another is picked.
+    await show(page, 'Kanalen').tap();
+    await expect(sheet(page).getByRole('link', { name: /^Interbestuurlijke/ })).toHaveAttribute('aria-current', 'page');
+    await sheet(page).getByRole('button', { name: 'Teams', exact: true }).tap();
+    await team(page, 'Digitale Overheid').tap();
+    await expect(page).toHaveURL(/\/kanalen\/a1\/ch-2$/);
+    await sheet(page).getByRole('link', { name: /algemeen/ }).tap();
+    await expect(page).toHaveURL(/\/kanalen\/a1\/ch-1$/);
+    await expect(sheet(page)).toHaveCount(0);
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/kanalen\/a1\/ch-2$/);
+    await page.goBack();
+    await expect(title(page, MINISTRY)).toBeVisible();
+    await page.getByRole('button', { name: 'Kanalen', exact: true }).tap();
+    await expect(page).toHaveURL(/\/kanalen$/);
+    await expect(teams(page)).toHaveCount(3);
+  });
+
+  test('the list over a channel starts at that channel, however far down', async ({ page }) => {
+    await stubMattermost(page);
+    await stubManyChannels(page);
+    await login(page);
+    await page.goto('/kanalen/a1/ch-180');
+    await show(page, 'Kanalen').tap();
+    const row = sheet(page).getByRole('link', { name: channelName(180) });
+    await expect(row).toBeInViewport({ ratio: 1 });
+    await expect(async () => {
+      const bar = (await sheet(page).locator('nldd-top-title-bar').boundingBox())!;
+      const { y, height } = (await row.boundingBox())!;
+      expect(y).toBeGreaterThanOrEqual(bar.y + bar.height);
+      expect(y + height).toBeLessThanOrEqual(844);
+    }).toPass();
   });
 
   test('a query without matches says so', async ({ page }) => {
@@ -119,7 +199,7 @@ test.describe('on a phone', () => {
     await page.goto('/kanalen');
     const status = page.getByTestId('channel-filter-status');
     await expect(status).toBeEmpty();
-    await page.locator('nldd-search-field').locator('input').fill('zzz');
+    await input(page).fill('zzz');
     const sentence = 'Geen kanaal of gesprek gevonden voor "zzz".';
     await expect(page.locator('nldd-inline-dialog').getByText(sentence)).toBeVisible();
     // Focus stays in the field, so a screen reader hears it from the live region.
@@ -137,65 +217,187 @@ test('g then k opens the picker with the cursor in the search field', async ({ p
   await page.keyboard.press('g');
   await page.keyboard.press('k');
   await expect(page).toHaveURL(/\/kanalen$/);
-  await expect(page.locator('nldd-search-field').locator('input')).toBeFocused();
+  await expect(input(page)).toBeFocused();
 });
 
-test('"/" goes to the search field of the page, and leaves no list filter open elsewhere', async ({ page }) => {
+test('"/" goes to the search over all channels, and leaves no list filter open elsewhere', async ({ page }) => {
   await stubMattermost(page);
   await login(page);
   await page.goto('/kanalen');
-  const input = page.locator('nldd-search-field').locator('input');
-  await expect(input).toBeFocused();
-  await page.getByRole('heading', { level: 1, name: 'Kanalen' }).click();
-  await expect(input).not.toBeFocused();
-
+  await expect(input(page)).toBeFocused();
+  await title(page, 'Teams').click();
+  await expect(input(page)).not.toBeFocused();
   await page.keyboard.press('/');
-  await expect(input).toBeFocused();
+  await expect(input(page)).toBeFocused();
 
-  await page.getByRole('heading', { level: 1, name: 'Kanalen' }).click();
+  // From a channel as well, also when its panel was hidden.
+  await team(page, MINISTRY).click();
+  await hide(page, 'Teams').click();
+  await expect(teams(page)).toHaveCount(0);
+  await page.keyboard.press('/');
+  await expect(input(page)).toBeFocused();
+  await expect(page).toHaveURL(/\/kanalen\/a1\/team\/t2$/);
+
+  await title(page, MINISTRY).click();
   await page.keyboard.press('g');
   await page.keyboard.press('t');
   await expect(page).toHaveURL(/\/nog-te-doen$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Nog te doen' })).toBeVisible();
+  await expect(title(page, 'Doe nu')).toBeVisible();
   await expect(page.locator('input:focus')).toHaveCount(0);
 });
 
-test('a click on a row in a group opens its channel without reloading the app', async ({ page }) => {
+test('a team adds a panel with its channels, and a channel opens beside both', async ({ page }) => {
   await stubMattermost(page);
   await login(page);
   await page.goto('/kanalen');
   await page.evaluate(() => { (window as unknown as { kept: boolean }).kept = true; });
+  await expect(mainPage(page).getByText('Kies een team')).toBeVisible();
+  await expect(panel(page, 'Kanalen')).toHaveCount(0);
 
-  await groupButton(page, 'Digitale Overheid').click();
-  await page.getByRole('link', { name: /algemeen/ }).click();
+  await team(page, 'Digitale Overheid').click();
+  await expect(page).toHaveURL(/\/kanalen\/a1\/team\/t1$/);
+  await expect(page.getByRole('group', { name: 'Digitale Overheid' })).toBeFocused();
+  await expect(title(page, 'Digitale Overheid')).toBeVisible();
+  await expect(mainPage(page).getByText('Kies een kanaal of gesprek')).toBeVisible();
+  await expect(team(page, 'Digitale Overheid').getByRole('link')).toHaveAttribute('aria-current', 'page');
+
+  const channel = panel(page, 'Kanalen').getByRole('link', { name: /algemeen/ });
+  await channel.click();
   await expect(page).toHaveURL(/\/kanalen\/a1\/ch-1$/);
+  await expect(channel).toHaveAttribute('aria-current', 'page');
+  await expect(panel(page, 'Teams')).toBeVisible();
+  await expect(menu(page).getByRole('link', { name: 'Kanalen', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(panel(page, 'Kanalen').getByRole('button', { name: 'Teams', exact: true })).toHaveCount(0);
+
+  await page.goBack();
+  await expect(title(page, 'Digitale Overheid')).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { kept?: boolean }).kept)).toBe(true);
 });
 
-test('every team starts folded, and an opened one stays open after a reload', async ({ page }) => {
+test('the panels say how much is unread, without what is only on Meelezen in the team', async ({ page }) => {
   await stubMattermost(page);
+  const unread = {
+    channel_type: 'O',
+    participant_ids: [],
+    team_id: 't1',
+    team_display_name: 'Digitale Overheid',
+    team_name: 'rijk',
+    mention_count: 0,
+    muted: false,
+    auto_follow_threads: false,
+    threads: [],
+    priority: 'top',
+    priority_source: 'default',
+    last_activity_at: 0,
+  };
+  await page.route('**/api/mm/unread?*', (route) => route.fulfill({
+    json: {
+      items: [
+        { ...unread, channel_id: 'dm-1', display_name: 'Noor Bakker', channel_type: 'D', team_id: null, unread_count: 5, mention_count: 2 },
+        { ...unread, channel_id: 'ch-1', display_name: 'algemeen', unread_count: 120 },
+        { ...unread, channel_id: 'ch-3', display_name: 'random', unread_count: 30, priority: 'feed' },
+      ],
+    },
+  }));
+  await page.route('**/api/mm/targets**', (route) => route.fulfill({
+    json: {
+      items: [
+        { ...target, channel_id: 'ch-1', display_name: 'algemeen' },
+        { ...target, channel_id: 'ch-3', display_name: 'random' },
+        { ...target, channel_id: 'dm-1', kind: 'conversation', channel_type: 'D', display_name: 'Noor Bakker', username: 'noor', team_id: null, team_display_name: null },
+      ],
+    },
+  }));
   await login(page);
   await page.goto('/kanalen');
-  const team = groupButton(page, 'Digitale Overheid');
-  const channel = page.getByRole('link', { name: /algemeen/ });
-  await expect(groups(page)).toHaveCount(3);
-  for (const button of await groups(page).getByRole('button').all()) {
-    await expect(button).toHaveAttribute('aria-expanded', 'false');
-  }
-  await expect(channel).toHaveCount(0);
+  await expect(team(page, 'Digitale Overheid').getByRole('link')).toHaveAccessibleName(/120 ongelezen$/);
+  await expect(team(page, 'Directe berichten').getByRole('link')).toHaveAccessibleName(/2 vermeldingen$/);
 
-  await team.click();
-  await expect(team).toHaveAttribute('aria-expanded', 'true');
-  await expect(channel).toBeVisible();
+  await team(page, 'Digitale Overheid').click();
+  const channels = panel(page, 'Kanalen');
+  await expect(channels.getByRole('link', { name: /algemeen/ })).toHaveAccessibleName(/120 ongelezen$/);
+  await expect(channels.getByRole('link', { name: /random/ })).toHaveAccessibleName(/30 ongelezen$/);
+  const sidebar = (await channels.boundingBox())!;
+  for (const row of await rowsOf(page, 'Digitale Overheid').locator('nldd-badge, nldd-text-cell').all()) {
+    const box = (await row.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(sidebar.x + sidebar.width);
+  }
+});
+
+test('each panel hides by itself, stays hidden after a reload, and comes back', async ({ page }) => {
+  await stubMattermost(page);
+  await login(page);
+  await page.goto('/kanalen/a1/ch-1');
+  await expect(panel(page, 'Kanalen').getByRole('link', { name: /algemeen/ })).toBeVisible();
+  const { width: narrow } = (await mainPage(page).boundingBox())!;
+
+  await hide(page, 'Teams').click();
+  await expect(panel(page, 'Teams')).toHaveCount(0);
+  await expect(panel(page, 'Kanalen').getByRole('button', { name: 'Teams tonen' })).toBeFocused();
+  await hide(page, 'Kanalen').click();
+  await expect(panel(page, 'Kanalen')).toHaveCount(0);
+  const channels = mainPage(page).getByRole('button', { name: 'Kanalen tonen' });
+  await expect(channels).toBeFocused();
+  await expect(menu(page).getByRole('link', { name: 'Postvak', exact: true })).toBeVisible();
+  expect((await mainPage(page).boundingBox())!.width).toBeGreaterThan(narrow);
 
   await page.reload();
-  await expect(team).toHaveAttribute('aria-expanded', 'true');
-  await expect(channel).toBeVisible();
-  await expect(groupButton(page, 'Directe berichten')).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.getByRole('link', { name: /Noor Bakker/ })).toHaveCount(0);
+  await expect(channels).toBeVisible();
+  await expect(page.getByRole('button', { name: / verbergen$/ })).toHaveText(['Menu verbergen']);
+  const shown = page.getByRole('button', { name: / tonen$/ });
+  await hide(page, 'Menu').click();
+  await expect(shown).toHaveCount(2);
+  await expect(show(page, 'Menu')).toBeFocused();
 
-  await team.click();
-  await expect(channel).toHaveCount(0);
+  // Each step brings back the panel right before it, and the menu stays one click away.
+  await channels.click();
+  await expect(hide(page, 'Kanalen')).toBeFocused();
+  await panel(page, 'Kanalen').getByRole('button', { name: 'Teams tonen' }).click();
+  await expect(hide(page, 'Teams')).toBeFocused();
+  await expect(shown).toHaveCount(1);
+  await panel(page, 'Teams').getByRole('button', { name: 'Menu tonen' }).click();
+  await expect(page.getByRole('button', { name: / verbergen$/ })).toHaveCount(3);
+  await expect(shown).toHaveCount(0);
+
+  // Hiding the menu leaves the button of the teams where it is in their panel.
+  const inPanel = async () =>
+    (await hide(page, 'Teams').boundingBox())!.x - (await panel(page, 'Teams').boundingBox())!.x;
+  const before = await inPanel();
+  await hide(page, 'Menu').click();
+  await expect(show(page, 'Menu')).toBeFocused();
+  expect(await inPanel()).toBe(before);
+
+  await hide(page, 'Teams').click();
+  // To pick a team there have to be teams.
+  await page.goto('/kanalen');
+  await expect(teams(page)).toHaveCount(3);
+  await expect(hide(page, 'Teams')).toHaveCount(0);
+});
+
+test('the teams give way where three panels do not fit, and come back with the room', async ({ page }) => {
+  await stubMattermost(page);
+  await login(page);
+  // The menu with its line, and the three widths of routes/Kanalen.vue.
+  const fits = 249 + 248 + 280 + 440;
+  await page.setViewportSize({ width: fits, height: 800 });
+  await page.goto('/kanalen/a1/ch-1');
+  await expect(teams(page)).toHaveCount(3);
+
+  await page.setViewportSize({ width: fits - 1, height: 800 });
+  await expect(teams(page)).toHaveCount(0);
+  await expect(rowsOf(page, 'Digitale Overheid')).toBeVisible();
+  // Without the menu there is room, and focus goes with the button to the teams.
+  await hide(page, 'Menu').click();
+  await expect(teams(page)).toHaveCount(3);
+  await expect(panel(page, 'Teams').getByRole('button', { name: 'Menu tonen' })).toBeFocused();
+  await show(page, 'Menu').click();
+  await expect(teams(page)).toHaveCount(0);
+  await expect(hide(page, 'Menu')).toBeFocused();
+
+  await panel(page, 'Kanalen').getByRole('button', { name: 'Teams', exact: true }).click();
+  await expect(page).toHaveURL(/\/kanalen$/);
+  await expect(teams(page)).toHaveCount(3);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(fits - 1);
 });
 
 test('a team shows its logo, or its initials when it has none', async ({ page }) => {
@@ -211,52 +413,37 @@ test('a team shows its logo, or its initials when it has none', async ({ page })
   await login(page);
   await page.goto('/kanalen');
 
-  const logo = group(page, 'Digitale Overheid').locator('nldd-avatar');
+  const logo = team(page, 'Digitale Overheid').locator('nldd-avatar');
   await expect(logo.locator('img')).toBeVisible();
   await expect(logo.locator('img')).toHaveAttribute('src', '/api/mm/team-image/t1?account_id=a1');
-  const without = group(page, 'Ministerie van Binnenlandse Zaken en Koninkrijksrelaties').locator('nldd-avatar');
+  const without = team(page, MINISTRY).locator('nldd-avatar');
   await expect(without).toContainText('MK');
   await expect(without.locator('img')).toHaveCount(0);
-  // Bigger than the 20px of a Postvak row, and the name starts on one line for every group.
+  // Bigger than the 20px of a Postvak row, and every name starts on one line.
   expect((await logo.boundingBox())!.width).toBe(32);
-  const lefts = await groups(page).locator(':scope > nldd-text-cell').evaluateAll(
+  const lefts = await teams(page).locator('nldd-text-cell').evaluateAll(
     (cells) => cells.map((c) => Math.round(c.getBoundingClientRect().left)),
   );
   expect(new Set(lefts).size).toBe(1);
-
-  // A channel's icon sits under the logo and its name under the team's.
-  const team = group(page, 'Digitale Overheid');
-  await groupButton(page, 'Digitale Overheid').click();
-  const row = team.locator(':scope > nldd-list-item').first();
-  await expect(row.getByRole('link')).toBeVisible();
-  const box = async (cell: Locator) => (await cell.boundingBox())!;
-  const centre = async (cell: Locator) => {
-    const b = await box(cell);
-    return Math.round(b.x + b.width / 2);
-  };
-  expect(Math.round((await box(row.locator(':scope > nldd-text-cell'))).x)).toBe(lefts[0]);
-  expect(await centre(row.locator(':scope > nldd-icon-cell').first())).toBe(await centre(logo));
 });
 
 test('arrow down in the search field goes into the list', async ({ page }) => {
   await stubMattermost(page);
   await login(page);
   await page.goto('/kanalen');
-  const input = page.locator('nldd-search-field').locator('input');
-  await expect(input).toBeFocused();
+  await expect(input(page)).toBeFocused();
   // The field has the focus before the list is drawn.
-  await expect(groupButton(page, 'Digitale Overheid')).toBeVisible();
+  await expect(team(page, 'Digitale Overheid')).toBeVisible();
 
   await page.keyboard.press('ArrowDown');
-  await expect(groupButton(page, 'Digitale Overheid')).toBeFocused();
-  await page.keyboard.press('ArrowDown');
-  await expect(groupButton(page, 'Ministerie van Binnenlandse Zaken en Koninkrijksrelaties')).toBeFocused();
+  await expect(team(page, 'Digitale Overheid').getByRole('link')).toBeFocused();
 
-  await input.fill('alg');
-  await input.press('ArrowDown');
-  await expect(page.getByRole('link', { name: /algemeen/ })).toBeFocused();
+  await input(page).fill('alg');
+  await input(page).press('ArrowDown');
+  await expect(matches(page).getByRole('link', { name: /algemeen/ })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/kanalen\/a1\/ch-1$/);
+  await expect(input(page)).toHaveValue('alg');
 });
 
 test.describe('with two servers', () => {
@@ -280,39 +467,36 @@ test.describe('with two servers', () => {
     await page.goto('/kanalen');
     const tab = (name: string) => page.getByRole('tab', { name, exact: true });
     await expect(tab('Alle servers')).toHaveAttribute('aria-selected', 'true');
-    await expect(groups(page)).toHaveCount(4);
-    await expect(group(page, 'Griffie').locator(':scope > nldd-text-cell'))
-      .toHaveAttribute('supporting-text', 'Gemeente');
+    await expect(teams(page)).toHaveCount(4);
+    await expect(team(page, 'Griffie')).toContainText('Gemeente');
 
-    await tab('Gemeente').click();
+    await chooseServer(page, 'Gemeente');
     await expect(tab('Gemeente')).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('tabpanel', { name: 'Gemeente' })).toBeVisible();
-    await expect(groups(page)).toHaveCount(1);
-    await expect(group(page, 'Griffie').locator(':scope > nldd-text-cell'))
-      .not.toHaveAttribute('supporting-text');
+    await expect(teams(page)).toHaveCount(1);
+    await expect(team(page, 'Griffie')).not.toContainText('Gemeente');
 
-    const input = page.locator('nldd-search-field').locator('input');
-    await input.fill('algemeen');
+    await input(page).fill('algemeen');
     await expect(
       page.locator('nldd-inline-dialog').getByText('Geen kanaal of gesprek gevonden voor "algemeen" op Gemeente.'),
     ).toBeVisible();
     await expect(page.getByText('Probeer een ander woord, of kijk onder "Alle servers".')).toBeVisible();
-    await input.fill('raad');
-    await expect(page.locator('nldd-list').getByRole('link')).toHaveCount(1);
+    await input(page).fill('raad');
+    await expect(matches(page)).toHaveCount(1);
 
-    await tab('Alle servers').click();
-    await input.fill('algemeen');
-    await expect(page.locator('nldd-list').getByRole('link', { name: /algemeen/ })).toBeVisible();
+    await chooseServer(page, 'Alle servers');
+    await input(page).fill('algemeen');
+    await expect(matches(page).getByRole('link', { name: /algemeen/ })).toBeVisible();
   });
 
   test('the chosen server is remembered, and shared with the Postvak', async ({ page }) => {
     await page.goto('/kanalen');
-    await page.getByRole('tab', { name: 'Gemeente', exact: true }).click();
-    await expect(groups(page)).toHaveCount(1);
+    await chooseServer(page, 'Gemeente');
+    await expect(teams(page)).toHaveCount(1);
 
     await page.reload();
     await expect(page.getByRole('tab', { name: 'Gemeente', exact: true })).toHaveAttribute('aria-selected', 'true');
-    await expect(groups(page)).toHaveCount(1);
+    await expect(teams(page)).toHaveCount(1);
 
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: 'Postvak' })).toBeVisible();
@@ -320,165 +504,137 @@ test.describe('with two servers', () => {
   });
 });
 
-test('opening a channel does not fold its team', async ({ page }) => {
-  await stubMattermost(page);
-  await login(page);
-  await page.goto('/kanalen');
-  await groupButton(page, 'Digitale Overheid').click();
-  await page.getByRole('link', { name: /algemeen/ }).click();
-  await expect(page).toHaveURL(/\/kanalen\/a1\/ch-1$/);
-
-  await page.goBack();
-  await expect(groupButton(page, 'Digitale Overheid')).toHaveAttribute('aria-expanded', 'true');
-});
-
-test('the arrow keys walk the tree and fold a team', async ({ page }) => {
-  await stubMattermost(page);
-  await login(page);
-  await page.goto('/kanalen');
-  const team = groupButton(page, 'Digitale Overheid');
-  const channel = page.getByRole('link', { name: /algemeen/ });
-
-  await team.focus();
-  await page.keyboard.press('ArrowRight');
-  await expect(team).toHaveAttribute('aria-expanded', 'true');
-  await page.keyboard.press('ArrowDown');
-  await expect(channel).toBeFocused();
-  await page.keyboard.press('ArrowLeft');
-  await expect(team).toBeFocused();
-
-  await page.keyboard.press('ArrowLeft');
-  await expect(team).toHaveAttribute('aria-expanded', 'false');
-  await expect(team).toBeFocused();
-  // Past the folded team, straight to the next one.
-  await page.keyboard.press('ArrowDown');
-  await expect(groupButton(page, 'Ministerie van Binnenlandse Zaken en Koninkrijksrelaties')).toBeFocused();
-  await page.keyboard.press('ArrowUp');
-
-  await page.keyboard.press('ArrowRight');
-  await expect(team).toHaveAttribute('aria-expanded', 'true');
-  await expect(channel).toBeVisible();
-  await expect(team).toBeFocused();
-  await page.keyboard.press('ArrowRight');
-  await expect(channel).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/kanalen\/a1\/ch-1$/);
-});
-
 test.describe('a team with 250 channels', () => {
-  const channelName = (i: number) => `kanaal-${String(i).padStart(3, '0')}`;
+  const rows = (page: Page) => rowsOf(page, 'Digitale Overheid');
+  const row = (page: Page, i: number) => rows(page).getByRole('link', { name: channelName(i) });
+  const listTop = (page: Page) =>
+    panel(page, 'Kanalen').evaluate((el) => (el as unknown as { scrollTarget: Element }).scrollTarget.scrollTop);
 
   test.beforeEach(async ({ page }) => {
     await stubMattermost(page);
-    // Registered later, so it wins from the stub above.
-    await page.route('**/api/mm/targets**', (route) => route.fulfill({
-      json: {
-        items: Array.from({ length: 250 }, (_, i) => (
-          { ...target, channel_id: `ch-${i}`, display_name: channelName(i) }
-        )),
-      },
-    }));
+    await stubManyChannels(page);
     await login(page);
-    await page.goto('/kanalen');
-    await page.getByRole('button', { name: 'Digitale Overheid' }).click();
-    await expect(page.getByRole('link', { name: channelName(0) })).toBeVisible();
   });
 
-  // The focused control sits in the row's shadow root. The host still matches.
-  const hasFocus = (row: Locator) => row.evaluate((el) => el.matches(':focus-within'));
-
-  test('opening a channel in a new tab leaves the list where it is', async ({ page, context }) => {
-    // By name: the group holds a "Toon meer" button as well.
-    const team = page.getByRole('button', { name: 'Digitale Overheid' });
-    await expect(team).toHaveAttribute('aria-expanded', 'true');
-    const row = page.getByRole('link', { name: channelName(80) });
-    await row.scrollIntoViewIfNeeded();
-    const before = await page.evaluate(() => window.scrollY);
-    expect(before).toBeGreaterThan(0);
+  test('opening a channel leaves the list where it is, in a new tab too', async ({ page, context }) => {
+    await page.goto('/kanalen/a1/team/t1');
+    await row(page, 80).scrollIntoViewIfNeeded();
+    const before = await listTop(page);
+    expect(before).toBeGreaterThan(1000);
 
     const newTab = context.waitForEvent('page');
-    await row.click({ modifiers: ['ControlOrMeta'] });
+    await row(page, 80).click({ modifiers: ['ControlOrMeta'] });
     await newTab;
-    await expect(row).toBeFocused();
-    await expect(team).not.toBeFocused();
-    const after = await page.evaluate(() => window.scrollY);
-    expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
+    await expect(page).toHaveURL(/\/team\/t1$/);
+    expect(await listTop(page)).toBe(before);
+
+    await row(page, 80).click();
+    await expect(page).toHaveURL(/\/kanalen\/a1\/ch-80$/);
+    await expect(row(page, 80)).toHaveAttribute('aria-current', 'page');
+    expect(await listTop(page)).toBe(before);
+    await page.goBack();
+    await expect(title(page, 'Digitale Overheid')).toBeVisible();
+    expect(await listTop(page)).toBe(before);
   });
 
-  test('back from a channel returns to the row it was opened from', async ({ page }) => {
-    const row = page.getByRole('link', { name: channelName(80) });
-    await row.scrollIntoViewIfNeeded();
-    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+  test('shows the channel that was opened from elsewhere, however far down', async ({ page }) => {
+    await page.goto('/kanalen/a1/ch-180');
+    await expect(row(page, 180)).toBeInViewport({ ratio: 1 });
+    await expect(rows(page)).toHaveCount(200);
 
-    await row.click();
+    await input(page).fill('kanaal-240');
+    await input(page).press('Enter');
+    await expect(page).toHaveURL(/\/kanalen\/a1\/ch-240$/);
+    await expect(row(page, 240)).toBeInViewport({ ratio: 1 });
+  });
+
+  test('"Toon meer" moves focus to the first new row, in the team and under the matches', async ({ page }) => {
+    await page.goto('/kanalen/a1/team/t1');
+    const more = (name: 'Teams' | 'Kanalen') => panel(page, name).getByRole('button', { name: 'Toon meer' });
+    await expect(rows(page)).toHaveCount(100);
+    await more('Kanalen').click();
+    await expect(rows(page)).toHaveCount(200);
+    await expect.poll(() => hasFocus(rows(page).nth(100))).toBe(true);
+    await more('Kanalen').click();
+    await expect(rows(page)).toHaveCount(250);
+    await expect.poll(() => hasFocus(rows(page).nth(200))).toBe(true);
+    await expect(more('Kanalen')).toHaveCount(0);
+
+    await input(page).fill('kanaal');
+    await expect(matches(page)).toHaveCount(100);
+    await more('Teams').click();
+    await expect(matches(page)).toHaveCount(200);
+    await expect.poll(() => hasFocus(matches(page).nth(100))).toBe(true);
+  });
+});
+
+// One at a time, where the list is the page and scrolls with the document.
+test.describe('a team with 250 channels on a narrow screen', () => {
+  test.use({ viewport: { width: 900, height: 720 } });
+
+  const row = (page: Page, i: number) => page.getByRole('link', { name: channelName(i) });
+
+  test.beforeEach(async ({ page }) => {
+    await stubMattermost(page);
+    await stubManyChannels(page);
+    await login(page);
+    await page.goto('/kanalen');
+    await team(page, 'Digitale Overheid').click();
+    await expect(row(page, 0)).toBeVisible();
+  });
+
+  test('over a channel the list starts at that channel', async ({ page }) => {
+    await row(page, 80).scrollIntoViewIfNeeded();
+    expect(await scrollTop(page)).toBeGreaterThan(1000);
+    await row(page, 80).click();
+    await expect(page).toHaveURL(/\/kanalen\/a1\/ch-80$/);
+    await show(page, 'Kanalen').click();
+    await expect(sheet(page).getByRole('link', { name: channelName(80) })).toBeInViewport();
+    await expect(sheet(page).getByRole('link', { name: channelName(0) })).not.toBeInViewport();
+  });
+
+  test('the way back from a channel returns to the row it was opened from', async ({ page }) => {
+    await row(page, 80).scrollIntoViewIfNeeded();
+    await row(page, 80).click();
+    await expect(page).toHaveURL(/\/kanalen\/a1\/ch-80$/);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/team\/t1$/);
+    await expect(row(page, 80)).toBeInViewport();
+  });
+
+  test('the way back from a match returns to the search and the row it was opened from', async ({ page }) => {
+    await page.goBack();
+    await input(page).fill('kanaal-0');
+    await row(page, 80).scrollIntoViewIfNeeded();
+    expect(await scrollTop(page)).toBeGreaterThan(1000);
+
+    await row(page, 80).click();
     await expect(page).toHaveURL(/\/kanalen\/a1\/ch-80$/);
     await page.goBack();
     await expect(page).toHaveURL(/\/kanalen$/);
-    await expect(row).toBeInViewport();
-  });
-
-  test('"Kanalen" above a channel returns to the filter and the row it was opened from', async ({ page }) => {
-    const field = page.locator('nldd-search-field').locator('input');
-    await field.fill('kanaal-0');
-    const row = page.getByRole('link', { name: channelName(80) });
-    await row.scrollIntoViewIfNeeded();
-    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
-
-    await row.click();
-    await expect(page).toHaveURL(/\/kanalen\/a1\/ch-80$/);
-    await page.getByRole('button', { name: 'Kanalen', exact: true }).click();
-    await expect(page).toHaveURL(/\/kanalen$/);
-    await expect(field).toHaveValue('kanaal-0');
-    await expect(row).toBeInViewport();
-
-    // Opened from the menu it is a new list.
-    await row.click();
-    await expect(page).toHaveURL(/\/kanalen\/a1\/ch-80$/);
-    await page.keyboard.press('g');
-    await page.keyboard.press('k');
-    await expect(page).toHaveURL(/\/kanalen$/);
-    await expect(field).toHaveValue('');
-  });
-
-  test('a list opened in the place of a filtered one is a new list', async ({ page }) => {
-    const field = page.locator('nldd-search-field').locator('input');
-    const go = async (key: string, url: RegExp) => {
-      await page.keyboard.press('g');
-      await page.keyboard.press(key);
-      await expect(page).toHaveURL(url);
-    };
-    await field.blur();
-    await go('p', /\/$/);
-    await go('k', /\/kanalen$/);
-    await field.fill('kanaal-0');
-    await page.getByRole('link', { name: channelName(80) }).click();
-    await expect(page).toHaveURL(/\/kanalen\/a1\/ch-80$/);
-
-    await page.evaluate(() => history.go(-2));
-    await expect(page).toHaveURL(/\/$/);
-    await go('k', /\/kanalen$/);
-    await expect(field).toHaveValue('');
+    await expect(input(page)).toHaveValue('kanaal-0');
+    await expect(row(page, 80)).toBeInViewport();
   });
 
   /** How much taller the window gets, so a page can no longer reach where it was left. */
   const GROW = 400;
   const FRAMES = 60;
 
-  const scrollMax = (page: Page) =>
-    page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
-
   async function growWindow(page: Page): Promise<void> {
     const { width, height } = page.viewportSize()!;
     await page.setViewportSize({ width, height: height + GROW });
   }
 
-  /** Samples [scrollY, page height] per frame from now, and goes back. */
+  /** Samples [scrollTop, page height] per frame from now, and goes back. */
   async function backWithTrace(page: Page): Promise<[number, number][]> {
     await page.evaluate((frames) => {
       const trace: [number, number][] = [];
       (window as unknown as { scrollTrace: typeof trace }).scrollTrace = trace;
       const sample = (): void => {
-        trace.push([window.scrollY, document.documentElement.scrollHeight]);
+        const { scrollTarget: el } = document.querySelector<Element & { scrollTarget: Element }>(
+          'nldd-page[slot="main"]',
+        )!;
+        trace.push([el.scrollTop, el.scrollHeight]);
         if (trace.length < frames) requestAnimationFrame(sample);
       };
       requestAnimationFrame(sample);
@@ -491,8 +647,8 @@ test.describe('a team with 250 channels', () => {
 
   /** The list at its end, left with a shortcut so that nothing scrolls on the way out. */
   async function leaveAtTheEnd(page: Page): Promise<void> {
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+    await scrollPageToEnd(page);
+    expect(await scrollTop(page)).toBeGreaterThan(1000);
     await page.keyboard.press('g');
     await page.keyboard.press('l');
     await expect(page).toHaveURL(/\/leeslijst$/);
@@ -503,13 +659,13 @@ test.describe('a team with 250 channels', () => {
     await growWindow(page);
 
     const trace = await backWithTrace(page);
-    await expect(page).toHaveURL(/\/kanalen$/);
+    await expect(page).toHaveURL(/\/team\/t1$/);
     const end = await scrollMax(page);
     const drawn = trace.findIndex(([, height]) => height > end);
     expect(drawn).toBeGreaterThanOrEqual(0);
     // The restore and this trace share a frame, in either order.
     expect(trace[drawn + 2]![0]).toBeGreaterThanOrEqual(end - 2);
-    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThanOrEqual(end - 2);
+    expect(await scrollTop(page)).toBeGreaterThanOrEqual(end - 2);
   });
 
   test('a reader who scrolls right after going back is left where they scrolled to', async ({ page }) => {
@@ -517,11 +673,11 @@ test.describe('a team with 250 channels', () => {
     await growWindow(page);
 
     await page.goBack();
-    await expect(page.getByRole('link', { name: channelName(99) })).toBeAttached();
+    await expect(row(page, 99)).toBeAttached();
     await page.mouse.move(600, 400);
     await page.mouse.wheel(0, -300);
     // Nothing moves the page from here on: not for the half second a restore may wait.
-    const place = () => page.evaluate(() => window.scrollY);
+    const place = () => scrollTop(page);
     await page.waitForTimeout(150);
     const scrolledTo = await place();
     await page.waitForTimeout(800);
@@ -530,12 +686,12 @@ test.describe('a team with 250 channels', () => {
 
   test('going back twice in a row opens the page it ends on at its own place', async ({ page }) => {
     const listEnd = await scrollMax(page);
-    await page.getByRole('button', { name: 'Menu', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Instellingen', exact: true }).click();
+    await page.keyboard.press('g');
+    await page.keyboard.press('s');
     await expect(page).toHaveURL(/\/instellingen$/);
     await page.waitForLoadState('networkidle');
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    const left = await page.evaluate(() => window.scrollY);
+    await scrollPageToEnd(page);
+    const left = await scrollTop(page);
     // Out of reach for the settings page in a taller window, within reach of the list.
     expect(left).toBeGreaterThan(0);
     expect(left).toBeLessThan(listEnd - GROW);
@@ -549,33 +705,9 @@ test.describe('a team with 250 channels', () => {
       history.back();
       setTimeout(() => history.back(), 150);
     });
-    await expect(page).toHaveURL(/\/kanalen$/);
-    await expect(page.getByRole('link', { name: channelName(0) })).toBeVisible();
+    await expect(page).toHaveURL(/\/team\/t1$/);
+    await expect(row(page, 0)).toBeVisible();
     await page.waitForTimeout(800);
-    expect(await page.evaluate(() => window.scrollY)).toBe(0);
-  });
-
-  test('"Toon meer" in the team moves focus to the first new channel', async ({ page }) => {
-    const rows = group(page, 'Digitale Overheid').locator(':scope > nldd-list-item');
-    await expect(rows).toHaveCount(101);
-    // The button stays for the next hundred, and NLDD puts focus back on a row that was clicked.
-    await rows.last().click();
-    await expect(rows).toHaveCount(201);
-    await expect(rows.nth(100).getByRole('link', { name: channelName(100) })).toBeVisible();
-    await expect.poll(() => hasFocus(rows.nth(100))).toBe(true);
-    expect(await hasFocus(rows.last())).toBe(false);
-
-    await rows.last().click();
-    await expect(rows).toHaveCount(250);
-    await expect.poll(() => hasFocus(rows.nth(200))).toBe(true);
-  });
-
-  test('"Toon meer" under the matches moves focus to the first new one', async ({ page }) => {
-    await page.locator('nldd-search-field').locator('input').fill('kanaal');
-    const rows = page.locator('nldd-list:not([type="tree"]) > nldd-list-item');
-    await expect(rows).toHaveCount(100);
-    await page.getByRole('button', { name: 'Toon meer' }).click();
-    await expect(rows).toHaveCount(200);
-    await expect.poll(() => hasFocus(rows.nth(100))).toBe(true);
+    expect(await scrollTop(page)).toBe(0);
   });
 });

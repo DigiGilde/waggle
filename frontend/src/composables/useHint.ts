@@ -1,4 +1,4 @@
-import { computed, type ComputedRef } from 'vue';
+import { computed, type ComputedRef, type Ref } from 'vue';
 
 import { useMarkHintSeen, useSettings } from '../api/hooks';
 
@@ -7,7 +7,12 @@ import { useMarkHintSeen, useSettings } from '../api/hooks';
  * only true once the settings query has loaded, so an already-seen hint never
  * flashes before we know better.
  */
-export function useHint(key: string): { active: ComputedRef<boolean>; dismiss: () => void } {
+export function useHint(key: string): {
+  active: ComputedRef<boolean>;
+  /** Whether the settings say so by now, either way. */
+  isKnown: Ref<boolean>;
+  dismiss: () => void;
+} {
   const settings = useSettings();
   const mark = useMarkHintSeen();
 
@@ -19,5 +24,5 @@ export function useHint(key: string): { active: ComputedRef<boolean>; dismiss: (
     if (active.value) mark.mutate(key);
   }
 
-  return { active, dismiss };
+  return { active, isKnown: settings.isSuccess, dismiss };
 }

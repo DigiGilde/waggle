@@ -23,7 +23,7 @@ import NotesEditor from './NotesEditor.vue';
 
 type SaveCall = [cardId: string, markdown: string];
 
-// Host mirrors CardDetailsModal's real wiring: NotesEditor keyed by cardId,
+// Host mirrors the page of a card: NotesEditor keyed by cardId,
 // so switching cardId is a real unmount+remount of the notes section, not a
 // prop update on the same instance.
 function mountHost(saves: SaveCall[]) {

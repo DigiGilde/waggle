@@ -1,7 +1,6 @@
 import type { Card, CardContent, ScheduledPost } from '../../types/api';
 import type { PatchCardArgs } from '../../api/hooks';
 import { ACTION_ICON, STAGE_ICON, TRACK_ICON } from '../../lib/cardIcons';
-import { TODO_SECTION_DEFAULTS } from '../../lib/nogTeDoenSections';
 
 // ---------------------------------------------------------------------------
 // Shared card-matching predicate (identical for todo and reading-list)
@@ -107,14 +106,14 @@ export interface CardRowConfig {
 // ---------------------------------------------------------------------------
 
 export interface CardSectionDef {
-  kind: 'cards';
   key: string;
+  /** What stands for it in the address. */
+  slug: string;
   label: string;
   icon: string;
   sortable: boolean;
   pick: (p: Record<string, Card[]>) => Card[];
   emptyText: string;
-  emptyTextSearching?: string;
   // Show the server-side total (via CardListView's `completedTotal`) instead of
   // the loaded-card count. The completed list is capped server-side, so its
   // length would otherwise plateau at the cap. Ignored while searching.
@@ -124,24 +123,18 @@ export interface CardSectionDef {
   labelNamesState?: boolean;
 }
 
-export type SectionDef =
-  | CardSectionDef
-  | { kind: 'problems' };
-
 export interface CardListViewConfig {
-  sections: SectionDef[];
-  // Section the tour's section-hint anchors to. Fixed rather than "first non-empty"
-  // so the hint keeps explaining the same section; a newcomer's cards all land in
-  // "nieuw", and the hint would otherwise drift there.
-  hintSectionKey?: string;
-  collapseDefaults: Record<string, boolean>;
+  /** A page each. The first is the one the page opens with. */
+  sections: CardSectionDef[];
   buildSections: (filtered: Card[], nowMs: number) => Record<string, Card[]>;
   scheduledScope: 'all' | 'own-cards';
-  searchExpand: boolean;
   emptyState?: { icon: string; text: string; supportingText: string };
   rowConfig: CardRowConfig;
-  searchPlaceholder: string;
-  searchLabel: string;
+}
+
+/** The section an address names. Without one, or with one that is not there, the first. */
+export function sectionBySlug(config: CardListViewConfig, slug: unknown): CardSectionDef {
+  return config.sections.find((s) => s.slug === slug) ?? config.sections[0]!;
 }
 
 // ---------------------------------------------------------------------------
@@ -316,12 +309,10 @@ function buildTodoSections(filtered: Card[], nowMs: number): Record<string, Card
 }
 
 export const nogTeDoenCardListConfig: CardListViewConfig = {
-  hintSectionKey: 'doe-nu',
   sections: [
-    { kind: 'problems' },
     {
-      kind: 'cards',
       key: 'doe-nu',
+      slug: 'doe-nu',
       label: 'Doe nu',
       icon: STAGE_ICON['doe-nu'],
       sortable: true,
@@ -329,8 +320,8 @@ export const nogTeDoenCardListConfig: CardListViewConfig = {
       emptyText: 'Niks dat nu gedaan moet worden.',
     },
     {
-      kind: 'cards',
       key: 'nieuw',
+      slug: 'nieuw',
       label: 'Nieuw',
       icon: STAGE_ICON.nieuw,
       sortable: false,
@@ -338,8 +329,8 @@ export const nogTeDoenCardListConfig: CardListViewConfig = {
       emptyText: 'Geen nieuwe kaarten.',
     },
     {
-      kind: 'cards',
       key: 'backlog',
+      slug: 'backlog',
       label: 'Backlog',
       icon: STAGE_ICON.backlog,
       sortable: true,
@@ -347,8 +338,8 @@ export const nogTeDoenCardListConfig: CardListViewConfig = {
       emptyText: 'Backlog is leeg.',
     },
     {
-      kind: 'cards',
       key: 'bubble-up',
+      slug: 'bubble-up',
       label: 'Bubble up in de toekomst',
       icon: STAGE_ICON['bubble-up'],
       sortable: false,
@@ -356,8 +347,8 @@ export const nogTeDoenCardListConfig: CardListViewConfig = {
       emptyText: 'Geen kaarten geparkeerd.',
     },
     {
-      kind: 'cards',
       key: 'voltooid',
+      slug: 'voltooid',
       label: 'Voltooid',
       icon: STAGE_ICON.voltooid,
       sortable: false,
@@ -367,13 +358,9 @@ export const nogTeDoenCardListConfig: CardListViewConfig = {
       labelNamesState: true,
     },
   ],
-  collapseDefaults: TODO_SECTION_DEFAULTS,
   buildSections: buildTodoSections,
   scheduledScope: 'all',
-  searchExpand: true,
   rowConfig: todoCardRowConfig,
-  searchPlaceholder: 'Zoek op bericht, auteur, kanaal...',
-  searchLabel: 'Zoeken in nog te doen',
 };
 
 // ---------------------------------------------------------------------------
@@ -392,20 +379,18 @@ function buildReadingListSections(filtered: Card[], _nowMs: number): Record<stri
 
 export const readingListCardListConfig: CardListViewConfig = {
   sections: [
-    { kind: 'problems' },
     {
-      kind: 'cards',
       key: 'leeslijst-ongelezen',
+      slug: 'nog-te-lezen',
       label: 'Nog te lezen',
       icon: STAGE_ICON.ongelezen,
       sortable: true,
       pick: (p) => p['leeslijst-ongelezen'] ?? [],
       emptyText: 'Niks te lezen.',
-      emptyTextSearching: 'Geen items gevonden voor deze zoekterm.',
     },
     {
-      kind: 'cards',
       key: 'leeslijst-bubble',
+      slug: 'bubble-up',
       label: 'Bubble up in de toekomst',
       icon: STAGE_ICON['bubble-up'],
       sortable: false,
@@ -413,8 +398,8 @@ export const readingListCardListConfig: CardListViewConfig = {
       emptyText: 'Geen kaarten in de wacht.',
     },
     {
-      kind: 'cards',
       key: 'leeslijst-gelezen',
+      slug: 'gelezen',
       label: 'Gelezen',
       icon: STAGE_ICON.gelezen,
       sortable: false,
@@ -423,20 +408,12 @@ export const readingListCardListConfig: CardListViewConfig = {
       labelNamesState: true,
     },
   ],
-  collapseDefaults: {
-    'leeslijst-ongelezen': true,
-    'leeslijst-bubble': false,
-    'leeslijst-gelezen': false,
-  },
   buildSections: buildReadingListSections,
   scheduledScope: 'own-cards',
-  searchExpand: false,
   emptyState: {
     icon: TRACK_ICON.reading_list,
     text: 'Nog niks in je leeslijst',
     supportingText: 'Gebruik de Leeslijst-knop op een kaart om \'m hierheen te verplaatsen.',
   },
   rowConfig: readingListCardRowConfig,
-  searchPlaceholder: 'Zoek in je leeslijst...',
-  searchLabel: 'Zoeken in leeslijst',
 };

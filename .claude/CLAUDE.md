@@ -94,8 +94,8 @@ menu.
 
 A `<button>` with `:aria-expanded` and a caret before the label:
 `chevron-right-small` closed, `chevron-down-small` open, both with `size="16"`.
-`SortableSection.vue` and `AccountPanel.vue` are the examples. No native
-`<details>`/`<summary>`, no hand-drawn triangles.
+`AccountPanel.vue` is the example. No native `<details>`/`<summary>`, no
+hand-drawn triangles.
 
 ### Card icons come from one mapping
 
@@ -200,7 +200,41 @@ native `<dialog>`, whose UA `color: CanvasText` beats the inherited colour, so
 looks deletable and is not.
 
 The status bars sit above the shell, not in an `nldd-bar-split-view`: that
-component pins its bars while the document scrolls, and ours scroll away.
+component pins its bars while the document scrolls, and ours scroll away with it
+on a narrow screen.
+
+**The document is not always what scrolls.** From 969px on `MenuLayout.vue` has
+the menu beside the page, in an `nldd-navigation-split-view`, and each scrolls
+in a pane of its own: `window.scrollY` stays 0 there. Use `pageScroller(el)` or
+`mainScroller()` (`lib/scrollport.ts`), and `e2e/fixtures/page.ts` in a
+Playwright test. For the same reason a layout that depends on the width of the
+page takes `@container page-container`, not `@media`.
+
+**More panels go in a second split view**, in the `main` slot of the first:
+`routes/Kanalen.vue`, with `SidePanel.vue` for each. `lib/channelPanes.ts`
+decides which ones show, because `nldd-shell` looks at the outer split view only
+and NLDD hides both sidebars at once, never one. The choice to hide a panel is in
+`stores/hiddenPanels.ts`, and does not count where there is no room for two.
+`components/cards/CategoryPanes.vue` does the same for a page with categories,
+with `lib/cardPanes.ts`. A page that shows cards needs 721px beside its panels: the
+narrow layout of a card follows the width of the window (`max-width: 700px`),
+not that of the pane. NLDD reads the widths of a split view once, so one whose
+panes change width needs a `:key`.
+
+**A message is a page, not a window**: `routes/Bericht.vue`, under the page it
+was opened from (`/nog-te-doen/backlog/<id>`, `/notities/<id>`). Link to it with
+`messageRoute()` (`lib/messageRoute.ts`), and read `pageOf(route)` for the page
+the reader is on. `lib/restoreScroll.ts` brings them back to the same place, with
+focus on the card (`data-card-id` with a `tabindex`) or the row (`data-row-id`)
+it was on.
+
+**A panel without room comes over the page**, in the one `PanelSheet.vue` of
+`MenuLayout.vue`. `stores/panelSheet.ts` says which one shows. NLDD lets the
+page behind an `nldd-sheet` scroll, and the split view's own sidebar sheet
+cannot scroll itself, so do not use either one bare. A page has a button for the
+menu and one for the panel right before it, which `sheetPanel` of `PageShell.vue`
+names. That panel leads back to the others. A panel that needs what the page knows goes
+in from that page, with a Teleport to `sheetHost` (`CategoryPanes.vue`).
 
 #### The font-family override is a licence control, not a style choice
 

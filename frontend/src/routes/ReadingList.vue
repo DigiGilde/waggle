@@ -1,24 +1,27 @@
 <script setup lang="ts">
-import { defineAsyncComponent, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { useQueryClient } from '@tanstack/vue-query';
-
-import { computed } from 'vue';
 
 import { useReadingList } from '../api/hooks';
 import { useCardsContent } from '../api/cardContent';
 import { prefetchMentionsForCards } from '../api/mentions';
-import { useSelectedCard } from '../composables/useSelectedCard';
 import CardListView from '../components/cards/CardListView.vue';
-import PageShell from '../components/PageShell.vue';
+import SearchButton from '../components/cards/SearchButton.vue';
+import CardCategories from '../components/cards/CardCategories.vue';
 import RetentionIntroBanner from '../components/RetentionIntroBanner.vue';
-import TopNav from '../components/topnav/TopNav.vue';
-import { readingListCardListConfig } from '../components/cards/cardListConfig';
+import { readingListCardListConfig, sectionBySlug } from '../components/cards/cardListConfig';
+import { messageRoute, openMessageId } from '../lib/messageRoute';
 
-// See NogTeDoen.vue: modal is async-loaded so CodeMirror stays out of the
-// eagerly-loaded shared chunk.
-const CardDetailsModal = defineAsyncComponent(
-  () => import('../components/cards/CardDetailsModal.vue'),
-);
+const route = useRoute();
+const router = useRouter();
+const category = computed(() => sectionBySlug(readingListCardListConfig, route.params.category));
+const openId = computed(() => openMessageId(route));
+const query = ref('');
+
+function openMessage(id: string): void {
+  void router.push(messageRoute('reading-list', id, category.value.slug));
+}
 
 const { data, isLoading } = useReadingList();
 
@@ -34,23 +37,21 @@ watch(
   },
   { immediate: true },
 );
-
-const { selected, open: openCard, close: closeCard } = useSelectedCard(
-  () => data.value?.items ?? [],
-);
 </script>
 
 <template>
-  <PageShell>
-    <template #nav>
-      <TopNav :show-search="true" />
+  <CardCategories
+    title="Leeslijst"
+    :config="readingListCardListConfig"
+    :category="category"
+    :cards="data?.items"
+    :content="cardContent"
+    :query="query"
+    :open-id="openId"
+  >
+    <template #toolbar>
+      <SearchButton />
     </template>
-    <nldd-title
-      size="display-3"
-      class="page-column"
-    >
-      <h1>Leeslijst</h1>
-    </nldd-title>
     <RetentionIntroBanner />
     <nldd-activity-indicator
       v-if="isLoading"
@@ -59,16 +60,12 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(
     />
     <CardListView
       v-else
+      v-model:query="query"
       :cards="data?.items ?? []"
       :content="cardContent"
       :config="readingListCardListConfig"
-      @open-card="openCard"
+      :category="category"
+      @open-card="openMessage"
     />
-    <CardDetailsModal
-      v-if="selected"
-      :card="selected"
-      @close="closeCard"
-      @step="openCard"
-    />
-  </PageShell>
+  </CardCategories>
 </template>

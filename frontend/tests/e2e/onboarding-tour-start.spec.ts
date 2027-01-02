@@ -13,6 +13,7 @@ import { expect, test } from './fixtures/stack';
 
 import { ensureCardContentStub } from './fixtures/cardContent';
 import { login } from './fixtures/login';
+import { mainPage, messagePage } from './fixtures/page';
 
 const ACCOUNTS_DELAY_MS = 1500;
 
@@ -30,11 +31,11 @@ async function seedTodoCard(page: Page) {
           source: 'mattermost',
           source_id: `e2e-tour-src-${tag}`,
           track: 'todo',
-          started_at: null,
+          started_at: now,
           completed_at: null,
           position: 100,
           bubble_up_at: null,
-          viewed_at: null,
+          viewed_at: now,
           source_data: {
             post_id: `e2e-tour-post-${tag}`,
             channel_id: 'ch1',
@@ -119,6 +120,26 @@ test.describe('Onboarding-rondleiding', () => {
     await markSeen(page, ['hint.inbox-tour.v1']);
   });
 
+  test('heeft de knop om over te slaan midden op de pagina, niet midden op het scherm', async ({ page }) => {
+    await login(page, { onboarding: true });
+    await seedTodoCard(page);
+    await unseeTourOnly(page);
+    await page.setViewportSize({ width: 1219, height: 800 });
+    await page.goto('/nog-te-doen');
+
+    // Beside the panels, the middle of the screen is where a callout can lie on it.
+    const skip = page.getByRole('button', { name: 'Rondleiding overslaan' });
+    await expect(skip).toBeVisible({ timeout: 15_000 });
+    const button = (await skip.boundingBox())!;
+    const pane = (await mainPage(page).boundingBox())!;
+    expect(button.x + button.width / 2).toBeCloseTo(pane.x + pane.width / 2, 0);
+    expect(button.y + button.height).toBeLessThan(800);
+
+    await skip.click();
+    await expect(skip).toHaveCount(0);
+    await markSeen(page, ['hint.inbox-tour.v1']);
+  });
+
   test('overleeft een klik naast de coach-mark', async ({ page }) => {
     await login(page, { onboarding: true });
     await seedTodoCard(page);
@@ -135,7 +156,7 @@ test.describe('Onboarding-rondleiding', () => {
     const closeCallout = page
       .locator('nldd-just-in-time-education[active] [role="dialog"] button[aria-label="Verberg"]')
       .first();
-    await expect(page.locator('nldd-just-in-time-education[active]')).toContainText('Secties');
+    await expect(page.locator('nldd-just-in-time-education[active]')).toContainText('Categorieën');
     await closeCallout.click();
     await expect(page.locator('nldd-just-in-time-education[active]')).toContainText(
       'Snelle acties',
@@ -150,24 +171,21 @@ test.describe('Onboarding-rondleiding', () => {
     await page.mouse.click(5, 5);
     await page.waitForTimeout(500);
 
-    // Same step, still running, and no card modal opened on top of the page.
+    // Same step, still running, and no message opened.
     await expect(page.locator('nldd-just-in-time-education[active]')).toContainText(
       'Open het gesprek',
     );
     await expect(page.getByRole('button', { name: 'Rondleiding overslaan' })).toBeVisible();
-    expect(await page.locator('nldd-window').count()).toBe(0);
+    expect(await messagePage(page).count()).toBe(0);
 
-    // The callout's own control still moves the tour on, into the card.
+    // The callout's own control still moves the tour on, into the message.
     await closeCallout.click();
-    await expect(page.locator('nldd-window')).toBeVisible();
+    await expect(messagePage(page)).toBeVisible();
     await expect(page.locator('nldd-just-in-time-education[active]')).toContainText(
       'Het gesprek eromheen',
     );
 
-    // And it is on top of that dialog. Both live in the top layer, where the last
-    // promotion wins, so a step lit before showModal() sits under the modal:
-    // visible to every locator, invisible to the user until a Tab re-promotes it.
-    // elementFromPoint is what tells the two apart.
+    // And nothing covers it, which a locator would not notice.
     const topAtCentre = await page.evaluate(() => {
       const host = [...document.querySelectorAll('nldd-just-in-time-education')].find((j) =>
         j.hasAttribute('active'),
@@ -180,6 +198,15 @@ test.describe('Onboarding-rondleiding', () => {
     });
     expect(topAtCentre).toBe('nldd-just-in-time-education');
 
+    // Back in the list the tour waits at its step there, and does not open the
+    // message again.
+    await page.getByRole('button', { name: 'Categorieën tonen' }).click();
+    await page.getByRole('link', { name: /^Doe nu/ }).click();
+    await expect(messagePage(page)).toHaveCount(0);
+    await page.waitForTimeout(500);
+    await expect(page.locator('nldd-just-in-time-education[active]')).toContainText('Open het gesprek');
+    expect(await messagePage(page).count()).toBe(0);
+
     await markSeen(page, ['hint.inbox-tour.v1']);
   });
 
@@ -190,7 +217,7 @@ test.describe('Onboarding-rondleiding', () => {
     await page.goto('/nog-te-doen');
 
     const step = page.locator('nldd-just-in-time-education[active]');
-    await expect(step).toContainText('Secties', { timeout: 15_000 });
+    await expect(step).toContainText('Categorieën', { timeout: 15_000 });
 
     const card = page.locator('[data-card-id]').filter({ hasText: 'tour seed' }).first();
     await card.hover();
@@ -203,7 +230,7 @@ test.describe('Onboarding-rondleiding', () => {
     // The click lands beside the step, which stays, below the popover and without
     // pulling focus out of it.
     await page.waitForTimeout(500);
-    await expect(step).toContainText('Secties');
+    await expect(step).toContainText('Categorieën');
     expect(await picker.evaluate((el) => el.contains(document.activeElement))).toBe(true);
     await expect
       .poll(() =>
@@ -217,7 +244,7 @@ test.describe('Onboarding-rondleiding', () => {
 
     await page.keyboard.press('Escape');
     await expect(picker).toHaveCount(0);
-    await expect(step).toContainText('Secties');
+    await expect(step).toContainText('Categorieën');
 
     await markSeen(page, ['hint.inbox-tour.v1']);
   });

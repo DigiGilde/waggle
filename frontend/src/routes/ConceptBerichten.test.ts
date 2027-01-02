@@ -6,32 +6,17 @@ import { DISCARD_UNDO_WINDOW_MS, discardKeyFor } from '../lib/delayedDiscard';
 import { _resetPendingDraftsForTests } from '../lib/pendingDrafts';
 import { notificationBus, useNotificationList } from '../components/notifications';
 import { useComposer } from '../stores/composer';
+import { setSideBySide } from '../stores/menuPanel';
 import type { Card, CardContent, Draft } from '../types/api';
 
-const { route, replace } = vi.hoisted(() => ({
+const { route, replace, push } = vi.hoisted(() => ({
   route: { query: {} as Record<string, string> },
-  replace: vi.fn(),
+  replace: vi.fn(() => Promise.resolve()),
+  push: vi.fn(),
 }));
-vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ replace }) }));
+vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ replace, push }) }));
 
-vi.mock('../components/topnav/TopNav.vue', () => ({
-  default: { name: 'TopNav', props: ['showSearch'], template: '<div />' },
-}));
-
-// CardDetailsModal is async; selected stays null in every test so it never
-// mounts, but the dynamic import must still resolve.
-vi.mock('../components/cards/CardDetailsModal.vue', () => ({
-  default: { name: 'CardDetailsModal', props: ['card'], emits: ['close'], template: '<div />' },
-}));
-
-vi.mock('../composables/useSelectedCard', () => ({
-  useSelectedCard: vi.fn(() => ({
-    selectedId: ref(null),
-    selected: ref(null),
-    open: openCard,
-    close: vi.fn(),
-  })),
-}));
+vi.mock('../composables/useStepUp', () => ({ useStepUp: () => vi.fn() }));
 
 // PageShell mounts it; it has its own test and its own hook needs.
 vi.mock('../components/ReleaseNotesBanner.vue', () => ({
@@ -104,8 +89,6 @@ vi.mock('../components/postvak/PostvakReplyDialog.vue', () => ({
   default: { name: 'PostvakReplyDialog', props: ['draft', 'onClose'], template: '<div />' },
 }));
 
-const openCard = vi.fn();
-
 import ConceptBerichten from './ConceptBerichten.vue';
 
 function makeDraft(overrides: Partial<Draft> = {}): Draft {
@@ -127,12 +110,15 @@ const newMessageDraft = makeDraft({
   channel_display_name: 'algemeen',
 });
 
+// The menu is beside it, so the page has no button for that.
+beforeEach(() => setSideBySide(true));
+
 describe('ConceptBerichten discard', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     _resetPendingDraftsForTests();
     notificationBus.clear();
-    openCard.mockClear();
+    push.mockClear();
     deleteCardDraftMutateAsync.mockReset().mockResolvedValue(undefined);
     deleteNewMessageDraftMutateAsync.mockReset().mockResolvedValue(undefined);
     draftsData.value = { items: [cardDraft, newMessageDraft] };
@@ -154,7 +140,7 @@ describe('ConceptBerichten discard', () => {
 
     // Card-bound row: clicking discard must not open the card.
     await buttons[0].trigger('click');
-    expect(openCard).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
 
     // New-message row: clicking discard must not open the composer.
     await buttons[1].trigger('click');
@@ -170,7 +156,7 @@ describe('ConceptBerichten discard', () => {
     // otherwise discard the concept and open it in the same keystroke.
     await buttons[0].trigger('keydown', { key: 'Enter' });
 
-    expect(openCard).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
   });
 
   it('a card-bound row deletes via the card endpoint', async () => {
@@ -363,7 +349,7 @@ describe('ConceptBerichten opened by a link', () => {
     _resetPendingDraftsForTests();
     notificationBus.clear();
     replace.mockClear();
-    openCard.mockClear();
+    push.mockClear();
     useComposer().close();
     draftsFetching.value = false;
     draftsData.value = { items: [cardDraft, newMessageDraft] };
@@ -373,9 +359,10 @@ describe('ConceptBerichten opened by a link', () => {
     route.query = {};
   });
 
-  it('opens a new-message concept in the composer and drops `bericht`', () => {
+  it('opens a new-message concept in the composer and drops `bericht`', async () => {
     route.query = { bericht: 'd-nm' };
     const wrapper = mount(ConceptBerichten);
+    await flushPromises();
 
     expect(useComposer().isOpen.value).toBe(true);
     expect(useComposer().draftId.value).toBe('d-nm');
@@ -383,11 +370,17 @@ describe('ConceptBerichten opened by a link', () => {
     wrapper.unmount();
   });
 
-  it('opens the card of a reply concept', () => {
+  it('opens the page of the message a reply concept is for, once `bericht` is gone', async () => {
+    let replaced = () => {};
+    replace.mockReturnValueOnce(new Promise<void>((resolve) => { replaced = resolve; }));
     route.query = { bericht: 'd-card' };
     const wrapper = mount(ConceptBerichten);
+    await flushPromises();
+    expect(push).not.toHaveBeenCalled();
 
-    expect(openCard).toHaveBeenCalledWith('card-1');
+    replaced();
+    await flushPromises();
+    expect(push).toHaveBeenCalledExactlyOnceWith({ name: 'drafts-message', params: { cardId: 'card-1' } });
     wrapper.unmount();
   });
 
@@ -406,9 +399,10 @@ describe('ConceptBerichten opened by a link', () => {
     wrapper.unmount();
   });
 
-  it('says so when the concept is gone', () => {
+  it('says so when the concept is gone', async () => {
     route.query = { bericht: 'weg' };
     const wrapper = mount(ConceptBerichten);
+    await flushPromises();
 
     expect(useComposer().isOpen.value).toBe(false);
     expect(useNotificationList().value[0].message).toContain('bestaat niet meer');

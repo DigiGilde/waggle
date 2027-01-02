@@ -11,6 +11,7 @@ import type {
   ThreadPostsResponse,
 } from '../../src/types/api';
 import { login } from './fixtures/login';
+import { mainPage, scrollPageBy, scrollPageTo, scrollTop, sheet } from './fixtures/page';
 import { expect, test } from './fixtures/stack';
 
 const PAGE_SIZE = 30;
@@ -171,7 +172,7 @@ test.describe('on a phone', () => {
   test('a channel picked from the list opens at its newest message', async ({ page }) => {
     await stubChannel(page);
     await page.goto('/kanalen');
-    await page.getByRole('button', { name: 'Digitale Overheid' }).tap();
+    await page.getByRole('link', { name: 'Digitale Overheid' }).tap();
     await page.getByRole('link', { name: /algemeen/ }).tap();
 
     await expect(page).toHaveURL(/\/kanalen\/a1\/ch-1$/);
@@ -192,8 +193,8 @@ test.describe('on a phone', () => {
     await page.goto('/kanalen/a1/ch-1');
     await settledTop(post(page, 'm45'));
     // Reading back, then away with a shortcut and back.
-    await page.evaluate(() => window.scrollTo(0, Math.round(window.scrollY / 2)));
-    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+    await scrollPageTo(page, Math.round((await scrollTop(page)) / 2));
+    expect(await scrollTop(page)).toBeGreaterThan(200);
     await page.keyboard.press('g');
     await page.keyboard.press('l');
     await expect(page).toHaveURL(/\/leeslijst$/);
@@ -219,20 +220,28 @@ test.describe('on a phone', () => {
     await expect(post(page, 'm45')).toBeInViewport({ ratio: 1 });
   });
 
-  test('the way back to the list stays in view, also from a link', async ({ page }) => {
+  test('the way to another channel stays in view, and comes over the page', async ({ page }) => {
     await stubChannel(page);
     await page.goto('/kanalen/a1/ch-1');
     await settledTop(post(page, 'm45'));
 
-    const back = page.getByRole('button', { name: 'Kanalen', exact: true });
-    await expect(back).toBeInViewport({ ratio: 1 });
+    const channels = page.getByRole('button', { name: 'Kanalen tonen' });
+    await expect(channels).toBeInViewport({ ratio: 1 });
     await expect(page.locator('nldd-top-title-bar').getByText('algemeen', { exact: true })).toBeInViewport();
     // One heading for a screen reader, whichever of the two is drawn.
     await expect(page.getByRole('heading', { name: 'algemeen', exact: true })).toHaveCount(1);
 
-    await back.tap();
-    await expect(page).toHaveURL(/\/kanalen$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Kanalen' })).toBeVisible();
+    const before = await scrollTop(page);
+    await channels.tap();
+    await expect(sheet(page).getByRole('link', { name: /algemeen/ })).toHaveAttribute('aria-current', 'page');
+    // A list that ends before the sheet does, where the page would scroll on.
+    for (const y of [400, 20]) {
+      await page.mouse.move(195, y);
+      for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -900);
+    }
+    await page.keyboard.press('Escape');
+    await expect(sheet(page)).toHaveCount(0);
+    expect(await scrollTop(page)).toBe(before);
   });
 
   test('an attachment passes under the bar', async ({ page }) => {
@@ -244,9 +253,8 @@ test.describe('on a phone', () => {
     const file = post(page, 'm30').locator('nldd-button').filter({ hasText: 'verslag.pdf' });
     await settledTop(post(page, 'm45'));
 
-    // Its middle at the height of the back button.
-    const back = (await page.getByRole('button', { name: 'Kanalen', exact: true }).boundingBox())!;
-    const y = back.y + back.height / 2;
+    const bar = (await page.locator('nldd-top-title-bar').boundingBox())!;
+    const y = bar.y + bar.height / 2;
     await file.evaluate((el, at) => {
       const box = el.getBoundingClientRect();
       window.scrollBy({ top: box.top + box.height / 2 - at, behavior: 'instant' });
@@ -323,7 +331,7 @@ test.describe('on a phone', () => {
     const seen: { method: string; path: string }[] = [];
     page.on('request', (r) => seen.push({ method: r.method(), path: new URL(r.url()).pathname }));
 
-    await page.getByRole('button', { name: 'Digitale Overheid' }).tap();
+    await page.getByRole('link', { name: 'Digitale Overheid' }).tap();
     await page.getByRole('link', { name: /algemeen/ }).tap();
     await settledTop(post(page, 'm45'));
     await page.getByTestId('thread-footer-toggle').tap();
@@ -332,7 +340,7 @@ test.describe('on a phone', () => {
     await expect(page.getByTestId('channel-start')).toBeVisible();
     // Leaving is part of the visit: a write on unmount would count too.
     await page.goBack();
-    await expect(page.getByRole('heading', { level: 1, name: 'Kanalen' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Digitale Overheid' })).toBeVisible();
 
     const get = (path: string) => seen.filter((r) => r.method === 'GET' && r.path === path).length;
     expect(get('/api/mm/channels/ch-1/posts')).toBeGreaterThanOrEqual(2);
@@ -341,6 +349,60 @@ test.describe('on a phone', () => {
     // user's release-notes watermark, seeded on any page.
     expect(seen.filter((r) => r.method !== 'GET' && r.path !== '/api/settings')).toEqual([]);
     expect(seen.filter((r) => /\/read(-all)?$/.test(r.path))).toEqual([]);
+  });
+
+  test('"Alles gelezen" marks the channel and its threads read, and goes', async ({ page }) => {
+    await stubChannel(page);
+    const lastActivity = Date.now();
+    const writes: { path: string; body: unknown }[] = [];
+    let release = (): void => {};
+    const messagesDrawn = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**/api/mm/unread?*', async (route) => {
+      await messagesDrawn;
+      const row = {
+        channel_id: 'ch-1',
+        channel_type: 'O',
+        display_name: 'algemeen',
+        participant_ids: [],
+        team_id: 't1',
+        team_display_name: 'Digitale Overheid',
+        team_name: 'rijk',
+        unread_count: 4,
+        mention_count: 0,
+        muted: false,
+        auto_follow_threads: false,
+        threads: [{ id: THREAD_ROOT }],
+        priority: 'top',
+        priority_source: 'default',
+        last_activity_at: lastActivity,
+      };
+      await route.fulfill({ json: { items: writes.length === 2 ? [] : [row] } });
+    });
+    await page.route('**/api/mm/unread/**/read*', async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      writes.push({ path, body: route.request().postDataJSON() });
+      await route.fulfill({ json: { channel_id: 'ch-1', previous_last_viewed_at: 0 } });
+    });
+    await page.goto('/kanalen/a1/ch-1');
+    await settledTop(post(page, 'm45'));
+    const composer = page.getByTestId('channel-compose');
+    await expect(composer).toBeInViewport({ ratio: 1 });
+
+    release();
+    const button = page.getByRole('button', { name: 'Alles gelezen' });
+    await expect(button).toBeVisible();
+    await settledTop(composer);
+    await expect(composer).toBeInViewport({ ratio: 1 });
+
+    await button.tap();
+    await expect(button).toHaveCount(0);
+    expect(writes).toEqual([
+      { path: '/api/mm/unread/channels/ch-1/read-all', body: { account_id: 'a1' } },
+      {
+        path: `/api/mm/unread/threads/${THREAD_ROOT}/read`,
+        body: { account_id: 'a1', channel_id: 'ch-1', timestamp: lastActivity },
+      },
+    ]);
   });
 
   test('long names and long words do not make the page scroll sideways', async ({ page }) => {
@@ -420,7 +482,7 @@ test.describe('on a phone', () => {
       return route.fulfill({ status: 201, json: { post_id: 'm46', channel_id: 'ch-1' } });
     });
     await page.goto('/kanalen');
-    await page.getByRole('button', { name: 'Digitale Overheid' }).tap();
+    await page.getByRole('link', { name: 'Digitale Overheid' }).tap();
     await page.getByRole('link', { name: /algemeen/ }).tap();
     const composer = page.getByTestId('channel-compose');
     await composer.locator('waggle-text-editor .cm-content').fill('Tot morgen');
@@ -428,7 +490,7 @@ test.describe('on a phone', () => {
 
     // Away and back inside the undo window.
     await page.goBack();
-    await expect(page.getByRole('heading', { level: 1, name: 'Kanalen' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Digitale Overheid' })).toBeVisible();
     await page.goForward();
     await expect(page.getByTestId('channel-sending')).toBeAttached();
     await expect(composer).toHaveCount(0);
@@ -504,8 +566,8 @@ test.describe('on a wide screen', () => {
     const target = await focusTop();
     await page.keyboard.press('Tab');
     // Behind the bar, yet inside the window: the browser sees no reason to scroll.
-    await page.evaluate((top) => window.scrollBy({ top: top - 8, behavior: 'instant' }), target);
-    const bar = (await page.locator('nldd-top-title-bar').boundingBox())!;
+    await scrollPageBy(page, target - 8);
+    const bar = (await mainPage(page).locator('nldd-top-title-bar').boundingBox())!;
     expect(await focusTop()).toBeLessThan(bar.y + bar.height + 200);
 
     await page.keyboard.press('Shift+Tab');
@@ -524,7 +586,7 @@ test.describe('on a wide screen', () => {
     // Well inside the window: a column that lost its auto margins sits at 0.
     expect(column).toBeGreaterThan(200);
     expect(await left(page.getByRole('heading', { level: 1, name: 'algemeen', exact: true }))).toBe(column);
-    expect(await left(page.locator('nldd-title').getByText('Digitale Overheid', { exact: true }))).toBe(column);
+    expect(await left(mainPage(page).locator('nldd-title').getByText('Digitale Overheid', { exact: true }))).toBe(column);
     expect(await left(page.getByTestId('channel-compose'))).toBe(column);
   });
 });

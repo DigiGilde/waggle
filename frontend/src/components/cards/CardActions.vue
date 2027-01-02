@@ -25,7 +25,7 @@ const props = defineProps<{
   showNotes: boolean;
   onToggleNotes: () => void;
   // Called after the card is marked completed (Voltooid / Gelezen) so the
-  // modal can close in one click instead of mark-then-close.
+  // page can close in one click instead of mark-then-close.
   onCompleted?: () => void;
 }>();
 
@@ -143,7 +143,7 @@ const trackSwitch = computed(() =>
 );
 
 // ---------------------------------------------------------------------------
-// Keyboard shortcuts (CardDetailsModal's v/l/d/w/b keys). Each wraps the same
+// Keyboard shortcuts (the v/l/d/w/b keys of CardDetails). Each wraps the same
 // mutation as the matching button, plus a 5s undo notification. run* returns false -
 // and does nothing - when that button would do nothing (same rule as
 // cardActionBridge). Deliberately no patch.isPending check: a key during an
@@ -159,9 +159,8 @@ interface StatusSnapshot {
   viewed_at: string | null;
 }
 
-// CardActions is not keyed on card.id (CardDetailsModal reuses it across a
-// j/k step), so props.card can point at a different card by the time undo
-// runs. The snapshot freezes the id the action actually applied to.
+// props.card follows what the action does to it. The snapshot freezes what undo
+// has to bring back, and the card it belongs to.
 function snapshotStatus(): StatusSnapshot {
   return {
     id: props.card.id,
@@ -177,7 +176,7 @@ function restoreStatus(id: string, fields: Partial<Omit<StatusSnapshot, 'id'>>) 
 }
 
 // 'v': one-way complete, same mutation as the Voltooid/Gelezen button minus
-// its onCompleted call - the modal decides what "done" means for a keyboard
+// its onCompleted call - CardDetails decides what "done" means for a keyboard
 // press (advance, or close on the last card) instead of always closing.
 function runComplete(): boolean {
   if (isCompleted.value) return false;

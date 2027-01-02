@@ -4,7 +4,7 @@ import { defineComponent } from 'vue';
 
 import TimePresetPicker from './TimePresetPicker.vue';
 import type { TimePreset } from '../../lib/scheduledTime';
-import { isNestedOverlayOpen, isOverlayOpen } from '../../stores/overlayHost';
+import { isOverlayOpen } from '../../stores/overlayHost';
 
 const presets: TimePreset[] = [
   { key: 'a', label: 'Preset A', iso: '2026-05-01T09:00:00.000Z' },
@@ -611,10 +611,8 @@ describe('TimePresetPicker', () => {
 
   it('counts as an open overlay, so document-level shortcuts stop firing underneath', () => {
     expect(isOverlayOpen()).toBe(false);
-    expect(isNestedOverlayOpen()).toBe(false);
     const wrapper = mount(TimePresetPicker, { props: { presets }, attachTo: document.body });
     expect(isOverlayOpen()).toBe(true);
-    expect(isNestedOverlayOpen()).toBe(true);
     wrapper.unmount();
     expect(isOverlayOpen()).toBe(false);
   });

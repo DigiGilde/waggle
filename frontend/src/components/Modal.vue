@@ -63,18 +63,13 @@ const props = withDefaults(
 );
 // `open` lets a consumer act *after* nldd-window's own initial-focus
 // management (`_manageFocus()` at the end of `show()`) without racing it -
-// see CardDetailsModal's reply-focus handler.
+// see CopyLinkDialog.
 const emit = defineEmits<{ close: []; open: [] }>();
 
 type WindowEl = HTMLElement & { show?: () => void; hide?: () => void; updateComplete?: Promise<unknown> };
 
 const windowRef = ref<WindowEl | null>(null);
-const bodyRef = ref<HTMLElement | null>(null);
 useScrollLock();
-
-// For a consumer that swaps content in place without closing the dialog
-// (e.g. stepping to another card): reset the scroll state this shell owns.
-defineExpose({ scrollToTop: () => bodyRef.value?.scrollTo({ top: 0 }) });
 
 // The built-in title needs an id for aria-labelledby; use the caller's if given,
 // else a generated one. A custom #header supplies its own heading.
@@ -171,7 +166,6 @@ function onWindowOpen(e: Event) {
     <!-- Cancelling a file picker fires a bubbling `cancel` on its input, which
          nldd-window takes for Escape on its own dialog. -->
     <div
-      ref="bodyRef"
       :class="$style.body"
       @cancel.stop
     >
@@ -192,7 +186,6 @@ function onWindowOpen(e: Event) {
    keeps the reset below a consumer's own class. */
 :where(.window) {
   --modal-body-padding: initial;
-  --modal-header-inset: initial;
   --modal-header-block-end: initial;
 }
 
@@ -204,14 +197,11 @@ function onWindowOpen(e: Event) {
   align-items: center;
   justify-content: space-between;
   gap: var(--primitives-space-12);
-  /* Horizontal inset overridable so a consumer with a wider reading body
-     (CardDetailsModal) keeps the header aligned with its content column.
-     No bottom padding by default: the body's own padding supplies the gap under
+  /* No bottom padding by default: the body's own padding supplies the gap under
      the header. A consumer that zeroes that padding for an edge-to-edge body
      (the iframe previews) has to supply it here instead, or the header reads as
      top-heavy - 16px above its content and nothing below. */
-  padding: var(--primitives-space-16) var(--modal-header-inset, var(--primitives-space-16))
-    var(--modal-header-block-end, 0);
+  padding: var(--primitives-space-16) var(--primitives-space-16) var(--modal-header-block-end, 0);
 }
 
 .heading {
@@ -233,8 +223,8 @@ function onWindowOpen(e: Event) {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  /* Consumers with their own inner padding (e.g. CardDetailsModal's reading
-     column + mobile overrides) set --modal-body-padding: 0 and pad inside. */
+  /* A consumer whose body goes to the edges (the previews in an iframe) sets
+     --modal-body-padding: 0. */
   padding: var(--modal-body-padding, var(--primitives-space-16));
   /* Keep a focused child's ring off the scrollport edge while scrolling. */
   scroll-padding-block: var(--primitives-space-8);

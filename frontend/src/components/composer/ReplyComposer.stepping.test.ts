@@ -1,6 +1,5 @@
-// Stepping between cards inside the open modal (j/k, CardDetailsModal) keys
-// ReplyComposer by card.id, so a step is a real unmount+remount of this
-// component rather than a prop update on the same instance. This file proves
+// Going from one open card to the next (j/k) mounts another page, so it is a real
+// unmount+remount of this component rather than a prop update on the same instance. This file proves
 // the one thing that must survive that: a delayed send scheduled for card A
 // still fires against card A even after the user has already stepped away
 // to card B before the undo window elapses.
@@ -126,7 +125,7 @@ import { _resetPendingDraftsForTests } from '../../lib/pendingDrafts';
 import { _resetDelayedDiscardForTests } from '../../lib/delayedDiscard';
 import { _resetNotificationsForTests, useNotificationList } from '../notifications';
 
-// Host mirrors CardDetailsModal: ReplyComposer keyed by cardId, so switching
+// Host mirrors the page of a card: ReplyComposer keyed by cardId, so switching
 // cardId is a real unmount+remount, not a prop update.
 const Host = defineComponent({
   setup() {

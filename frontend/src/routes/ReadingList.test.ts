@@ -1,18 +1,18 @@
-import { ref, computed } from 'vue';
-import { mount } from '@vue/test-utils';
-import { describe, it, expect, vi } from 'vitest';
+import { computed, reactive, ref } from 'vue';
+import { enableAutoUnmount, mount } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// PageShell mounts it; it has its own test and its own hook needs.
-vi.mock('../components/ReleaseNotesBanner.vue', () => ({
-  default: { name: 'ReleaseNotesBanner', template: '<div />' },
+vi.mock('../components/cards/CardCategories.vue', () => ({
+  default: {
+    name: 'CardCategories',
+    props: ['title', 'config', 'category', 'cards', 'content', 'query', 'openId'],
+    template: '<div><slot name="toolbar" /><slot /></div>',
+  },
 }));
 
-vi.mock('../components/MmStatusBanner.vue', () => ({
-  default: { name: 'MmStatusBanner', template: '<div />' },
-}));
-vi.mock('../components/SendProblemsBanner.vue', () => ({
-  default: { name: 'SendProblemsBanner', template: '<div />' },
-}));
+const route = reactive<{ params: { category?: string; cardId?: string } }>({ params: {} });
+const push = vi.fn();
+vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ push }) }));
 
 vi.mock('@tanstack/vue-query', () => ({
   useQueryClient: vi.fn(() => ({})),
@@ -29,32 +29,8 @@ vi.mock('../api/mentions', () => ({
   prefetchMentionsForCards: vi.fn(),
 }));
 
-vi.mock('../api/cardContent', async () => {
-  const { computed } = await import('vue');
-  return {
-    useCardsContent: () =>
-      computed(() => ({
-        content: () => undefined,
-        isMissing: () => false,
-        isLoading: false,
-        isError: false,
-        isPaused: false,
-        refetch: () => {},
-      })),
-  };
-});
-
-vi.mock('../composables/useSelectedCard', () => ({
-  useSelectedCard: vi.fn(() => ({
-    selectedId: ref(null),
-    selected: computed(() => null),
-    open: vi.fn(),
-    close: vi.fn(),
-  })),
-}));
-
-vi.mock('../components/topnav/TopNav.vue', () => ({
-  default: { name: 'TopNav', props: ['showSearch'], template: '<div />' },
+vi.mock('../api/cardContent', () => ({
+  useCardsContent: () => computed(() => ({ content: () => undefined })),
 }));
 
 vi.mock('../components/RetentionIntroBanner.vue', () => ({
@@ -64,29 +40,53 @@ vi.mock('../components/RetentionIntroBanner.vue', () => ({
 vi.mock('../components/cards/CardListView.vue', () => ({
   default: {
     name: 'CardListView',
-    props: ['cards', 'content', 'config'],
-    emits: ['openCard'],
+    props: ['cards', 'content', 'config', 'category', 'query'],
+    emits: ['openCard', 'update:query'],
     template: '<div />',
   },
 }));
 
-// Async (defineAsyncComponent) but never mounted here, since selected=null.
-// Mocked so the dynamic import cannot fail.
-vi.mock('../components/cards/CardDetailsModal.vue', () => ({
-  default: { name: 'CardDetailsModal', props: ['card'], emits: ['close'], template: '<div />' },
-}));
-
-vi.mock('../components/cards/cardListConfig', () => ({
-  readingListCardListConfig: {},
-}));
-
 import ReadingList from './ReadingList.vue';
 
+enableAutoUnmount(afterEach);
+
 describe('ReadingList', () => {
-  it('renders the page title as the only h1', () => {
+  beforeEach(() => {
+    route.params = {};
+    push.mockClear();
+  });
+
+  it('shows the category in the address, or the first one', async () => {
     const wrapper = mount(ReadingList);
-    const h1 = wrapper.findAll('h1');
-    expect(h1.length).toBe(1);
-    expect(h1[0].text()).toBe('Leeslijst');
+    const panes = wrapper.getComponent({ name: 'CardCategories' });
+    const list = wrapper.getComponent({ name: 'CardListView' });
+    expect(panes.props()).toMatchObject({ title: 'Leeslijst', category: { slug: 'nog-te-lezen' }, cards: [] });
+    expect(list.props('category')).toMatchObject({ slug: 'nog-te-lezen' });
+
+    route.params = { category: 'gelezen' };
+    await wrapper.vm.$nextTick();
+    expect(panes.props('category')).toMatchObject({ slug: 'gelezen' });
+    expect(list.props('category')).toMatchObject({ slug: 'gelezen' });
+  });
+
+  it('opens a message on a page within the category', async () => {
+    const wrapper = mount(ReadingList);
+    const panes = wrapper.getComponent({ name: 'CardCategories' });
+    expect(panes.props('openId')).toBeUndefined();
+    wrapper.getComponent({ name: 'CardListView' }).vm.$emit('openCard', 'c1');
+    expect(push).toHaveBeenCalledExactlyOnceWith({
+      name: 'reading-list-message', params: { category: 'nog-te-lezen', cardId: 'c1' },
+    });
+    route.params = { category: 'nog-te-lezen', cardId: 'c1' };
+    await wrapper.vm.$nextTick();
+    expect(panes.props('openId')).toBe('c1');
+  });
+
+  it('keeps what the list is narrowed down to, for the panel and the way back', async () => {
+    const wrapper = mount(ReadingList);
+    wrapper.getComponent({ name: 'CardListView' }).vm.$emit('update:query', 'notaris');
+    await wrapper.vm.$nextTick();
+    expect(wrapper.getComponent({ name: 'CardCategories' }).props('query')).toBe('notaris');
+    expect(wrapper.getComponent({ name: 'CardListView' }).props('query')).toBe('notaris');
   });
 });

@@ -53,9 +53,9 @@ function onClose() {
 }
 
 // WCAG 1.4.13 + parity with the old popover: Escape dismisses without relying
-// on the native popover-light-dismiss. Both calls keep a surrounding
-// card-detail modal open: stopPropagation stops its key handlers, and
-// preventDefault cancels the native <dialog>'s own close request.
+// on the native popover-light-dismiss. Both calls keep what
+// is around it open: stopPropagation stops the key handlers of a page or dialog,
+// and preventDefault cancels a native <dialog>'s own close request.
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
     e.stopPropagation();

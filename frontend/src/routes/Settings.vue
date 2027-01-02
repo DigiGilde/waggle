@@ -11,7 +11,6 @@ import ImportPanel from '../components/settings/ImportPanel.vue';
 import PageShell from '../components/PageShell.vue';
 import PreferencesPanel from '../components/settings/PreferencesPanel.vue';
 import RetentionPanel from '../components/settings/RetentionPanel.vue';
-import TopNav from '../components/topnav/TopNav.vue';
 
 const settings = useSettings();
 
@@ -51,15 +50,11 @@ const opruimen = useSettingsSaver();
 </script>
 
 <template>
-  <PageShell>
-    <template #nav>
-      <TopNav :show-search="false" />
-    </template>
-
+  <PageShell title="Instellingen">
     <div :class="$style.body">
       <div :class="$style.titleRow">
         <nldd-title size="display-3">
-          <h1>Instellingen</h1>
+          <h1 id="page-title">Instellingen</h1>
         </nldd-title>
       </div>
 

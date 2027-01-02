@@ -17,7 +17,7 @@ import { unreadQk, useUnreadThreadPosts } from '../../api/unread';
 import { useStreamMessages } from '../../composables/useStreamMessages';
 import { useThreadChoices } from '../../composables/useThreadChoices';
 import { refElement } from '../../lib/refElement';
-import { holdPosition } from '../../lib/scrollport';
+import { holdPosition, pageScroller } from '../../lib/scrollport';
 import { buildEntries, footerRootIds, shownReplies } from '../../lib/threadBlocks';
 import { formatDateTime } from '../../lib/timeFormat';
 import type { StreamGroup } from '../../lib/unreadStream';
@@ -38,6 +38,8 @@ const props = defineProps<{
   channel: ChannelHeader;
   /** Oldest first. */
   messages: ThreadMessage[];
+  /** Puts a button under the messages, which takes room. */
+  hasUnread: boolean;
   collapsedThreads: boolean;
   currentUser: Reactor | null;
   hasEarlier: boolean;
@@ -61,8 +63,8 @@ const listRef = ref<HTMLElement | null>(null);
 const endRef = ref<HTMLElement | null>(null);
 
 function nearEnd(): boolean {
-  const page = document.documentElement;
-  return window.innerHeight + window.scrollY >= page.scrollHeight - NEAR_END_PX;
+  const page = pageScroller(endRef.value);
+  return page.scrollTop + page.clientHeight >= page.scrollHeight - NEAR_END_PX;
 }
 
 function scrollToEnd(framesLeft = SETTLE_FRAMES): void {
@@ -75,9 +77,10 @@ onMounted(() => scrollToEnd());
 
 // Measured before the new message is drawn: someone reading back stays put.
 watch(
-  () => props.messages.at(-1)?.post_id,
-  async (newest, previous) => {
-    if (!newest || newest === previous || !nearEnd()) return;
+  () => [props.messages.at(-1)?.post_id, props.hasUnread] as const,
+  async ([newest, hasUnread], [previous, hadUnread]) => {
+    const isLonger = (newest && newest !== previous) || (hasUnread && !hadUnread);
+    if (!isLonger || !nearEnd()) return;
     await nextTick();
     scrollToEnd();
   },

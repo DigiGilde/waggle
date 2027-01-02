@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures/stack';
 import { login } from './fixtures/login';
+import { menu } from './fixtures/page';
 
 /**
  * Offline, a page whose chunk was never loaded cannot open. The app has to
@@ -10,13 +11,7 @@ import { login } from './fixtures/login';
  * either, but it must stay visible.
  */
 
-async function openFromMenu(page: Page, name: string) {
-  await page.getByRole('button', { name: 'Menu', exact: true }).click();
-  await page.getByRole('menuitem', { name }).click();
-  // NLDD closes the menu only after the chosen item blinks; a Menu click before
-  // that closes the still-open menu instead of opening it.
-  await expect(page.getByRole('menuitem', { name })).toBeHidden();
-}
+const openFromMenu = (page: Page, name: string) => menu(page).getByRole('link', { name }).click();
 
 const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
 
@@ -25,7 +20,7 @@ test.beforeEach(async ({ page }) => {
   // offline redirect to /inloggen would succeed instead of failing to load.
   await page.goto('/inloggen');
   await login(page);
-  await expect(heading(page, 'Nog te doen')).toBeVisible();
+  await expect(heading(page, 'Doe nu')).toBeVisible();
 });
 
 test('offline, an unvisited page keeps the current one and opens once online', async ({ page, context }) => {
@@ -40,7 +35,7 @@ test('offline, an unvisited page keeps the current one and opens once online', a
   const notice = page.locator('nldd-notification[text^="Geen verbinding"]');
   await expect(notice).toHaveCount(1);
   expect(new URL(page.url()).pathname).toBe('/nog-te-doen');
-  await expect(heading(page, 'Nog te doen')).toBeVisible();
+  await expect(heading(page, 'Doe nu')).toBeVisible();
   expect(reloaded).toBe(false);
 
   await context.setOffline(false);
@@ -55,7 +50,7 @@ test('offline, a page visited before still opens', async ({ page, context }) => 
   await openFromMenu(page, 'Instellingen');
   await expect(heading(page, 'Instellingen')).toBeVisible();
   await openFromMenu(page, 'Nog te doen');
-  await expect(heading(page, 'Nog te doen')).toBeVisible();
+  await expect(heading(page, 'Doe nu')).toBeVisible();
 
   await context.setOffline(true);
   await openFromMenu(page, 'Instellingen');

@@ -21,16 +21,13 @@ interface UnreadPages {
   meelezen: PostvakRowData[];
 }
 
+export function isOnPostvak(row: PostvakRowData): boolean {
+  return row.priority === 'top' || row.mention_count > 0;
+}
+
 export function splitUnreadByPage(rows: PostvakRowData[]): UnreadPages {
-  const postvak: PostvakRowData[] = [];
-  const meelezen: PostvakRowData[] = [];
-  for (const row of rows) {
-    if (row.priority === 'top') {
-      postvak.push(row);
-      continue;
-    }
-    if (row.priority === 'feed') meelezen.push(row);
-    if (row.mention_count > 0) postvak.push(row);
-  }
-  return { postvak, meelezen };
+  return {
+    postvak: rows.filter(isOnPostvak),
+    meelezen: rows.filter((row) => row.priority === 'feed'),
+  };
 }

@@ -157,8 +157,8 @@ export function relaxMattermostEmphasis(src: string): string {
 
 /**
  * Parse markdown into sanitized HTML that is safe to render via
- * `dangerouslySetInnerHTML`. Shared pipeline used by both the card-details
- * modal and the reading-list preview to avoid duplicated config.
+ * `dangerouslySetInnerHTML`. Shared pipeline used by both the page of a card
+ * and the reading-list preview to avoid duplicated config.
  *
  * `mentions` (optional): matching `@username` tokens become styled buttons.
  * `accountId` (optional): remaining `:name:` after emojify become proxy `<img>`.

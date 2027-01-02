@@ -1,28 +1,16 @@
 import { ref } from 'vue';
-import { mount, flushPromises } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 
 import type { Card, ScheduledPost } from '../types/api';
 
-vi.mock('../components/topnav/TopNav.vue', () => ({
-  default: { name: 'TopNav', props: ['showSearch'], template: '<div />' },
-}));
-
-vi.mock('../components/cards/CardDetailsModal.vue', () => ({
-  default: { name: 'CardDetailsModal', props: ['card'], template: '<div />' },
-}));
-
-vi.mock('../composables/useSelectedCard', () => ({
-  useSelectedCard: vi.fn(() => ({
-    selectedId: ref(null),
-    selected: ref(null),
-    open: openCard,
-    close: vi.fn(),
-  })),
-}));
-
+let openCard: (id: string) => void;
 vi.mock('../composables/useOpenStoppedPost', () => ({
-  useOpenStoppedPost: () => ({ open: vi.fn(), isOpening: () => false }),
+  useOpenStoppedPost: (open: typeof openCard) => {
+    openCard = open;
+    return { open: vi.fn(), isOpening: () => false };
+  },
 }));
 vi.mock('../composables/useDismissStoppedPost', () => ({
   useDismissStoppedPost: () => ({ dismiss: vi.fn() }),
@@ -31,14 +19,11 @@ vi.mock('../composables/useResendPost', () => ({
   useResendPost: () => ({ resend: vi.fn() }),
 }));
 
-vi.mock('../components/ReleaseNotesBanner.vue', () => ({
-  default: { name: 'ReleaseNotesBanner', template: '<div />' },
+vi.mock('../components/PageShell.vue', () => ({
+  default: { name: 'PageShell', template: '<div><slot /></div>' },
 }));
-vi.mock('../components/MmStatusBanner.vue', () => ({
-  default: { name: 'MmStatusBanner', template: '<div />' },
-}));
-vi.mock('../components/SendProblemsBanner.vue', () => ({
-  default: { name: 'SendProblemsBanner', template: '<div />' },
+vi.mock('../components/cards/CardPage.vue', () => ({
+  default: { name: 'CardPage', props: ['cardId', 'parent'], template: '<div />' },
 }));
 
 vi.mock('../api/hooks', () => ({
@@ -68,21 +53,25 @@ vi.mock('../components/scheduling/ScheduledPostEditDialog.vue', () => ({
   default: { name: 'ScheduledPostEditDialog', props: ['post', 'onClose'], template: '<div />' },
 }));
 
-const outboxData = ref<{ items: ScheduledPost[] }>({ items: [] });
+const outboxData = ref<{ items: ScheduledPost[] }>();
+const listData = ref<{ items: ScheduledPost[] }>();
 const cardsData = ref<{ items: Card[]; total: number; has_more: boolean }>({
   items: [],
   total: 0,
   has_more: false,
 });
 const cancelMutate = vi.fn();
-const openCard = vi.fn();
 
 vi.mock('../api/outgoingPosts', () => ({
   useOutbox: vi.fn(() => ({ data: outboxData, isLoading: ref(false), isError: ref(false) })),
+  useScheduledPosts: () => ({ data: listData }),
   useCancelScheduled: vi.fn(() => ({ mutate: cancelMutate })),
   useSendNow: vi.fn(() => ({ mutate: vi.fn() })),
 }));
 
+import { outboxRoute } from '../lib/outboxRoute';
+import { hidePanel } from '../stores/hiddenPanels';
+import { setSideBySide } from '../stores/menuPanel';
 import UitgaandePost from './UitgaandePost.vue';
 
 function makePost(overrides: Partial<ScheduledPost> = {}): ScheduledPost {
@@ -113,49 +102,133 @@ function makePost(overrides: Partial<ScheduledPost> = {}): ScheduledPost {
   };
 }
 
-async function clickEdit(post: ScheduledPost) {
-  outboxData.value = { items: [post] };
-  const wrapper = mount(UitgaandePost);
-  await wrapper.find('button.edit').trigger('click');
-  await vi.dynamicImportSettled();
+const ROWS = [
+  makePost({ id: 'wacht', state: 'scheduled' }),
+  makePost({ id: 'bezig', state: 'sending' }),
+  makePost({ id: 'mislukt', state: 'failed', updated_at: '2026-04-28T00:00:00Z', scheduled_at: null }),
+  makePost({ id: 'gestopt', state: 'cancelled', cancellation_reason: 'thread_changed', scheduled_at: null }),
+  makePost({ id: 'verzonden', state: 'sent', scheduled_at: '2026-04-01T09:00:00.000Z' }),
+  makePost({ id: 'geannuleerd', state: 'cancelled', cancellation_reason: 'cancelled_by_user' }),
+];
+
+let router: Router;
+let wrapper: VueWrapper;
+const path = () => router.currentRoute.value.path;
+const categories = () => wrapper.findAll('nldd-list-item')
+  .map((row) => row.findAll('nldd-text-cell').map((cell) => cell.attributes('text')).join(' '));
+const current = () => wrapper.get('nldd-list-item[current]').attributes('href');
+const shown = () => wrapper.findAllComponents({ name: 'QueuedRow' }).map((row) => row.props('post').id);
+
+async function open(at: string, items?: ScheduledPost[]) {
+  outboxData.value = items && { items };
+  await router.push(at);
+  wrapper = mount({ template: '<RouterView />' }, { global: { plugins: [router] } });
   await flushPromises();
-  return wrapper;
 }
 
-describe('UitgaandePost edit', () => {
-  beforeEach(() => {
-    cancelMutate.mockReset();
-    openCard.mockReset();
-    cardsData.value = { items: [], total: 0, has_more: false };
+beforeEach(() => {
+  setSideBySide(true);
+  hidePanel('categories', false);
+  vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1440);
+  cancelMutate.mockReset();
+  listData.value = undefined;
+  router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/uitgaande-post/:category', name: 'outbox-category', component: UitgaandePost },
+      { path: '/uitgaande-post/:category/:cardId', name: 'outbox-message', component: UitgaandePost, meta: { parent: 'outbox-category' } },
+      { path: '/', component: { template: '<i />' } },
+    ],
   });
+});
+afterEach(() => {
+  wrapper.unmount();
+  vi.restoreAllMocks();
+});
+
+describe('UitgaandePost categories', () => {
+  it.each([
+    ['mislukt', ['mislukt', 'gestopt']],
+    ['wacht', ['wacht', 'bezig']],
+    ['verzonden', ['geannuleerd', 'verzonden']],
+  ])('has a page for %s', async (category, ids) => {
+    await open(`/uitgaande-post/${category}`, ROWS);
+    expect(categories()).toEqual(['Mislukt 2', 'Wacht op verzending 2', 'Verzonden 2']);
+    expect(current()).toBe(`/uitgaande-post/${category}`);
+    expect(shown()).toEqual(ids);
+  });
+
+  it('has no counts before it has its list', async () => {
+    await open('/uitgaande-post/wacht');
+    expect(categories()).toEqual(['Mislukt', 'Wacht op verzending', 'Verzonden']);
+  });
+
+  it('stays on a category that gets empty, and says so', async () => {
+    await open('/uitgaande-post/mislukt', ROWS);
+    outboxData.value = { items: [] };
+    await flushPromises();
+    expect(path()).toBe('/uitgaande-post/mislukt');
+    expect(wrapper.get('nldd-inline-dialog').attributes('text')).toBe('Niks mislukt.');
+  });
+});
+
+describe('UitgaandePost edit', () => {
+  async function clickEdit(post: ScheduledPost) {
+    await open('/uitgaande-post/wacht', [post]);
+    await wrapper.find('button.edit').trigger('click');
+    await vi.dynamicImportSettled();
+    await flushPromises();
+  }
 
   it.each([
     ['new message', { card_id: null, channel_id: 'chan-1' }],
     ['Postvak reply', { card_id: null, channel_id: 'chan-1', root_id: 'root-1' }],
-  ])('opens the edit dialog on a %s without cancelling it', async (_, overrides) => {
+    ['card row', { card_id: 'card-1' }],
+  ])('opens the edit dialog on a %s without cancelling it or opening a card', async (_, overrides) => {
     const post = makePost(overrides);
-    const wrapper = await clickEdit(post);
-
-    const dialog = wrapper.findComponent({ name: 'ScheduledPostEditDialog' });
-    expect(dialog.exists()).toBe(true);
-    expect(dialog.props('post')).toEqual(post);
-    expect(cancelMutate).not.toHaveBeenCalled();
-  });
-
-  it('opens the edit dialog on a card row without cancelling or opening the card', async () => {
-    const post = makePost({ card_id: 'card-1' });
-    const wrapper = await clickEdit(post);
-
+    await clickEdit(post);
     expect(wrapper.findComponent({ name: 'ScheduledPostEditDialog' }).props('post')).toEqual(post);
     expect(cancelMutate).not.toHaveBeenCalled();
-    expect(openCard).not.toHaveBeenCalled();
+    expect(path()).toBe('/uitgaande-post/wacht');
   });
 
   it('closing the dialog unmounts it', async () => {
-    const wrapper = await clickEdit(makePost());
+    await clickEdit(makePost());
     const dialog = wrapper.findComponent({ name: 'ScheduledPostEditDialog' });
     (dialog.props('onClose') as () => void)();
     await flushPromises();
     expect(wrapper.findComponent({ name: 'ScheduledPostEditDialog' }).exists()).toBe(false);
+  });
+
+  it('the dialog goes with the category it was opened in', async () => {
+    await clickEdit(makePost());
+    await router.push('/uitgaande-post/mislukt');
+    await flushPromises();
+    expect(wrapper.findComponent({ name: 'ScheduledPostEditDialog' }).exists()).toBe(false);
+  });
+});
+
+describe('UitgaandePost message of a stopped post', () => {
+  async function takeBack(category: string) {
+    await open(`/uitgaande-post/${category}`, ROWS);
+    wrapper.getComponent({ name: 'QueuedRow' }).vm.$emit('open');
+  }
+
+  it.each([['mislukt', 'Mislukt'], ['verzonden', 'Verzonden']] as const)('opens from %s on a page of its own, with the way back', async (category, text) => {
+    await takeBack(category);
+    openCard('card-1');
+    await flushPromises();
+    expect(path()).toBe(`/uitgaande-post/${category}/card-1`);
+    expect(wrapper.getComponent({ name: 'CardPage' }).props())
+      .toMatchObject({ cardId: 'card-1', parent: { text, to: outboxRoute(category) } });
+    expect(current()).toBe(`/uitgaande-post/${category}`);
+  });
+
+  it.each(['/', '/uitgaande-post/verzonden'])('does not take the reader back from %s', async (elsewhere) => {
+    await takeBack('mislukt');
+    await router.push(elsewhere);
+    openCard('card-1');
+    await flushPromises();
+    expect(path()).toBe(elsewhere);
   });
 });

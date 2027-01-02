@@ -1,22 +1,5 @@
 import type { Card } from '../types/api';
 
-/** Section-keys for the Nog te doen route, used as collapse-state map keys. */
-export type TodoSectionKey =
-  | 'doe-nu'
-  | 'nieuw'
-  | 'backlog'
-  | 'bubble-up'
-  | 'voltooid';
-
-/** Default open/closed state for Nog te doen sections on first load. */
-export const TODO_SECTION_DEFAULTS: Record<TodoSectionKey, boolean> = {
-  'doe-nu': true,
-  nieuw: true,
-  backlog: false,
-  'bubble-up': false,
-  voltooid: false,
-};
-
 export interface FocusSections {
   doeNu: Card[];
   nieuw: Card[];

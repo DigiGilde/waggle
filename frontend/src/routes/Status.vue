@@ -15,7 +15,6 @@ import StatusDialog from '../components/status/StatusDialog.vue';
 import { newStatusDraft, NO_EMOJI, type StatusDraft, usableAccounts } from '../components/status/statusDraft';
 import StatusForm from '../components/status/StatusForm.vue';
 import StatusRow from '../components/status/StatusRow.vue';
-import TopNav from '../components/topnav/TopNav.vue';
 import { useNow } from '../composables/useNow';
 import { OVERVIEW_ICON } from '../lib/cardIcons';
 import { showStatusNotification } from '../lib/statusNotification';
@@ -223,10 +222,7 @@ function dismissFailed(p: PlannedStatusRead): void {
 </script>
 
 <template>
-  <PageShell>
-    <template #nav>
-      <TopNav :show-search="false" />
-    </template>
+  <PageShell title="Status">
     <div class="page-column">
       <nldd-container
         layout="stack"
@@ -236,6 +232,7 @@ function dismissFailed(p: PlannedStatusRead): void {
       >
         <nldd-title size="display-3">
           <h1
+            id="page-title"
             ref="heading"
             tabindex="-1"
           >

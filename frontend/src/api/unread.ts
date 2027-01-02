@@ -59,7 +59,7 @@ export interface PostvakRowData extends UnreadRow {
 /** A row's identity, unique across accounts. A channel id comes from the
  *  Mattermost server the account points at, so two accounts can hand out the
  *  same one - the id alone then keys two different rows the same. */
-export function rowKey(row: PostvakRowData): string {
+export function rowKey(row: Pick<PostvakRowData, 'accountId' | 'channel_id'>): string {
   return `${row.accountId}-${row.channel_id}`;
 }
 

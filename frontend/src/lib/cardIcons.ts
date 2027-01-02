@@ -78,6 +78,14 @@ export const PANEL_ICON = {
   thread: 'message-rectangle-text',
 } as const;
 
+/** The buttons that hide and show a panel beside the page. The menu has its
+ *  own, so that a bar never has the same one twice. */
+export const SIDE_PANEL_ICON = {
+  menu: 'menu',
+  panel: 'sidebar-left',
+  back: 'chevron-left',
+} as const;
+
 /** Sections on the Uitgaande-post overview. 'verzonden' is history and gets
  *  the archive box, like voltooid/gelezen. */
 export const OUTBOX_SECTION_ICON = {

@@ -21,7 +21,10 @@ export function serverCrumbFor(accounts: AccountStatusResponse[], card: Card): S
   return { label: match.label, url };
 }
 
-export function useAccountBadge(cardGetter: () => Card): ComputedRef<ServerCrumb | null> {
+export function useAccountBadge(cardGetter: () => Card | undefined): ComputedRef<ServerCrumb | null> {
   const accounts = useAccounts();
-  return computed(() => serverCrumbFor(accounts.data.value?.accounts ?? [], cardGetter()));
+  return computed(() => {
+    const card = cardGetter();
+    return card ? serverCrumbFor(accounts.data.value?.accounts ?? [], card) : null;
+  });
 }

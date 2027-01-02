@@ -42,7 +42,10 @@ vi.mock('../../api/hooks', () => ({
   useSettings: () => ({ data: ref({ open_links_in_desktop_app: false }) }),
 }));
 vi.mock('../../api/mentions', () => ({ useResolvedMentions }));
-vi.mock('../../lib/scrollport', () => ({ holdPosition }));
+vi.mock('../../lib/scrollport', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/scrollport')>()),
+  holdPosition,
+}));
 // Tested on its own. Here it shows which link a message hands it.
 vi.mock('../postvak/MessagePromoteMenu.vue', () => ({
   default: {
@@ -148,6 +151,7 @@ function mountList(props: Partial<InstanceType<typeof ChannelMessages>['$props']
       accountId: 'a1',
       channel: CHANNEL,
       messages: [message('p1', 40), message('p2', 30), message('p3', 20)],
+      hasUnread: false,
       collapsedThreads: true,
       currentUser: CURRENT_USER,
       hasEarlier: false,
@@ -372,13 +376,10 @@ describe('ChannelMessages', () => {
   });
 
   describe('the newest message', () => {
-    function pageAt(scrollY: number): void {
-      vi.stubGlobal('innerHeight', 800);
-      vi.stubGlobal('scrollY', scrollY);
-      Object.defineProperty(document.documentElement, 'scrollHeight', {
-        configurable: true,
-        value: 3000,
-      });
+    function pageAt(scrollTop: number): void {
+      for (const [name, value] of Object.entries({ scrollTop, clientHeight: 800, scrollHeight: 3000 })) {
+        Object.defineProperty(document.documentElement, name, { configurable: true, value });
+      }
     }
 
     it('is where a channel opens', () => {
@@ -408,6 +409,20 @@ describe('ChannelMessages', () => {
       });
       await flushPromises();
       expect(scrollIntoView).not.toHaveBeenCalled();
+    });
+
+    it('stays in view when the button for what is unread appears under it', async () => {
+      pageAt(2200);
+      const wrapper = mountList();
+      scrollIntoView.mockClear();
+
+      await wrapper.setProps({ hasUnread: true });
+      await flushPromises();
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+      await wrapper.setProps({ hasUnread: false });
+      await flushPromises();
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
     });
 
     it('does not jump when an older page lands', async () => {

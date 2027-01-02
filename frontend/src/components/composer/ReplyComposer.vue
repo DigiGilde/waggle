@@ -127,7 +127,7 @@ const canSend = computed(
 
 // One idempotency key per logical reply, reused when the user retries the same
 // content after a failure; changing the text or the attachments starts a new
-// logical message. Keyed per target, so it survives a modal close/reopen.
+// logical message. Keyed per target, so it survives closing and reopening the card.
 const attemptId = target.key;
 watch(doneRefs, () => clearAttemptKey(attemptId));
 
@@ -315,9 +315,9 @@ function onPaste(e: ClipboardEvent): void {
 // composers). Destructured so `isDraggingFile` unwraps in the template.
 const { isDraggingFile, events: dropzoneEvents } = useFileDropzone(addFilesUpToCap);
 
-// 'r' (see CardDetailsModal): put the cursor in the reply field. Delegates to
+// 'r' (see CardDetails): put the cursor in the reply field. Delegates to
 // MessageEditor's own focus(), the same one the chip-removal fallback above uses.
-// `destination` is exposed too, so the modal's section header can follow it
+// `destination` is exposed too, so the section header can follow it
 // without a second copy of this state.
 defineExpose({
   focus: () => editorRef.value?.focus(),
@@ -328,7 +328,7 @@ defineExpose({
 // Ctrl/Cmd+Shift+Enter (MessageEditor's `schedule` emit): open the same
 // popover the chevron does. Not gated by shortcutsEnabled - it's a modifier
 // combo, not a letter shortcut - and works while typing, unlike the letters
-// CardDetailsModal owns.
+// of the card.
 function openScheduleFromShortcut(): void {
   sendButtonRef.value?.openSchedule();
 }

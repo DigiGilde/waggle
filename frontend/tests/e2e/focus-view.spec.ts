@@ -6,14 +6,8 @@ import { login } from './fixtures/login';
  * The e2e stack connects no Mattermost account, so the Focus route shows
  * its EmptyState until cards exist. Seed inbox cards across distinct
  * stages via the import endpoint so the Focus view actually renders and
- * its section headers / card a11y can be asserted for real.
+ * its card a11y can be asserted for real.
  */
-function sectionToggle(page: import('@playwright/test').Page, key: string) {
-  // A card action carries the same words as its section header ("Naar doe nu"),
-  // so anchor the toggle on the panel it controls instead of on its name.
-  return page.locator(`button[aria-controls="section-body-${key}"]`);
-}
-
 async function seedTodoCards(page: import('@playwright/test').Page) {
   const now = new Date().toISOString();
   const past = new Date(Date.now() - 3_600_000).toISOString();
@@ -66,41 +60,10 @@ async function seedTodoCards(page: import('@playwright/test').Page) {
 }
 
 test.describe('Focus-view', () => {
-  test('default route toont de vaste Focus-sectieheaders', async ({ page }) => {
-    await login(page);
-    await seedTodoCards(page);
-    await page.goto('/nog-te-doen');
-
-    // Cards seeded -> Focus view renders (not EmptyState). Assert the five
-    // always-present card-section headers. Section headers are the
-    // collapsible buttons (aria-expanded), so the per-card quick-action
-    // buttons ("Naar doe nu" etc.) don't collide. "Wacht op verzending"
-    // (Queued) and "Verzendproblemen" (Problems) are intentionally not
-    // asserted: they only render when there are scheduled/failed posts.
-    for (const label of ['Doe nu', 'Nieuw', 'Backlog', 'Bubble up in de toekomst', 'Voltooid']) {
-      await expect(
-        page.locator('button[aria-expanded]', { hasText: new RegExp(label, 'i') }),
-      ).toBeVisible();
-    }
-  });
-
   test('legacy /bord URL redirect naar Nog te doen', async ({ page }) => {
     await login(page);
     await page.goto('/bord');
     await expect(page).toHaveURL('/nog-te-doen');
-  });
-
-  test('Doe nu en Nieuw zijn default open, anderen dicht', async ({ page }) => {
-    await page.context().clearCookies();
-    await page.addInitScript(() => localStorage.clear());
-    await login(page);
-    await seedTodoCards(page);
-    await page.goto('/nog-te-doen');
-
-    await expect(sectionToggle(page, 'doe-nu')).toHaveAttribute('aria-expanded', 'true');
-    await expect(sectionToggle(page, 'nieuw')).toHaveAttribute('aria-expanded', 'true');
-    await expect(sectionToggle(page, 'backlog')).toHaveAttribute('aria-expanded', 'false');
-    await expect(sectionToggle(page, 'voltooid')).toHaveAttribute('aria-expanded', 'false');
   });
 
   test('team-breadcrumb anchor links to channel URL (https or mattermost://)', async ({ page }) => {
@@ -132,7 +95,7 @@ test.describe('Focus-view', () => {
     await seedTodoCards(page);
     await page.goto('/nog-te-doen');
 
-    const card = page.locator('nldd-card[data-card-id]').filter({ hasText: 'inbox seed nieuw' }).first();
+    const card = page.locator('nldd-card[data-card-id]').filter({ hasText: 'inbox seed doe-nu' }).first();
     await card.hover();
     const trigger = card.getByRole('button', { name: 'Bubble up' });
     // The name is the tooltip text: nldd-icon-button shows its label there.
@@ -148,25 +111,5 @@ test.describe('Focus-view', () => {
     await trigger.click();
     await expect(picker).toHaveCount(0);
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-  });
-
-  test('zoekbalk laat sectie dicht als geen hits in collapsed sectie', async ({ page }) => {
-    await page.addInitScript(() => localStorage.clear());
-    await login(page);
-    await seedTodoCards(page);
-    await page.goto('/nog-te-doen');
-
-    const doeNu = sectionToggle(page, 'doe-nu');
-    // Sluit Doe nu eerst
-    await doeNu.click();
-    await expect(doeNu).toHaveAttribute('aria-expanded', 'false');
-
-    // Search-veld zit verborgen in de TopNav-dropdown; activeer via "/" -shortcut.
-    await page.keyboard.press('/');
-    const search = page.getByRole('searchbox', { name: /zoeken/i });
-    await expect(search).toBeFocused();
-    await search.fill('xyz-non-matching-' + Date.now());
-    // Geen hits -> sectie blijft dicht
-    await expect(doeNu).toHaveAttribute('aria-expanded', 'false');
   });
 });

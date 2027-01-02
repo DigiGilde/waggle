@@ -4,7 +4,7 @@ import { ref } from 'vue';
 
 import type { ScheduledPost } from '../types/api';
 
-const { push, route } = vi.hoisted(() => ({ push: vi.fn(), route: { path: '/' } }));
+const { push, route } = vi.hoisted(() => ({ push: vi.fn(), route: { name: 'postvak', params: {}, meta: {} } as { name: string; params: { category?: string }; meta: object } }));
 vi.mock('vue-router', () => ({
   useRoute: () => route,
   useRouter: () => ({ push }),
@@ -35,6 +35,10 @@ function held(overdueMs: number): ScheduledPost {
 
 import SendProblemsBanner from './SendProblemsBanner.vue';
 
+function goTo(name: string, category?: string): void {
+  Object.assign(route, { name, params: { category } });
+}
+
 describe('SendProblemsBanner', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -42,7 +46,7 @@ describe('SendProblemsBanner', () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     items.value = [];
-    route.path = '/';
+    goTo('postvak');
   });
   afterEach(() => {
     _resetNowForTests();
@@ -66,21 +70,27 @@ describe('SendProblemsBanner', () => {
 
   it('shows on any page, settings included', () => {
     failed(1);
-    route.path = '/instellingen';
+    goTo('settings');
     expect(mount(SendProblemsBanner).find('[data-test="send-problems"]').exists()).toBe(true);
   });
 
-  it('leaves the outbox alone, which lists the rows itself', () => {
+  it('is not on the page that lists the rows itself', () => {
     failed(1);
-    route.path = '/uitgaande-post';
+    goTo('outbox-category', 'mislukt');
     expect(mount(SendProblemsBanner).find('[data-test="send-problems"]').exists()).toBe(false);
   });
 
-  it('opens the outbox', async () => {
+  it.each(['wacht', 'verzonden'])('is on the page of %s, where such a row goes out of view', (category) => {
+    failed(1);
+    goTo('outbox-category', category);
+    expect(mount(SendProblemsBanner).get('[data-test="send-problems"] nldd-button').attributes('text')).toBe('Bekijk');
+  });
+
+  it('opens what did not go out', async () => {
     failed(1);
     const wrapper = mount(SendProblemsBanner);
     await wrapper.get('nldd-button').trigger('click');
-    expect(push).toHaveBeenCalledWith('/uitgaande-post');
+    expect(push).toHaveBeenCalledWith({ name: 'outbox-category', params: { category: 'mislukt' } });
   });
 
   describe('held edit left open', () => {
@@ -117,16 +127,16 @@ describe('SendProblemsBanner', () => {
       expect(wrapper.find(forgotten).exists()).toBe(true);
     });
 
-    it('leaves the outbox alone', () => {
+    it.each([['wacht', false], ['mislukt', true], ['verzonden', true]])('on the page of %s: %s', (category, shows) => {
       items.value = [held(5 * 60_000)];
-      route.path = '/uitgaande-post';
-      expect(mount(SendProblemsBanner).find(forgotten).exists()).toBe(false);
+      goTo('outbox-category', category);
+      expect(mount(SendProblemsBanner).find(forgotten).exists()).toBe(shows);
     });
 
-    it('opens the outbox', async () => {
+    it('opens what is waiting', async () => {
       items.value = [held(5 * 60_000)];
       await mount(SendProblemsBanner).get(`${forgotten} nldd-button`).trigger('click');
-      expect(push).toHaveBeenCalledWith('/uitgaande-post');
+      expect(push).toHaveBeenCalledWith({ name: 'outbox-category', params: { category: 'wacht' } });
     });
   });
 });

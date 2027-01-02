@@ -4,34 +4,41 @@
   keys it - because the pages it holds belong to that channel alone.
 -->
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { computed, nextTick, ref, watch } from 'vue';
 
 import { useChannelHistory } from '../../api/channels';
 import { ApiError } from '../../api/client';
 import { useMattermostAccounts } from '../../api/hooks';
-import { isTokenExpired } from '../../api/unread';
+import { isTokenExpired, type PostvakRowData } from '../../api/unread';
+import { useCursorWrites } from '../../composables/useCursorWrites';
+import { useStepUp } from '../../composables/useStepUp';
 import { channelMeta, channelTargetFromPost } from '../../lib/channelLabel';
 import { isSendBusy } from '../../lib/delayedSend';
 import { failureText, relinkText } from '../../lib/mattermostFailure';
+import type { PanelId } from '../../stores/hiddenPanels';
 import ReplyComposer from '../composer/ReplyComposer.vue';
 import { channelMessageKey, channelMessageTarget } from '../composer/replyTarget';
 import { notificationBus } from '../notifications';
+import PageShell from '../PageShell.vue';
 import ChannelMessages from './ChannelMessages.vue';
 
 const props = defineProps<{
   accountId: string;
   channelId: string;
+  /** What is unread in it, when that is anything. */
+  unread?: PostvakRowData;
+  /** The hidden panels to bring back from here. */
+  hiddenPanels: PanelId[];
+  /** See PageShell. */
+  sheetPanel?: PanelId;
 }>();
 
-const router = useRouter();
 const history = useChannelHistory(props.accountId, props.channelId);
 const { mattermostAccounts } = useMattermostAccounts();
 
 const channel = computed(() => history.channel.value);
 const account = computed(() => mattermostAccounts.value.find((a) => a.id === props.accountId));
 const title = computed(() => channel.value?.display_name || 'Kanaal');
-const titleId = useId();
 
 const meta = computed(
   () =>
@@ -42,17 +49,7 @@ const meta = computed(
     ),
 );
 
-// From the list this is a step back, so it returns to the filter and the row
-// it was left at. Any other way in has no list behind it. Once: the page stays
-// up while the session is checked, and a second step back would go too far.
-let leaving = false;
-function toList(): void {
-  if (leaving) return;
-  leaving = true;
-  const list = { name: 'channels' };
-  if (router.options.history.state.back === router.resolve(list).href) router.back();
-  else void router.push(list);
-}
+const stepUp = useStepUp();
 
 type Failure = { text: string; supportingText?: string; action: 'retry' | 'channels' | null };
 
@@ -120,6 +117,25 @@ async function onSent(): Promise<void> {
   composerRef.value?.focus();
 }
 
+const { channelUnboundedWrite, threadWrite, runWrites } = useCursorWrites(() => ({
+  accountId: props.accountId,
+  channelId: props.channelId,
+}));
+const isMarking = ref(false);
+
+/** Also what came in since: this is the one button that says "Alles". */
+async function markAllRead(): Promise<void> {
+  if (!props.unread || isMarking.value) return;
+  const { threads, last_activity_at } = props.unread;
+  const hadFocus = document.activeElement?.matches('[data-testid="channel-read-all"]');
+  isMarking.value = true;
+  await runWrites([channelUnboundedWrite(), ...threads.map((t) => threadWrite(t.id, last_activity_at))]);
+  isMarking.value = false;
+  await nextTick();
+  // The button goes with the last unread message.
+  if (hadFocus && !props.unread) endRef.value?.focus({ preventScroll: true });
+}
+
 function onScheduled(): void {
   notificationBus.add({
     message: 'Bericht ingepland. Je vindt het onder Uitgaande post.',
@@ -129,131 +145,113 @@ function onScheduled(): void {
 </script>
 
 <template>
-  <div :class="$style.bar">
-    <nldd-top-title-bar
-      :class="['page-column', $style.titleBar]"
-      back-text="Kanalen"
-      :text="title"
-      :collapse-anchor="titleId"
-      @back="toList"
-    />
-  </div>
-  <nldd-title
-    size="display-3"
-    class="page-column"
-    :supporting-text="meta || undefined"
+  <PageShell
+    :title="title"
+    :hidden-panels="hiddenPanels"
+    :sheet-panel="sheetPanel"
   >
-    <h1 :id="titleId">
-      {{ title }}
-    </h1>
-  </nldd-title>
+    <nldd-title
+      size="display-3"
+      class="page-column"
+      :supporting-text="meta || undefined"
+    >
+      <h1 id="page-title">
+        {{ title }}
+      </h1>
+    </nldd-title>
 
-  <nldd-container
-    class="page-column"
-    gap="16"
-    padding-top="16"
-  >
-    <nldd-activity-indicator
-      v-if="history.isLoading.value"
-      show-text
-      text="Berichten laden..."
-    />
-    <nldd-banner
-      v-else-if="failure"
-      variant="critical"
-      :text="failure.text"
-      :supporting-text="failure.supportingText"
+    <nldd-container
+      class="page-column"
+      gap="16"
+      padding-top="16"
     >
-      <nldd-button
-        v-if="failure.action === 'retry'"
-        slot="actions"
-        appearance="secondary"
-        text="Opnieuw proberen"
-        :loading="history.isFetching.value || undefined"
-        data-testid="channel-retry"
-        @click="history.refetch"
+      <nldd-activity-indicator
+        v-if="history.isLoading.value"
+        show-text
+        text="Berichten laden..."
       />
-      <nldd-button
-        v-else-if="failure.action === 'channels'"
-        slot="actions"
-        appearance="secondary"
-        text="Alle kanalen"
-        data-testid="channel-other"
-        @click="toList"
-      />
-    </nldd-banner>
-    <ChannelMessages
-      v-else-if="channel"
-      :account-id="accountId"
-      :channel="channel"
-      :messages="history.messages.value"
-      :collapsed-threads="history.collapsedThreads.value"
-      :current-user="history.currentUser.value"
-      :has-earlier="history.hasEarlier.value"
-      :loading-earlier="history.isLoadingEarlier.value"
-      :earlier-failed="history.earlierFailed.value"
-      @load-earlier="history.loadEarlier"
-    >
-      <template #end>
-        <nldd-container
-          ref="endRef"
-          gap="8"
-        >
-          <nldd-banner
-            v-if="history.isStale.value"
-            variant="warning"
-            size="sm"
-            text="Verversen is mislukt. Je ziet de berichten van eerder."
-          />
-          <nldd-activity-indicator
-            v-if="earlierSend"
-            show-text
-            text="Bericht verzenden..."
-            data-testid="channel-sending"
-          />
-          <!-- A channel Mattermost no longer describes cannot be written in. -->
-          <ReplyComposer
-            v-else-if="messageTarget && channel.display_name"
-            :key="composerRound"
-            ref="composerRef"
-            :target="messageTarget"
-            data-testid="channel-compose"
-            @sent="onSent"
-            @scheduled="onScheduled"
-          />
-        </nldd-container>
-      </template>
-    </ChannelMessages>
-  </nldd-container>
+      <nldd-banner
+        v-else-if="failure"
+        variant="critical"
+        :text="failure.text"
+        :supporting-text="failure.supportingText"
+      >
+        <nldd-button
+          v-if="failure.action === 'retry'"
+          slot="actions"
+          appearance="secondary"
+          text="Opnieuw proberen"
+          :loading="history.isFetching.value || undefined"
+          data-testid="channel-retry"
+          @click="history.refetch"
+        />
+        <nldd-button
+          v-else-if="failure.action === 'channels'"
+          slot="actions"
+          appearance="secondary"
+          text="Alle kanalen"
+          data-testid="channel-other"
+          @click="stepUp({ name: 'channels' })"
+        />
+      </nldd-banner>
+      <ChannelMessages
+        v-else-if="channel"
+        :account-id="accountId"
+        :channel="channel"
+        :messages="history.messages.value"
+        :has-unread="!!unread"
+        :collapsed-threads="history.collapsedThreads.value"
+        :current-user="history.currentUser.value"
+        :has-earlier="history.hasEarlier.value"
+        :loading-earlier="history.isLoadingEarlier.value"
+        :earlier-failed="history.earlierFailed.value"
+        @load-earlier="history.loadEarlier"
+      >
+        <template #end>
+          <nldd-container
+            ref="endRef"
+            gap="8"
+            tabindex="-1"
+          >
+            <nldd-container
+              v-if="unread"
+              horizontal-alignment="left"
+            >
+              <nldd-button
+                size="sm"
+                appearance="secondary"
+                start-icon="check-mark"
+                text="Alles gelezen"
+                :loading="isMarking || undefined"
+                data-testid="channel-read-all"
+                @click="markAllRead"
+              />
+            </nldd-container>
+            <nldd-banner
+              v-if="history.isStale.value"
+              variant="warning"
+              size="sm"
+              text="Verversen is mislukt. Je ziet de berichten van eerder."
+            />
+            <nldd-activity-indicator
+              v-if="earlierSend"
+              show-text
+              text="Bericht verzenden..."
+              data-testid="channel-sending"
+            />
+            <!-- A channel Mattermost no longer describes cannot be written in. -->
+            <ReplyComposer
+              v-else-if="messageTarget && channel.display_name"
+              :key="composerRound"
+              ref="composerRef"
+              :target="messageTarget"
+              data-testid="channel-compose"
+              @sent="onSent"
+              @scheduled="onScheduled"
+            />
+          </nldd-container>
+        </template>
+      </ChannelMessages>
+    </nldd-container>
+  </PageShell>
 </template>
-
-<style module>
-/* The sticky header of nldd-page, for the bar alone: the nav above it scrolls away. */
-.bar {
-  position: sticky;
-  z-index: 2;
-  top: var(--context-inset-top, 0);
-  background: var(--context-background-color);
-}
-
-.bar:has(:global(.is-compact))::after {
-  position: absolute;
-  top: 100%;
-  width: 100%;
-  height: var(--primitives-space-24);
-  background: linear-gradient(var(--context-background-color), transparent);
-  content: '';
-  pointer-events: none;
-}
-
-/* Puts the arrow on the column's edge instead of its button. */
-.titleBar {
-  position: relative;
-  left: calc(-1 * var(--primitives-space-16));
-}
-
-/* Focus that scrolls into view stops below the bar. */
-:global(html):has(.bar) {
-  scroll-padding-top: var(--primitives-space-80);
-}
-</style>

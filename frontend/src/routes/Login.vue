@@ -121,7 +121,7 @@ const startDevLogin = async () => {
   gap: var(--primitives-space-4);
   margin: 0;
   color: var(--semantics-content-color);
-  /* The header's logo, at the same size on every breakpoint (TopNav). */
+  /* The logo of the menu, at the same size on every breakpoint (MenuPanel). */
   font: var(--primitives-font-display-3-sm);
 }
 

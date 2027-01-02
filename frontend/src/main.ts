@@ -37,6 +37,7 @@ import '@nldd/design-system/list';
 import '@nldd/design-system/list-item';
 import '@nldd/design-system/menu';
 import '@nldd/design-system/modal-dialog';
+import '@nldd/design-system/navigation-split-view';
 import '@nldd/design-system/notification';
 import '@nldd/design-system/page';
 import '@nldd/design-system/password-field';
@@ -46,6 +47,7 @@ import '@nldd/design-system/radio-button-group';
 import '@nldd/design-system/rich-text';
 import '@nldd/design-system/search-field';
 import '@nldd/design-system/segmented-control';
+import '@nldd/design-system/sheet';
 import '@nldd/design-system/shell';
 import '@nldd/design-system/simple-section';
 import '@nldd/design-system/skip-link';
@@ -78,6 +80,7 @@ import './styles/base.css';
 import './styles/rendered-markdown.css';
 
 import App from './App.vue';
+import { followNavigation } from './stores/navigation';
 import { useTheme } from './stores/theme';
 import { onAuthExpired } from './api/client';
 import { qk } from './api/hooks';
@@ -85,19 +88,29 @@ import { makeAuthGuard, rememberReturnTo } from './lib/authGuard';
 import { clearMentionCache } from './lib/mentionCache';
 import { clearPersonalLocalStorage, reloadWhenRestoredAfterSweep } from './lib/localTraces';
 import { installDocumentTitle } from './lib/documentTitle';
-import { whenTallEnough } from './lib/restoreScroll';
+import { installPageFocus } from './lib/pageFocus';
+import { outboxLanding } from './lib/outboxRoute';
 import { preloadEditor } from './lib/preloadEditor';
+import { rememberScroll, restoreScroll } from './lib/restoreScroll';
+import { mainScroller } from './lib/scrollport';
 import { installStaleBundleRecovery } from './lib/staleBundle';
 
 const routes: RouteRecordRaw[] = [
   { path: '/inloggen', name: 'login', component: () => import('./routes/Login.vue'), meta: { title: 'Inloggen' } },
   { path: '/account-verwijderd', name: 'account-deleted', component: () => import('./routes/AccountVerwijderd.vue'), meta: { title: 'Account verwijderd' } },
-  { path: '/welkom', name: 'welkom', component: () => import('./routes/Welkom.vue'), meta: { requiresAuth: true, title: 'Welkom' } },
-  { path: '/nog-te-doen', name: 'nog-te-doen', component: () => import('./routes/NogTeDoen.vue'), meta: { requiresAuth: true, title: 'Nog te doen' } },
-  { path: '/leeslijst', name: 'reading-list', component: () => import('./routes/ReadingList.vue'), meta: { requiresAuth: true, title: 'Leeslijst' } },
+  { path: '/welkom', name: 'welkom', component: () => import('./routes/Welkom.vue'), meta: { requiresAuth: true, hasMenu: false, title: 'Welkom' } },
+  { path: '/nog-te-doen/:category?', name: 'nog-te-doen', component: () => import('./routes/NogTeDoen.vue'), meta: { requiresAuth: true, title: 'Nog te doen' } },
+  // Static titles: the name of a sender stays out of the browser history.
+  { path: '/nog-te-doen/:category/:cardId', name: 'nog-te-doen-message', component: () => import('./routes/NogTeDoen.vue'), meta: { requiresAuth: true, title: 'Bericht - Nog te doen', parent: 'nog-te-doen' } },
+  { path: '/leeslijst/:category?', name: 'reading-list', component: () => import('./routes/ReadingList.vue'), meta: { requiresAuth: true, title: 'Leeslijst' } },
+  { path: '/leeslijst/:category/:cardId', name: 'reading-list-message', component: () => import('./routes/ReadingList.vue'), meta: { requiresAuth: true, title: 'Bericht - Leeslijst', parent: 'reading-list' } },
   { path: '/concept-berichten', name: 'drafts', component: () => import('./routes/ConceptBerichten.vue'), meta: { requiresAuth: true, title: 'Concepten' } },
-  { path: '/uitgaande-post', name: 'outbox', component: () => import('./routes/UitgaandePost.vue'), meta: { requiresAuth: true, title: 'Uitgaande post' } },
+  { path: '/concept-berichten/:cardId', name: 'drafts-message', component: () => import('./routes/Bericht.vue'), meta: { requiresAuth: true, title: 'Bericht - Concepten', parent: 'drafts' } },
+  { path: '/uitgaande-post', name: 'outbox', redirect: () => outboxLanding(queryClient) },
+  { path: '/uitgaande-post/:category', name: 'outbox-category', component: () => import('./routes/UitgaandePost.vue'), meta: { requiresAuth: true, title: 'Uitgaande post' } },
+  { path: '/uitgaande-post/:category/:cardId', name: 'outbox-message', component: () => import('./routes/UitgaandePost.vue'), meta: { requiresAuth: true, title: 'Bericht - Uitgaande post', parent: 'outbox-category' } },
   { path: '/notities', name: 'notes', component: () => import('./routes/Notities.vue'), meta: { requiresAuth: true, title: 'Notities' } },
+  { path: '/notities/:cardId', name: 'notes-message', component: () => import('./routes/Bericht.vue'), meta: { requiresAuth: true, title: 'Bericht - Notities', parent: 'notes' } },
   { path: '/status', name: 'status', component: () => import('./routes/Status.vue'), meta: { requiresAuth: true, title: 'Status' } },
   // Legacy /bord URLs redirect to the task list (route was removed).
   { path: '/bord', redirect: '/nog-te-doen' },
@@ -107,26 +120,26 @@ const routes: RouteRecordRaw[] = [
   { path: '/', name: 'postvak', component: () => import('./routes/Postvak.vue'), meta: { requiresAuth: true, title: 'Postvak' } },
   { path: '/meelezen', name: 'meelezen', component: () => import('./routes/Meelezen.vue'), meta: { requiresAuth: true, title: 'Meelezen' } },
   { path: '/kanalen', name: 'channels', component: () => import('./routes/Kanalen.vue'), meta: { requiresAuth: true, title: 'Kanalen' } },
-  // A static title: a channel or person's name stays out of the browser history.
-  { path: '/kanalen/:accountId/:channelId', name: 'channel', component: () => import('./routes/Kanaal.vue'), meta: { requiresAuth: true, title: 'Kanaal' } },
+  // Static titles: the name of a team, channel or person stays out of the browser history.
+  { path: '/kanalen/:accountId/team/:team', name: 'channel-team', component: () => import('./routes/Kanalen.vue'), meta: { requiresAuth: true, title: 'Kanalen' } },
+  { path: '/kanalen/:accountId/:channelId', name: 'channel', component: () => import('./routes/Kanalen.vue'), meta: { requiresAuth: true, title: 'Kanaal' } },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ];
 
 const router = createRouter({
   history: createWebHistory(),
   routes,
-  // Start every navigation at the top; restore the prior position on
-  // browser back/forward. Without this, scrolling the todo list then opening
-  // settings leaves you scrolled down.
-  async scrollBehavior(to, _from, savedPosition) {
+  // Start every navigation at the top, and return to the prior position on
+  // browser back/forward. `saved` only says which of the two this is.
+  async scrollBehavior(to, _from, saved): Promise<false> {
     // The channel page places itself, at its newest message.
-    if (!savedPosition || to.name === 'channel') return { top: 0 };
-    if (savedPosition.top === 0) return savedPosition;
-    const again = await whenTallEnough(savedPosition, () => router.currentRoute.value === to);
-    return again ? savedPosition : false;
+    if (saved && to.name !== 'channel') await restoreScroll(() => router.currentRoute.value === to);
+    else mainScroller().scrollTop = 0;
+    return false;
   },
 });
 
+followNavigation(router);
 installStaleBundleRecovery(router);
 
 const queryClient = new QueryClient();
@@ -134,6 +147,8 @@ router.beforeEach(makeAuthGuard(() => void queryClient.invalidateQueries({ query
 
 installDocumentTitle(router);
 preloadEditor(router, queryClient);
+rememberScroll(router);
+installPageFocus(router);
 
 // Initialize theme (reads localStorage / system preference, applies dataset.theme)
 useTheme();

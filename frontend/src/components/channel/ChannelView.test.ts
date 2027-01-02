@@ -1,10 +1,11 @@
 import { ref, shallowRef } from 'vue';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AccountStatusResponse, ChannelHeader, ThreadMessage } from '../../types/api';
 
-const { useChannelHistory, push, back, historyEntry, accounts } = vi.hoisted(() => ({
+const { runWrites, useChannelHistory, push, back, historyEntry, accounts } = vi.hoisted(() => ({
+  runWrites: vi.fn(),
   useChannelHistory: vi.fn(),
   push: vi.fn(),
   back: vi.fn(),
@@ -13,6 +14,13 @@ const { useChannelHistory, push, back, historyEntry, accounts } = vi.hoisted(() 
 }));
 
 vi.mock('../../api/channels', () => ({ useChannelHistory }));
+vi.mock('../../composables/useCursorWrites', () => ({
+  useCursorWrites: (where: () => unknown) => ({
+    channelUnboundedWrite: () => ({ channel: where() }),
+    threadWrite: (id: string, timestamp: number) => ({ id, timestamp }),
+    runWrites,
+  }),
+}));
 vi.mock('../../api/hooks', async () => {
   const { computed } = await import('vue');
   return { useMattermostAccounts: () => ({ mattermostAccounts: computed(() => accounts.value) }) };
@@ -23,8 +31,11 @@ vi.mock('vue-router', () => ({
     back,
     resolve: () => ({ href: '/kanalen' }),
     options: { history: { state: historyEntry } },
+    afterEach: () => () => {},
+    onError: () => () => {},
   }),
 }));
+vi.mock('../PageBanners.vue', () => ({ default: { name: 'PageBanners', template: '<div />' } }));
 vi.mock('./ChannelMessages.vue', () => ({
   default: {
     name: 'ChannelMessages',
@@ -71,6 +82,7 @@ import {
 import { _resetNotificationsForTests, useNotificationList } from '../notifications';
 
 import ChannelView from './ChannelView.vue';
+import { unreadIn } from './testTargets';
 
 const CHANNEL: ChannelHeader = {
   channel_id: 'c1',
@@ -117,7 +129,7 @@ function historyState() {
 let history: ReturnType<typeof historyState>;
 
 function mountView(options: { attachTo?: HTMLElement } = {}) {
-  return mount(ChannelView, { props: { accountId: 'a1', channelId: 'c1' }, ...options });
+  return mount(ChannelView, { props: { accountId: 'a1', channelId: 'c1', hiddenPanels: [] }, ...options });
 }
 
 /** A message sent from this channel's own field, as the composer starts one. */
@@ -172,40 +184,66 @@ describe('ChannelView', () => {
     expect(document.title).toBe('Kanaal - Waggle');
   });
 
-  describe('the way back to the list', () => {
-    // Dispatched on the bar itself: it carries the listener.
-    function goBack() {
-      mountView().get('nldd-top-title-bar').element.dispatchEvent(new CustomEvent('back'));
-    }
-
-    it('is a step back when the list is where the reader came from', () => {
-      historyEntry.back = '/kanalen';
-      goBack();
-      expect(back).toHaveBeenCalledTimes(1);
-      expect(push).not.toHaveBeenCalled();
+  describe('"Alles gelezen"', () => {
+    beforeEach(() => {
+      history.channel.value = CHANNEL;
+      runWrites.mockReset();
     });
 
-    it.each([null, '/', '/kanalen/a1/c2'])('opens the list when the page before was %s', (previous) => {
-      historyEntry.back = previous;
-      goBack();
-      expect(push).toHaveBeenCalledWith({ name: 'channels' });
-      expect(back).not.toHaveBeenCalled();
+    const props = { accountId: 'a1', channelId: 'c1', hiddenPanels: [] };
+    const [row] = unreadIn({ channel_id: 'c1', threads: [{ id: 'root-1' }], last_activity_at: 5000 }).values();
+    const readAll = (view: ReturnType<typeof mountView>) => view.find('[data-testid="channel-read-all"]');
+
+    it('is there only when something is unread', async () => {
+      const view = mount(ChannelView, { props });
+      expect(readAll(view).exists()).toBe(false);
+      await view.setProps({ unread: row });
+      expect(readAll(view).attributes('text')).toBe('Alles gelezen');
     });
 
-    // The page stays up while the session is checked, and by then the entry is the list's own.
-    it('takes one step for two presses', () => {
-      historyEntry.back = '/kanalen';
-      const bar = mountView().get('nldd-top-title-bar').element;
-      bar.dispatchEvent(new CustomEvent('back'));
-      historyEntry.back = '/';
-      bar.dispatchEvent(new CustomEvent('back'));
-      expect(back).toHaveBeenCalledTimes(1);
-      expect(push).not.toHaveBeenCalled();
+    it('moves the cursor of the channel and of every thread in it that counts', async () => {
+      let done = () => {};
+      runWrites.mockReturnValue(new Promise<void>((resolve) => (done = resolve)));
+      const view = mount(ChannelView, { props: { ...props, unread: row } });
+      await readAll(view).trigger('click');
+      await readAll(view).trigger('click');
+      expect(runWrites.mock.calls).toEqual([
+        [[{ channel: { accountId: 'a1', channelId: 'c1' } }, { id: 'root-1', timestamp: 5000 }]],
+      ]);
+      expect(readAll(view).attributes('loading')).toBe('true');
+
+      done();
+      await flushPromises();
+      expect(readAll(view).attributes('loading')).toBeUndefined();
     });
 
-    it('stays there for a channel that could not be loaded', () => {
-      history.error.value = new ApiError(404, 'not_found', 'weg');
-      expect(mountView().get('nldd-top-title-bar').attributes('back-text')).toBe('Kanalen');
+    it('leaves focus above the composer when it goes', async () => {
+      const view = mount(ChannelView, { props: { ...props, unread: row }, attachTo: document.body });
+      runWrites.mockImplementation(() => view.setProps({ unread: undefined }));
+      const button = readAll(view).element as HTMLElement;
+      button.tabIndex = 0;
+      button.focus();
+      await readAll(view).trigger('click');
+      await flushPromises();
+      expect(readAll(view).exists()).toBe(false);
+      expect(document.activeElement?.contains(view.getComponent({ name: 'ReplyComposer' }).element)).toBe(true);
+      expect(document.activeElement).not.toBe(document.body);
+      view.unmount();
+    });
+  });
+
+  describe('the panels beside it', () => {
+    const barOf = (props: Partial<InstanceType<typeof ChannelView>['$props']>) =>
+      mount(ChannelView, { props: { accountId: 'a1', channelId: 'c1', hiddenPanels: [], ...props } });
+
+    it('has the panels that were hidden', () => {
+      const buttons = barOf({ hiddenPanels: ['teams', 'channels'] }).findAll('[slot="header"] [data-panel-button]');
+      expect(buttons.map((b) => b.attributes('data-panel-button'))).toEqual(['menu', 'teams channels']);
+    });
+
+    it('has the one it has no room for', () => {
+      const buttons = barOf({ sheetPanel: 'channels' }).findAll('[slot="header"] [data-panel-button]');
+      expect(buttons.map((b) => b.attributes('data-panel-button'))).toEqual(['menu', 'channels']);
     });
   });
 

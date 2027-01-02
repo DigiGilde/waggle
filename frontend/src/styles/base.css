@@ -23,6 +23,19 @@ nldd-avatar {
   flex-direction: column;
 }
 
+/* Beside the menu a page scrolls in its own pane, not the document (MenuLayout).
+   The window then has to hold them: the status bars, and the shell in what is left. */
+#app:has(> nldd-shell[data-scroll='nested']) {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+nldd-shell[data-scroll='nested'] {
+  flex: 1;
+  min-height: 0;
+}
+
 /* NLDD's focus ring is three declarations, not one: -outline is the visible
  * ring, -outline-offset holds it off the element, and -box-shadow fills that
  * offset with the page background so the ring stays legible over busy content.
@@ -130,7 +143,7 @@ input:focus, textarea:focus, select:focus {
 
   /* Two measures, as NLDD separates them: a shell constraint and a reading
    * measure. --content-max-width caps the app shell (card list, search row,
-   * modal); NLDD's own is 1280px (--semantics-page-sections-body-max-width),
+   * large dialogs); NLDD's own is 1280px (--semantics-page-sections-body-max-width),
    * ours is narrower because an inbox is not a dashboard. --reading-measure
    * caps rendered prose inside it, at NLDD's own value. */
   --content-max-width: 58rem;
@@ -140,8 +153,9 @@ input:focus, textarea:focus, select:focus {
 /* The one column every page is built in: header row, page title, search row
  * and card list all sit in it, so they share a left edge at every width.
  * The gutters are NLDD's own page-section values on NLDD's own breakpoints,
- * which is what nldd-simple-section pads with - the only thing Waggle adds
- * is the narrower measure. Block padding stays with each consumer. */
+ * measured on nldd-page, which is what nldd-simple-section pads with - the
+ * only thing Waggle adds is the narrower measure. Block padding stays with
+ * each consumer. */
 .page-column {
   width: 100%;
   max-width: var(--content-max-width);
@@ -150,16 +164,21 @@ input:focus, textarea:focus, select:focus {
   box-sizing: border-box;
 }
 
-@media (min-width: 641px) {
+@container page-container (min-width: 641px) {
   .page-column {
     padding-inline: var(--semantics-page-sections-md-margin-inline);
   }
 }
 
-@media (min-width: 1008px) {
+@container page-container (min-width: 1008px) {
   .page-column {
     padding-inline: var(--semantics-page-sections-lg-margin-inline);
   }
+}
+
+/* The title above a list, as far below the bar as one in an nldd-container. */
+nldd-title.page-column {
+  padding-top: var(--primitives-space-8);
 }
 
 /* Utility classes - use these instead of an inline style="..." attribute, so we
@@ -169,18 +188,6 @@ input:focus, textarea:focus, select:focus {
  * `.icon-12` is for non-NLDD elements: NLDD's own icon scale is
  * spacer-aligned and deliberately starts at 16px, so 12px cannot go through
  * `nldd-icon size=`. */
-
-/* The item count after a section heading. NLDD has no counter component:
-   nldd-badge fills a category colour and nldd-tag tints one, while this sits on
-   the page background and reads as plain text. Three files carried it verbatim. */
-.section-count {
-  color: var(--semantics-content-secondary-color);
-  font-size: var(--primitives-font-size-70);
-  padding: var(--primitives-space-4) var(--primitives-space-8);
-  background: var(--semantics-surfaces-base-background-color);
-  border-radius: var(--primitives-corner-radius-full);
-  font-variant-numeric: tabular-nums;
-}
 
 .icon-12 {
   width: 12px;

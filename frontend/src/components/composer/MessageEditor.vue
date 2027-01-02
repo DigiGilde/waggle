@@ -178,8 +178,8 @@ function focus(): void {
     return;
   }
   // The element reports itself through `onReady`, which can still be pending
-  // here: Modal's `open` event (CardDetailsModal's 'r'-triggered focus call)
-  // fires before the custom element has mounted its view. Wait for it once
+  // here: a card opened with 'r' asks for focus as soon as it mounts, before
+  // the custom element has mounted its view. Wait for it once
   // rather than guessing a delay.
   const stop = watch(nlddEl, (el) => {
     if (!el) return;

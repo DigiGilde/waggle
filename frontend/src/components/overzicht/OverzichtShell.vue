@@ -7,7 +7,8 @@
 <script setup lang="ts">
 withDefaults(
   defineProps<{
-    title: string;
+    /** Left out where the page has one of its own. */
+    title?: string;
     loading: boolean;
     /** A failed query must not render as the reassuring empty state ("je hebt
      *  niets openstaan"): show an explicit error instead. */
@@ -22,9 +23,18 @@ withDefaults(
 </script>
 
 <template>
-  <div :class="['page-column', $style.body]">
-    <nldd-title size="display-3">
-      <h1>{{ title }}</h1>
+  <nldd-container
+    class="page-column"
+    layout="stack"
+    gap="16"
+    :padding-top="title ? '8' : '16'"
+    padding-bottom="24"
+  >
+    <nldd-title
+      v-if="title"
+      size="display-3"
+    >
+      <h1 id="page-title">{{ title }}</h1>
     </nldd-title>
 
     <nldd-activity-indicator
@@ -56,15 +66,5 @@ withDefaults(
     >
       <slot />
     </nldd-container>
-  </div>
+  </nldd-container>
 </template>
-
-<style module>
-.body {
-  padding-block: var(--primitives-space-8) var(--primitives-space-24);
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-16);
-}
-
-</style>

@@ -6,7 +6,6 @@ import { useUnread } from '../api/unread';
 import { useHint } from '../composables/useHint';
 import { splitUnreadByPage } from '../lib/unreadPages';
 import PageShell from '../components/PageShell.vue';
-import TopNav from '../components/topnav/TopNav.vue';
 import UnreadListView from '../components/postvak/UnreadListView.vue';
 import Hint from '../components/hints/Hint.vue';
 import SkipTourButton from '../components/hints/SkipTourButton.vue';
@@ -48,14 +47,7 @@ function onStepClose() {
 </script>
 
 <template>
-  <PageShell>
-    <template #nav>
-      <TopNav :show-search="false" />
-    </template>
-    <SkipTourButton
-      v-if="tourRunning"
-      @skip="endTour"
-    />
+  <PageShell title="Postvak">
     <Hint
       :active="introHintActive"
       text="Postvak"
@@ -67,7 +59,7 @@ function onStepClose() {
         size="display-3"
         class="page-column"
       >
-        <h1>Postvak</h1>
+        <h1 id="page-title">Postvak</h1>
       </nldd-title>
     </Hint>
 
@@ -81,6 +73,10 @@ function onStepClose() {
       :done-hint-active="doneHintActive"
       @row-hint-close="onStepClose"
       @done-hint-close="onStepClose"
+    />
+    <SkipTourButton
+      v-if="tourRunning"
+      @skip="endTour"
     />
   </PageShell>
 </template>

@@ -239,7 +239,7 @@ describe('CardActions track switch', () => {
 });
 
 describe('CardActions channel-context toggle', () => {
-  // The toggle lives in CardDetailsModal now, directly above "Antwoord in
+  // The toggle lives in CardDetails now, directly above "Antwoord in
   // thread" - this guards against it drifting back into the action row.
   it('is never rendered here', () => {
     const { w } = mountActions(mkCard());
@@ -249,7 +249,7 @@ describe('CardActions channel-context toggle', () => {
   });
 });
 
-// The keyboard-facing exposed methods CardDetailsModal calls for v/l/d/w/b.
+// The keyboard-facing exposed methods CardDetails calls for v/l/d/w/b.
 // Each wraps the same mutation as the matching button (setStage/
 // setReadingStage/moveToReadingList/returnToTodo) - these tests exercise
 // the added undo notification and the guard that mirrors the button's own disabled
@@ -386,10 +386,8 @@ describe('CardActions keyboard shortcuts', () => {
     expect(notifications[0]).toMatchObject({ message: 'Bubble up ingepland', actionLabel: 'Ongedaan maken' });
   });
 
-  // CardActions is not keyed on card.id (CardDetailsModal reuses it across a
-  // j/k step). These simulate that: run the action on card A, step the
-  // component's props to card B, then undo - it must still target A.
-  it('runBacklog undo targets the original card after the modal steps to another one', async () => {
+  // Whatever the props say by then, undo is for the card the action ran on.
+  it('runBacklog undo targets the card it ran on', async () => {
     const cardA = mkCard({ id: 'a', started_at: '2026-04-27T00:00:00Z', viewed_at: '2026-04-27T00:00:00Z' });
     const { w } = mountActions(cardA);
     const ok = (w.vm as unknown as { runBacklog: () => boolean }).runBacklog();
@@ -406,7 +404,7 @@ describe('CardActions keyboard shortcuts', () => {
     });
   });
 
-  it('runSwitchTrack undo targets the original card after the modal steps to another one', async () => {
+  it('runSwitchTrack undo targets the card it ran on', async () => {
     const cardA = mkCard({ id: 'a', started_at: '2026-04-27T00:00:00Z' });
     const { w } = mountActions(cardA);
     const ok = (w.vm as unknown as { runSwitchTrack: () => boolean }).runSwitchTrack();
@@ -422,7 +420,7 @@ describe('CardActions keyboard shortcuts', () => {
     });
   });
 
-  it('runOpenBubble undo targets the original card after the modal steps to another one', async () => {
+  it('runOpenBubble undo targets the card it ran on', async () => {
     const cardA = mkCard({ id: 'a' });
     const { w } = mountActions(cardA);
     (w.vm as unknown as { runOpenBubble: (cb: () => void) => boolean }).runOpenBubble(vi.fn());

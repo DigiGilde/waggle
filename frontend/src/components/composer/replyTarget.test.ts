@@ -356,7 +356,7 @@ describe('channelMessageTarget', () => {
   const get = vi.mocked(api.get);
   const put = vi.mocked(api.put);
   const del = vi.mocked(api.delete);
-  const CHANNEL_KEY = ['unread', 'acc-1', 'channel', 'chan-1'];
+  const UNREAD_KEY = ['unread', 'acc-1'];
 
   function channel(accountId = 'acc-1') {
     return channelMessageTarget({
@@ -536,7 +536,7 @@ describe('channelMessageTarget', () => {
     for (const m of [get, post, put, del]) expect(m).not.toHaveBeenCalled();
   });
 
-  it('sends down the new-message route and refreshes the channel it is shown in', async () => {
+  it('sends down the new-message route and refreshes the channel and what is unread', async () => {
     const queryClient = new QueryClient();
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
     const sender = mountSender(queryClient);
@@ -558,7 +558,7 @@ describe('channelMessageTarget', () => {
       pending_post_id: 'idem-1',
     });
     expect(bodyOf('/api/messages').dm_user_id).toBeUndefined();
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: CHANNEL_KEY });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: UNREAD_KEY });
   });
 
   it('refreshes nothing when the send fails, and hands the failure on', async () => {
@@ -570,7 +570,7 @@ describe('channelMessageTarget', () => {
     await expect(
       sender.send({ message: 'x', fileRefs: [], idempotencyKey: 'idem-1', destination: 'thread' }),
     ).rejects.toThrow('Mattermost is niet bereikbaar');
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: CHANNEL_KEY });
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: UNREAD_KEY });
   });
 
   it('schedules down the new-message route, with nothing thread-shaped', async () => {

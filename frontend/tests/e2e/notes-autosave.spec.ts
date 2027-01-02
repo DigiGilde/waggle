@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 
 import { ensureCardContentStub } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
+import { messagePage } from './fixtures/page';
 import { expect, test } from './fixtures/stack';
 
 async function seedCard(page: Page, message: string, notes: string): Promise<string> {
@@ -107,8 +108,8 @@ test.describe('Notes auto-save', () => {
     await page.keyboard.type(' en nieuw');
     await saved;
 
-    await page.getByRole('button', { name: 'Sluit' }).first().click();
-    await expect(page.locator('nldd-window')).toBeHidden();
+    await page.getByRole('button', { name: 'Notities', exact: true }).click();
+    await expect(messagePage(page)).toHaveCount(0);
     await page.getByText(message).first().click();
     await expect(notesField(page)).toHaveText('oud en nieuw');
   });

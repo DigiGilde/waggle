@@ -9,7 +9,7 @@ import { shortcutsEnabled } from '../lib/shortcuts';
 // NB: every selector excludes `tabindex="-1"` so elements that have been
 // pulled out of the Tab order on purpose are skipped here too (e.g. the
 // rowHeaderMain button in the reading list, which exists only for mouse
-// clicks because Enter-on-row already opens the modal).
+// clicks because Enter-on-row already opens the card).
 const FOCUSABLE_SELECTOR = [
   'a[href]:not([tabindex="-1"])',
   'button:not([disabled]):not([tabindex="-1"])',
@@ -92,19 +92,6 @@ export function focusAdjacentCard(cardId: string): void {
   (focusables[0] ?? targetEl).focus();
 }
 
-/**
- * Id of the card next to `cardId` within its own group, or null at the
- * group's edge (no wrap) or without an active card list. Read-only - unlike
- * focusAdjacentCard it never touches DOM focus, for callers like the card
- * modal that only need the id to ask the route for a different card.
- */
-export function getAdjacentCardInGroup(cardId: string, delta: 1 | -1): string | null {
-  if (!activeNav) return null;
-  const group = activeNav.getGroups().find((g) => g.cardIds.includes(cardId));
-  if (!group) return null;
-  return group.cardIds[group.cardIds.indexOf(cardId) + delta] ?? null;
-}
-
 /** Exported so SortableSection can find the same focus target after an Alt+move. */
 export function getFocusableWithin(card: HTMLElement): HTMLElement[] {
   // The card itself is tabbable (tabIndex=0), put it first.
@@ -132,9 +119,9 @@ export interface UseCardKeyboardNavOptions {
    */
   focusTarget?: (unit: HTMLElement) => HTMLElement;
   /**
-   * Current structure of groups. Each group = one section (focus or reading-list).
-   * Order determines Tab-jump between groups. Cards within a group determine
-   * arrow-nav order.
+   * Current structure of groups. Each group = one section, such as a
+   * block of rows in the Postvak. Order determines Tab-jump between groups.
+   * Cards within a group determine arrow-nav order.
    */
   getGroups: () => CardNavGroup[];
 }
@@ -289,7 +276,7 @@ export function useCardKeyboardNav({
       // Within-card Tab is left to the browser.
     }
 
-    // --- Enter on the card element itself -> open-modal ---
+    // --- Enter on the card element itself -> open the card ---
     // Required because SortableSection's own keydown handling listens on the
     // same tree; we intercept Enter in capture phase.
     if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {

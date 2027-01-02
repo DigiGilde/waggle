@@ -1,9 +1,9 @@
 /**
  * The three read-only overview pages introduced alongside retention:
  * /concept-berichten (drafts), /uitgaande-post (scheduled/sent posts) and
- * /notities (cards with a note). Clicking a row opens the card-details
- * modal on the page itself; the URL stays on the overview page so closing
- * the modal drops you back into the list you were working through.
+ * /notities (cards with a note). Clicking a row opens the message on a page
+ * under that of the overview, so closing it drops you back into the list you
+ * were working through.
  *
  * Seeding: a card cannot be created directly (no POST /api/cards), so each
  * test imports one via POST /api/me/import - the same endpoint the import
@@ -18,6 +18,7 @@ import { expect, test } from './fixtures/stack';
 import type { ScheduledPostList } from '../../src/types/api';
 import { ensureCardContentStub, type CardContentOverrides } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
+import { mainPage, menu, messagePage, panel } from './fixtures/page';
 
 // The card's own message is served by the content endpoint, not stored with
 // the card, so importing one is two steps: the row, then its content.
@@ -150,17 +151,17 @@ test.describe("Overzichtspagina's", () => {
 
     await row.click();
 
-    // The modal opens on the page itself; the URL must not jump to Nog te doen.
-    const dialog = page.locator('nldd-window');
-    await expect(dialog).toBeVisible();
-    await expect(page).toHaveURL(/\/concept-berichten$/);
+    // The message stays under this overview and does not jump to Nog te doen.
+    const opened = messagePage(page);
+    await expect(opened).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/concept-berichten/${cardId}$`));
     // The message appears twice (a collapsed-thread summary button plus the
     // full body); .first() is enough to prove the right card opened.
-    await expect(dialog.getByText(cardMessage).first()).toBeVisible();
+    await expect(opened.getByText(cardMessage).first()).toBeVisible();
 
-    // Closing the modal returns you to the list you were working through.
+    // Closing it returns you to the list you were working through.
     await page.keyboard.press('Escape');
-    await expect(dialog).toBeHidden();
+    await expect(opened).toBeHidden();
     await expect(page).toHaveURL(/\/concept-berichten$/);
     await expect(row).toBeVisible();
   });
@@ -187,10 +188,9 @@ test.describe("Overzichtspagina's", () => {
     expect(scheduledResp.ok()).toBe(true);
 
     await page.goto('/uitgaande-post');
-    await expect(page.getByRole('heading', { name: 'Uitgaande post' })).toBeVisible();
-    // The page groups posts into sections; the pending post sits under the
-    // open-by-default "Wacht op verzending" header.
-    await expect(page.getByRole('button', { name: /Wacht op verzending/ })).toBeVisible();
+    // Nothing failed, so it opens with what is waiting.
+    await expect(page.getByRole('heading', { level: 1, name: 'Wacht op verzending' })).toBeVisible();
+    await expect(page).toHaveURL(/\/uitgaande-post\/wacht$/);
     // Proves the outbox query actually returned the seeded row, not just an
     // empty list under a static heading.
     await expect(page.getByText(scheduledContent)).toBeVisible();
@@ -198,18 +198,19 @@ test.describe("Overzichtspagina's", () => {
     await expect(page.getByRole('heading', { name: 'Antwoord' }).first()).toBeVisible();
 
     // The whole card is one button, laid over the reply text and the rest.
-    await page
+    const row = page
       .locator('nldd-card', { hasText: scheduledContent })
-      .getByRole('button', { name: /^Open kaart/ })
-      .click();
-    // The modal opens on the page itself; the URL must not jump to Nog te doen.
-    const outboxDialog = page.locator('nldd-window');
-    await expect(outboxDialog).toBeVisible();
-    await expect(page).toHaveURL(/\/uitgaande-post$/);
-    await expect(outboxDialog.getByText(cardMessage).first()).toBeVisible();
+      .getByRole('button', { name: /^Open kaart/ });
+    await row.click();
+    // The message stays under this overview and does not jump to Nog te doen.
+    const opened = messagePage(page);
+    await expect(opened).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/uitgaande-post/wacht/${cardId}$`));
+    await expect(opened.getByText(cardMessage).first()).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(outboxDialog).toBeHidden();
-    await expect(page).toHaveURL(/\/uitgaande-post$/);
+    await expect(opened).toBeHidden();
+    await expect(page).toHaveURL(/\/uitgaande-post\/wacht$/);
+    await expect(row).toBeFocused();
 
     const noteContent = `notitie bij deze kaart ${runId}`;
     const noteResp = await page.context().request.put(`/api/cards/${cardId}/notes`, {
@@ -225,16 +226,73 @@ test.describe("Overzichtspagina's", () => {
     await expect(page.getByRole('heading', { name: 'Notitie' }).first()).toBeVisible();
 
     await noteRow.click();
-    // The modal opens on the page itself; the URL must not jump to Nog te doen.
-    const dialog = page.locator('nldd-window');
-    await expect(dialog).toBeVisible();
-    await expect(page).toHaveURL(/\/notities$/);
-    await expect(dialog.getByText(cardMessage).first()).toBeVisible();
+    await expect(opened).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/notities/${cardId}$`));
+    await expect(opened.getByText(cardMessage).first()).toBeVisible();
 
     await page.keyboard.press('Escape');
-    await expect(dialog).toBeHidden();
+    await expect(opened).toBeHidden();
     await expect(page).toHaveURL(/\/notities$/);
     await expect(noteRow).toBeVisible();
+  });
+
+  test('Uitgaande post opent bij wat mislukt is, en het paneel leidt naar de rest', async ({
+    page,
+  }) => {
+    await login(page);
+    const cardId = await importCard(
+      page,
+      `e2e-overzicht-categories-${runId}`,
+      `origineel bericht voor de categorieën-test ${runId}`,
+    );
+    const failed = `niet verzonden ${runId}`;
+    const waiting = `nog te verzenden ${runId}`;
+    for (const content of [failed, waiting]) {
+      const resp = await page.context().request.post(`/api/cards/${cardId}/scheduled-posts`, {
+        data: {
+          content,
+          scheduled_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+          abort_on_thread_change: false,
+          mark_card_done_on_send: false,
+          file_refs: [],
+          sequence: 0,
+        },
+      });
+      expect(resp.ok()).toBe(true);
+    }
+    await reportFailed(page, '/api/scheduled-posts', failed, 'HTTP 502', 'timeout');
+    const title = (name: string) => page.getByRole('heading', { level: 1, name });
+    const category = (name: RegExp) => panel(page, 'Categorieën').getByRole('link', { name });
+
+    await page.goto('/notities');
+    await expect(title('Notities')).toBeVisible();
+    // Until Waggle knows that it failed, the menu leads to what is waiting.
+    await expect(page.getByRole('button', { name: 'Bekijk in Uitgaande post' })).toBeVisible();
+    await menu(page).getByRole('link', { name: /^Uitgaande post/ }).click();
+    await expect(title('Mislukt')).toBeFocused();
+    await expect(page).toHaveTitle('Mislukt - Uitgaande post - Waggle');
+    await expect(category(/^Mislukt 1$/)).toHaveAttribute('aria-current', 'page');
+    await expect(mainPage(page).getByText(failed)).toBeVisible();
+    await expect(mainPage(page).getByText(waiting)).toHaveCount(0);
+
+    await category(/^Wacht op verzending/).click();
+    await expect(title('Wacht op verzending')).toBeFocused();
+    await expect(mainPage(page).getByText(waiting)).toBeVisible();
+    await expect(mainPage(page).getByText(failed)).toHaveCount(0);
+
+    // The row that did not go out is not in this list, so a banner names it.
+    await mainPage(page).getByRole('button', { name: 'Bekijk', exact: true }).click();
+    await expect(title('Mislukt')).toBeFocused();
+    await expect(mainPage(page).getByRole('button', { name: 'Bekijk', exact: true })).toHaveCount(0);
+
+    // One step for each page the reader saw: the address of the menu is not among them.
+    await menu(page).getByRole('link', { name: /^Uitgaande post/ }).click();
+    await page.goBack();
+    await expect(title('Wacht op verzending')).toBeFocused();
+    await page.goBack();
+    await expect(title('Mislukt')).toBeFocused();
+    await page.goBack();
+    await expect(title('Notities')).toBeFocused();
   });
 
   test('een lange link in een wachtend bericht blijft binnen de kaart op /uitgaande-post', async ({
@@ -330,7 +388,7 @@ test.describe("Overzichtspagina's", () => {
     ]) {
       await test.step(`${viewport.width}px breed`, async () => {
         await page.setViewportSize(viewport);
-        await page.goto('/uitgaande-post');
+        await page.goto('/uitgaande-post/mislukt');
 
         const card = page.locator('nldd-card', { hasText: marker });
         const rowLines = card.locator('p', { hasText: 'mattermost.example.org' });

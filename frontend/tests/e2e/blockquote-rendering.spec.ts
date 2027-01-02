@@ -1,5 +1,5 @@
 /**
- * Regression test for blockquote rendering in CardDetailsModal and NotesEditor.
+ * Regression test for blockquote rendering on the page of a message and in NotesEditor.
  *
  * Markdown `> ...` should be visible as a quote (left border + muted text),
  * matching how Mattermost displays it. Without explicit CSS the browser falls
@@ -12,6 +12,7 @@ import os from 'os';
 import path from 'path';
 import { stubCardContent } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
+import { messagePage } from './fixtures/page';
 
 test('blockquote in card body and notes renders with left border', async ({ page }) => {
   await login(page);
@@ -103,10 +104,10 @@ test('blockquote in card body and notes renders with left border', async ({ page
     await expect(card).toBeVisible();
     await card.click();
 
-    // CardDetailsModal: rendered blockquote should have a non-zero left border.
-    const dialog = page.locator('nldd-window');
-    await expect(dialog).toBeVisible();
-    const messageQuote = dialog.locator('blockquote').first();
+    // The message: a rendered blockquote should have a non-zero left border.
+    const opened = messagePage(page);
+    await expect(opened).toBeVisible();
+    const messageQuote = opened.locator('blockquote').first();
     await expect(messageQuote).toBeVisible();
     await expect(messageQuote).toHaveText(/dit is een quote-regel/);
     const messageBorder = await messageQuote.evaluate(
@@ -117,17 +118,17 @@ test('blockquote in card body and notes renders with left border', async ({ page
     // NotesEditor: type a blockquote and assert the same.
     // Notes section is hidden by default for cards without note content - the
     // user has to reveal it via the action button in CardActions.
-    await dialog.getByRole('button', { name: /toon mijn notities/i }).click();
-    const notesSection = dialog.locator('section').filter({ hasText: 'Mijn notities' });
-    // The editor is a source editor, so a quote is a decorated line and not a
+    await opened.getByRole('button', { name: /toon mijn notities/i }).click();
+        // The editor is a source editor, so a quote is a decorated line and not a
     // <blockquote>; NLDD's syntax="hidden" draws the line as a background
     // gradient, and only while the caret is outside the quote. insertText rather than
     // type: Enter inside a quote would continue it. Locators pierce the shadow
     // root on their own.
-    const notesArea = notesSection.locator('waggle-text-editor .cm-content');
+    const notes = opened.locator('waggle-text-editor[accessible-label="Notities"]');
+    const notesArea = notes.locator('.cm-content');
     await notesArea.click();
     await page.keyboard.insertText('> notitie quote\n\nerna');
-    const noteQuote = notesSection.locator('waggle-text-editor .cm-line.cm-md-quote-line').first();
+    const noteQuote = notes.locator('.cm-line.cm-md-quote-line').first();
     await expect(noteQuote).toBeVisible();
     await expect(noteQuote).toHaveText(/notitie quote/);
     const noteBorder = await noteQuote.evaluate((el) => window.getComputedStyle(el).backgroundImage);

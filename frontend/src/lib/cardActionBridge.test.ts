@@ -6,6 +6,7 @@ import {
   runAction,
   runOpenBubblePopover,
   runOpenForReply,
+  runStep,
   runSwitchTrack,
   unregisterCardActionRunner,
 } from './cardActionBridge';
@@ -26,7 +27,7 @@ describe('cardActionBridge', () => {
     expect(run).toHaveBeenCalledWith([
       { key: 'complete' },
       { key: 'toggle-read', guard: expect.any(Function) },
-    ]);
+    ], 'v');
   });
 
   it('runs the registered runner with the action keys for "d" and "l"', () => {
@@ -37,12 +38,12 @@ describe('cardActionBridge', () => {
       { key: 'to-doe-nu' },
       { key: 'pop-bubble' },
       { key: 'toggle-read', guard: expect.any(Function) },
-    ]);
+    ], 'd');
     runAction('l');
     expect(run).toHaveBeenCalledWith([
       { key: 'to-backlog-new' },
       { key: 'to-backlog-other' },
-    ]);
+    ], 'l');
   });
 
   it('propagates false when the runner had nothing to do', () => {
@@ -107,5 +108,17 @@ describe('cardActionBridge', () => {
     });
     expect(runOpenForReply()).toBe(true);
     expect(openForReply).toHaveBeenCalledOnce();
+  });
+
+  it('"j" and "k" are only for a runner that has a step, as a card in a list has none', () => {
+    const rest = { run: vi.fn(), openBubblePopover: vi.fn(), switchTrack: vi.fn(), openForReply: vi.fn() };
+    expect(runStep(1)).toBe(false);
+    registerCardActionRunner(rest);
+    expect(runStep(1)).toBe(false);
+
+    const step = vi.fn((delta: 1 | -1) => delta === 1);
+    registerCardActionRunner({ ...rest, step });
+    expect(runStep(1)).toBe(true);
+    expect(runStep(-1)).toBe(false);
   });
 });

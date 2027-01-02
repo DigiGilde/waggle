@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 
 import type { Card, CardList, ChannelPostsResponse, ThreadMessage } from '../../src/types/api';
+import { menu, messagePage, sheet } from './fixtures/page';
 import { expect, test } from './fixtures/stack';
 import { ensureCardContentStub } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
@@ -32,6 +33,7 @@ const ROUTES = [
   '/kanalen',
   '/kanalen/a1/ch-1',
   '/nog-te-doen',
+  '/nog-te-doen/voltooid',
   '/leeslijst',
   '/concept-berichten',
   '/uitgaande-post',
@@ -200,8 +202,8 @@ for (const route of ROUTES) {
 
     await page.goto(route);
     if (route === '/kanalen') {
-      // Every group starts folded. Open one so its rows are checked too.
-      await page.getByRole('button', { name: 'Directe berichten' }).click();
+      // With a team open, so its rows are checked too.
+      await page.getByRole('link', { name: 'Directe berichten' }).click();
       await expect(page.getByRole('link', { name: /Noor Bakker/ })).toBeVisible();
     }
     if (route === '/kanalen/a1/ch-1') {
@@ -212,18 +214,51 @@ for (const route of ROUTES) {
   });
 }
 
+// Wide, every route above has its panels beside it. On a phone they come over the page.
+test('a page on a phone, with each panel over it, is clean on axe-core\'s full ruleset', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  await page.addInitScript({ path: 'node_modules/axe-core/axe.min.js' });
+  await stubTargets(page);
+  await page.goto('/kanalen/a1/ch-1');
+  const show = page.getByRole('button', { name: 'Kanalen tonen' });
+  await expect(show).toBeVisible();
+  expect(await axeViolations(page)).toEqual([]);
+
+  await show.click();
+  await expect(sheet(page).getByRole('link', { name: /algemeen/ })).toBeVisible();
+  expect(await axeViolations(page)).toEqual([]);
+  await sheet(page).getByRole('button', { name: 'Teams', exact: true }).click();
+  await expect(sheet(page).getByRole('searchbox')).toBeVisible();
+  expect(await axeViolations(page)).toEqual([]);
+  await sheet(page).getByRole('button', { name: 'Menu', exact: true }).click();
+  await expect(menu(page).getByRole('link', { name: 'Leeslijst' })).toBeVisible();
+  expect(await axeViolations(page)).toEqual([]);
+});
+
+test('the channels of a team on a phone are clean on axe-core\'s full ruleset', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  await page.addInitScript({ path: 'node_modules/axe-core/axe.min.js' });
+  await stubTargets(page);
+  await page.goto('/kanalen/a1/team/dm');
+  await expect(page.getByRole('link', { name: /Noor Bakker/ })).toBeVisible();
+  expect(await axeViolations(page)).toEqual([]);
+});
+
 test('/kanalen with two servers and an open team is clean on axe-core\'s full ruleset', async ({ page }) => {
   await login(page);
   await page.addInitScript({ path: 'node_modules/axe-core/axe.min.js' });
   await stubTargets(page, ['Rijksoverheid', 'Gemeente']);
 
   await page.goto('/kanalen');
-  await expect(page.getByRole('tab', { name: 'Gemeente', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Digitale Overheid' }).first().click();
+  await page.getByRole('link', { name: 'Digitale Overheid' }).first().click();
   await expect(page.getByRole('link', { name: /algemeen/ })).toBeVisible();
   expect(await axeViolations(page)).toEqual([]);
 
-  await page.getByRole('tab', { name: 'Gemeente', exact: true }).click();
+  // The panel has room for one tab. NLDD has the others in a menu.
+  await page.getByRole('button', { name: 'Meer tabs' }).click();
+  await page.getByRole('menuitem', { name: 'Gemeente', exact: true }).click();
   await expect(page.getByRole('tabpanel', { name: 'Gemeente' })).toBeVisible();
   expect(await axeViolations(page)).toEqual([]);
 });
@@ -368,17 +403,17 @@ test('cards, Postvak rows and queued posts are clean on axe-core', async ({ page
   expect(await axeViolations(page), 'route /nog-te-doen').toEqual([]);
 
   await card.click();
-  const modal = page.locator('nldd-window');
-  const status = modal.getByRole('group', { name: 'Status' });
+  const opened = messagePage(page);
+  const status = opened.getByRole('group', { name: 'Status' });
   const current = status.getByRole('button', { pressed: true });
   await expect(current).toHaveAccessibleName('Doe nu D');
   await current.focus();
   await expect(current).toBeFocused();
   await expect(status.getByRole('button', { pressed: true })).toHaveCount(1);
-  const notes = modal.getByRole('button', { name: 'Toon mijn notities' });
+  const notes = opened.getByRole('button', { name: 'Toon mijn notities' });
   await expect(notes).toBeVisible();
   await expect(notes).not.toHaveAttribute('aria-pressed', /.*/);
-  expect(await axeViolations(page), 'open card on /nog-te-doen').toEqual([]);
+  expect(await axeViolations(page), 'an open message on /nog-te-doen').toEqual([]);
   await page.keyboard.press('Escape');
 
   await page.goto('/uitgaande-post');

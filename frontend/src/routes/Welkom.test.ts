@@ -5,17 +5,14 @@ import Welkom from './Welkom.vue';
 
 // Mock vue-router so we can assert on router.replace calls.
 const mockReplace = vi.fn();
+const { logoutMutate } = vi.hoisted(() => ({ logoutMutate: vi.fn() }));
 vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: mockReplace }),
 }));
 
 vi.mock('../api/hooks', () => ({
   useAcceptTerms: vi.fn(),
-}));
-
-// Stub TopNav - not relevant for these tests.
-vi.mock('../components/topnav/TopNav.vue', () => ({
-  default: { name: 'TopNav', template: '<div />' },
+  useLogout: () => ({ mutate: logoutMutate }),
 }));
 
 import * as hooks from '../api/hooks';
@@ -75,6 +72,12 @@ describe('Welkom', () => {
 
     expect(acceptMock.mutateAsync).toHaveBeenCalledWith({ version: 1 });
     expect(mockReplace).toHaveBeenCalledWith('/');
+  });
+
+  // There is no menu here: every page in it is closed until the terms are accepted.
+  it('offers the way out for whoever does not accept', async () => {
+    await mountWelkom().get('nldd-button[text="Uitloggen"]').trigger('click');
+    expect(logoutMutate).toHaveBeenCalledOnce();
   });
 
   it('stays on the page and shows the error when accepting fails', async () => {

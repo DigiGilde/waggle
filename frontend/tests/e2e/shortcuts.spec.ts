@@ -3,11 +3,11 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/stack';
 import { findCardIdBySourceId, login } from './fixtures/login';
 import { ensureCardContentStub } from './fixtures/cardContent';
+import { menu, messagePage, panel, scrollMax, scrollPageToEnd, scrollTop, sheet } from './fixtures/page';
 
 /**
  * Seed `count` inbox cards in the "Nieuw" stage (no started_at/completed_at,
- * unviewed) so the Focus view's default-open "Nieuw" section actually
- * renders them, then resolve their DB ids so tests can address specific
+ * unviewed), then resolve their DB ids so tests can address specific
  * cards instead of relying on DOM order or on nothing else having seeded
  * data first. `tag` keeps source_ids unique per test/run.
  *
@@ -204,7 +204,7 @@ test('g-chords navigate between screens', async ({ page }) => {
 test('j and k walk the card list', async ({ page }) => {
   await login(page);
   const [firstId, secondId] = await seedNieuwCards(page, `jk-${test.info().workerIndex}`, 2);
-  await page.goto('/nog-te-doen');
+  await page.goto('/nog-te-doen/nieuw');
 
   const first = page.locator(`nldd-card[data-card-id="${firstId}"]`);
   const second = page.locator(`nldd-card[data-card-id="${secondId}"]`);
@@ -249,7 +249,7 @@ test('turning off letter shortcuts kills them but leaves arrow-key nav intact', 
   // Positive control: with shortcuts on, 'c' really does open the composer.
   // Without this, the later "'c' does nothing" assertion could pass for the
   // wrong reason (e.g. a broken selector) and nobody would notice.
-  await page.goto('/nog-te-doen');
+  await page.goto('/nog-te-doen/nieuw');
   await page.keyboard.press('c');
   const composer = page.locator('nldd-window');
   await expect(composer).toContainText('Nieuw bericht');
@@ -275,7 +275,7 @@ test('turning off letter shortcuts kills them but leaves arrow-key nav intact', 
     const settingsGet = page.waitForResponse(
       (r) => r.url().includes('/api/settings') && r.request().method() === 'GET' && r.ok(),
     );
-    await page.goto('/nog-te-doen');
+    await page.goto('/nog-te-doen/nieuw');
     await settingsGet;
 
     await page.keyboard.press('c');
@@ -283,7 +283,7 @@ test('turning off letter shortcuts kills them but leaves arrow-key nav intact', 
 
     await page.keyboard.press('g');
     await page.keyboard.press('l');
-    await expect(page).toHaveURL(/\/nog-te-doen$/);
+    await expect(page).toHaveURL(/\/nog-te-doen\/nieuw$/);
 
     const first = page.locator(`nldd-card[data-card-id="${firstId}"]`);
     const second = page.locator(`nldd-card[data-card-id="${secondId}"]`);
@@ -323,7 +323,7 @@ test('letter shortcuts that are off stay off across a reload, before the setting
       await route.continue();
     });
     await page.goto('/nog-te-doen');
-    await expect(page.getByRole('heading', { level: 1, name: 'Nog te doen' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Doe nu' })).toBeVisible();
     // The stored value, not only the composer: a window that opens late would pass a count of 0.
     expect(await page.evaluate(() => localStorage.getItem('waggle-shortcuts-enabled'))).toBe('0');
     await page.keyboard.press('c');
@@ -355,13 +355,12 @@ test('letter shortcuts wait for the settings in a browser that has no stored cho
       await route.continue();
     });
     await page.goto('/nog-te-doen');
-    await expect(page.getByRole('heading', { level: 1, name: 'Nog te doen' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Doe nu' })).toBeVisible();
 
     await page.keyboard.press('c');
     await expect(page.locator('nldd-window')).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Menu', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Sneltoetsen' }).click();
+    await menu(page).getByRole('button', { name: 'Sneltoetsen' }).click();
     const waiting = page.getByText('zodra je instellingen geladen zijn');
     await expect(waiting).toBeVisible();
 
@@ -399,15 +398,13 @@ test('Space scrolls the page instead of grabbing a card, even in a sortable sect
   await first.focus();
   await expect(first).toBeFocused();
   // Earlier specs on this worker can leave rows above "Doe nu", so the page may start scrolled.
-  const startY = await page.evaluate(() => window.scrollY);
-  expect(
-    await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight),
-  ).toBeGreaterThan(startY);
+  const startY = await scrollTop(page);
+  expect(await scrollMax(page)).toBeGreaterThan(startY);
 
   await page.keyboard.press('Space');
 
   // Space is the browser's own scroll key again - no grab mode intercepts it.
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(startY);
+  await expect.poll(() => scrollTop(page)).toBeGreaterThan(startY);
   const after = (await doeNuCardIds(page)).slice(0, seeded.length);
   expect(after).toEqual(before);
 });
@@ -613,7 +610,7 @@ test('v completes the focused card, then z undoes it within the notification win
   await page.keyboard.press('v');
   await completed;
 
-  // Completing removes it from "Doe nu" (it moves to the collapsed "Voltooid" section).
+  // Completing moves it from "Doe nu" to "Voltooid".
   await expect(doeNu.locator(`nldd-card[data-card-id="${cardId}"]`)).toHaveCount(0);
   await expect(nextCard).toBeFocused();
   await expect(undoButton(page)).toBeVisible();
@@ -633,62 +630,46 @@ test('v completes the focused card, then z undoes it within the notification win
   await expect(doeNu.locator(`nldd-card[data-card-id="${cardId}"]`)).toBeVisible();
 });
 
-test('d and l move the focused card between inbox sections, and z undoes each', async ({ page }) => {
+test('d and l move the focused card to another category, and z undoes each', async ({ page }) => {
   await login(page);
   const tag = `dl-${test.info().workerIndex}`;
   const [cardId] = await seedNieuwCards(page, tag, 1);
-  await page.goto('/nog-te-doen');
-
-  const nieuw = page.locator('section[aria-label="Nieuw"]');
-  const doeNu = page.locator('section[aria-label="Doe nu"]');
-  const card = nieuw.locator(`nldd-card[data-card-id="${cardId}"]`);
-  await expect(card).toBeVisible();
-  await card.focus();
-  await expect(card).toBeFocused();
-
-  // 'd': Nieuw -> Doe nu.
-  const movedToDoeNu = cardPatched(page, cardId);
-  await page.keyboard.press('d');
-  await movedToDoeNu;
-  await expect(nieuw.locator(`nldd-card[data-card-id="${cardId}"]`)).toHaveCount(0);
-  await expect(doeNu.locator(`nldd-card[data-card-id="${cardId}"]`)).toBeVisible();
-  await expect(undoButton(page)).toBeVisible();
-
-  const undoneFromDoeNu = cardPatched(page, cardId);
-  await undoButton(page).click();
-  await undoneFromDoeNu;
-  await expect(doeNu.locator(`nldd-card[data-card-id="${cardId}"]`)).toHaveCount(0);
-  await expect(nieuw.locator(`nldd-card[data-card-id="${cardId}"]`)).toBeVisible();
-
-  // 'l': Nieuw -> Backlog. Backlog is collapsed by default (see focus-view.spec.ts).
-  const backlogToggle = page.getByRole('button', { name: /^Backlog/ });
-  await backlogToggle.click();
-  await expect(backlogToggle).toHaveAttribute('aria-expanded', 'true');
-  const backlog = page.locator('section[aria-label="Backlog"]');
-
-  await card.focus();
-  await expect(card).toBeFocused();
-  const movedToBacklog = page.waitForResponse(
+  await page.goto('/nog-te-doen/nieuw');
+  const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);
+  const markedViewed = () => page.waitForResponse(
     (r) => r.url().includes(`/api/cards/${cardId}/mark-viewed`) && r.request().method() === 'POST' && r.ok(),
   );
-  await page.keyboard.press('l');
-  await movedToBacklog;
-  await expect(nieuw.locator(`nldd-card[data-card-id="${cardId}"]`)).toHaveCount(0);
-  await expect(backlog.locator(`nldd-card[data-card-id="${cardId}"]`)).toBeVisible();
-  await expect(undoButton(page)).toBeVisible();
 
-  const undoneFromBacklog = cardPatched(page, cardId);
-  await undoButton(page).click();
-  await undoneFromBacklog;
-  await expect(backlog.locator(`nldd-card[data-card-id="${cardId}"]`)).toHaveCount(0);
-  await expect(nieuw.locator(`nldd-card[data-card-id="${cardId}"]`)).toBeVisible();
+  for (const { key, name, slug, sent } of [
+    { key: 'd', name: 'Doe nu', slug: 'doe-nu', sent: () => cardPatched(page, cardId) },
+    { key: 'l', name: 'Backlog', slug: 'backlog', sent: markedViewed },
+  ]) {
+    await expect(card).toBeVisible();
+    await card.focus();
+    await expect(card).toBeFocused();
+    const moved = sent();
+    await page.keyboard.press(key);
+    await moved;
+    await expect(card).toHaveCount(0);
+
+    await panel(page, 'Categorieën').getByRole('link', { name }).click();
+    await expect(page).toHaveURL(new RegExp(`/nog-te-doen(/${slug})?$`));
+    await expect(card).toBeVisible();
+
+    const undone = cardPatched(page, cardId);
+    await undoButton(page).click();
+    await undone;
+    await expect(card).toHaveCount(0);
+    await page.goBack();
+  }
+  await expect(card).toBeVisible();
 });
 
 test('w moves the focused card to the reading list', async ({ page }) => {
   await login(page);
   const tag = `w-${test.info().workerIndex}`;
   const [cardId] = await seedNieuwCards(page, tag, 1);
-  await page.goto('/nog-te-doen');
+  await page.goto('/nog-te-doen/nieuw');
 
   const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);
   await expect(card).toBeVisible();
@@ -709,7 +690,7 @@ test('r opens the card ready to reply, with real keyboard focus in the editor', 
   await login(page);
   const tag = `r-${test.info().workerIndex}`;
   const [cardId] = await seedNieuwCards(page, tag, 1);
-  await page.goto('/nog-te-doen');
+  await page.goto('/nog-te-doen/nieuw');
 
   const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);
   await expect(card).toBeVisible();
@@ -718,52 +699,47 @@ test('r opens the card ready to reply, with real keyboard focus in the editor', 
 
   await page.keyboard.press('r');
 
-  const dialog = page.locator('nldd-window');
-  await expect(dialog).toBeVisible();
+  const opened = messagePage(page);
+  await expect(opened).toBeVisible();
 
   // Same locator convention as composer-link-formatting.spec.ts: the reply
-  // editor is the only non-blockquote contenteditable in the modal.
-  const replyEditor = dialog
+  // editor is the only non-blockquote contenteditable on the page.
+  const replyEditor = opened
     .locator('[contenteditable="true"]')
     .filter({ hasNot: page.locator('blockquote') })
     .last();
   await expect(replyEditor).toBeFocused();
 
-  // The valuable assertion: real DOM focus, not just "the modal opened" -
+  // The valuable assertion: real DOM focus, not just "the message opened" -
   // typing lands in the editor without an extra click.
   await page.keyboard.type('hallo');
   await expect(replyEditor).toContainText('hallo');
 
-  // Close via the button, not Escape: a focused contenteditable's keydown
-  // arrives with `defaultPrevented` already true (a browser default action,
-  // not app JS - reproduced with a plain click into the same editor, nothing
-  // to do with 'r'), so the native <dialog> cancel-on-Escape algorithm never
-  // sees an unprevented event and never fires. Pre-existing, unrelated to
-  // this fix; tracked separately rather than asserted here.
-  await dialog.getByRole('button', { name: 'Sluiten' }).click();
-  await expect(dialog).toHaveCount(0);
+  await page.getByRole('button', { name: 'Categorieën tonen' }).click();
+  await sheet(page).getByRole('link', { name: /^Nieuw/ }).click();
+  await expect(opened).toHaveCount(0);
 });
 
 // Pins the scope of the 'r' fix: the reply-focus request is one-shot and set
 // only by the 'r' handler (CardRow.vue's requestReplyFocus). Opening the same
-// card by click must leave nldd-window's own default focus (the dialog shell
-// itself) alone - a card opened just to read must not steal the arrow keys
-// and Escape semantics into a text field nobody asked to type in.
+// card by click must leave focus on the title of the page - a message opened
+// just to read must not steal the arrow keys and Escape into a text field
+// nobody asked to type in.
 test('opening a card by click does not steal focus into the reply editor', async ({ page }) => {
   await login(page);
   const tag = `openclick-${test.info().workerIndex}`;
   const [cardId] = await seedNieuwCards(page, tag, 1);
-  await page.goto('/nog-te-doen');
+  await page.goto('/nog-te-doen/nieuw');
 
   const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);
   await expect(card).toBeVisible();
   await card.click();
 
-  const dialog = page.locator('nldd-window');
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toBeFocused();
+  const opened = messagePage(page);
+  await expect(opened).toBeVisible();
+  await expect(opened.getByRole('heading', { level: 1 })).toBeFocused();
 
-  const replyEditor = dialog
+  const replyEditor = opened
     .locator('[contenteditable="true"]')
     .filter({ hasNot: page.locator('blockquote') })
     .last();
@@ -830,12 +806,7 @@ async function seedLastNieuwCards(page: Page, tag: string): Promise<[string, str
   return [firstId, secondId];
 }
 
-/** Locator for the open card modal, addressed the same way as the ? dialog. */
-function cardModal(page: Page) {
-  return page.locator('nldd-window');
-}
-
-test('j inside the open card steps to the next one without closing the modal', async ({ page }) => {
+test('j on an open message goes to the next one, and back still leads to the list', async ({ page }) => {
   await login(page);
   const tag = `open-jk-${test.info().workerIndex}`;
   const [, cardId] = await seedDoeNuCards(page, tag, 2);
@@ -845,50 +816,49 @@ test('j inside the open card steps to the next one without closing the modal', a
   await expect(top).toBeVisible();
   await top.click();
 
-  const dialog = cardModal(page);
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText(`shortcuts seed ${tag} 2`);
+  const opened = messagePage(page);
+  await expect(opened).toBeVisible();
+  await expect(opened).toContainText(`shortcuts seed ${tag} 2`);
 
   await page.keyboard.press('j');
 
-  // Same modal instance, not a close-then-reopen: exactly one nldd-window
-  // throughout, now showing the next card's content.
-  await expect(dialog).toHaveCount(1);
-  await expect(dialog).toContainText(`shortcuts seed ${tag} 1`);
-  await expect(dialog).not.toContainText(`shortcuts seed ${tag} 2`);
+  await expect(opened).toContainText(`shortcuts seed ${tag} 1`);
+  await expect(opened).not.toContainText(`shortcuts seed ${tag} 2`);
 
   await page.keyboard.press('k');
-  await expect(dialog).toContainText(`shortcuts seed ${tag} 2`);
+  await expect(opened).toContainText(`shortcuts seed ${tag} 2`);
+
+  await page.goBack();
+  await expect(opened).toHaveCount(0);
+  await expect(top).toBeFocused();
 });
 
 test('an opened card stays in Nieuw until a category is chosen', async ({ page }) => {
   await login(page);
   const tag = `open-nieuw-${test.info().workerIndex}`;
   const [cardId] = await seedNieuwCards(page, tag, 1);
-  await page.goto('/nog-te-doen');
+  await page.goto('/nog-te-doen/nieuw');
 
-  const inSection = (label: string) =>
-    page.locator(`section[aria-label="${label}"] nldd-card[data-card-id="${cardId}"]`);
-  await inSection('Nieuw').click();
-  const dialog = cardModal(page);
-  await expect(dialog).toBeVisible();
-  await expect(dialog.locator('nldd-toggle-button[text="Nieuw"]')).toHaveJSProperty('selected', true);
+  const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);
+  await card.click();
+  const opened = messagePage(page);
+  await expect(opened).toBeVisible();
+  await expect(opened.locator('nldd-toggle-button[text="Nieuw"]')).toHaveJSProperty('selected', true);
   await page.keyboard.press('Escape');
-  await expect(dialog).toHaveCount(0);
+  await expect(opened).toHaveCount(0);
 
   // From the server, so a write that the open caused would show.
   await page.reload();
-  await expect(inSection('Nieuw')).toBeVisible();
+  await expect(card).toBeVisible();
 
-  await inSection('Nieuw').click();
+  await card.click();
   const moved = cardPatched(page, cardId);
-  await dialog.locator('nldd-toggle-button[text="Backlog"]').click();
+  await opened.locator('nldd-toggle-button[text="Backlog"]').click();
   await moved;
   await page.keyboard.press('Escape');
-  await page.reload();
-  await page.getByRole('button', { name: /^Backlog/ }).click();
-  await expect(inSection('Backlog')).toBeVisible();
-  await expect(inSection('Nieuw')).toHaveCount(0);
+  await expect(card).toHaveCount(0);
+  await page.goto('/nog-te-doen/backlog');
+  await expect(card).toBeVisible();
 });
 
 test('v completes the open card and lands on the next one', async ({ page }) => {
@@ -903,78 +873,78 @@ test('v completes the open card and lands on the next one', async ({ page }) => 
   await expect(top).toBeVisible();
   await top.click();
 
-  const dialog = cardModal(page);
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText(`shortcuts seed ${tag} 2`);
+  const opened = messagePage(page);
+  await expect(opened).toBeVisible();
+  await expect(opened).toContainText(`shortcuts seed ${tag} 2`);
 
   const completed = cardPatched(page, cardId);
   await page.keyboard.press('v');
   await completed;
 
-  await expect(dialog).toHaveCount(1);
-  await expect(dialog).toContainText(`shortcuts seed ${tag} 1`);
+  await expect(opened).toHaveCount(1);
+  await expect(opened).toContainText(`shortcuts seed ${tag} 1`);
 });
 
 test('d acts on the open card and stays on it', async ({ page }) => {
   await login(page);
   const tag = `open-d-${test.info().workerIndex}`;
   const [firstId] = await seedNieuwCards(page, tag, 2);
-  await page.goto('/nog-te-doen');
+  await page.goto('/nog-te-doen/nieuw');
 
   const first = page.locator(`nldd-card[data-card-id="${firstId}"]`);
   await expect(first).toBeVisible();
   await first.click();
 
-  const dialog = cardModal(page);
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText(`shortcuts seed ${tag} 1`);
+  const opened = messagePage(page);
+  await expect(opened).toBeVisible();
+  await expect(opened).toContainText(`shortcuts seed ${tag} 1`);
 
   const moved = cardPatched(page, firstId);
   await page.keyboard.press('d');
   await moved;
 
   // Deliberate exception: even though a next card exists in the same
-  // section, 'd' does not advance - the modal keeps showing the same card.
-  await expect(dialog).toHaveCount(1);
-  await expect(dialog).toContainText(`shortcuts seed ${tag} 1`);
+  // section, 'd' does not advance - the page keeps showing the same message.
+  await expect(opened).toHaveCount(1);
+  await expect(opened).toContainText(`shortcuts seed ${tag} 1`);
 });
 
-test('an advancing action on the last card of a section closes the modal', async ({ page }) => {
+test('an advancing action on the last card of a section leads back to the list', async ({ page }) => {
   await login(page);
   const tag = `open-last-${test.info().workerIndex}`;
   const [, secondId] = await seedLastNieuwCards(page, tag);
-  await page.goto('/nog-te-doen');
+  await page.goto('/nog-te-doen/nieuw');
 
   const second = page.locator(`nldd-card[data-card-id="${secondId}"]`);
   await expect(second).toBeVisible();
   await second.click();
 
-  const dialog = cardModal(page);
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText(`shortcuts seed ${tag} 2`);
+  const opened = messagePage(page);
+  await expect(opened).toBeVisible();
+  await expect(opened).toContainText(`shortcuts seed ${tag} 2`);
 
   const moved = cardPatched(page, secondId);
   await page.keyboard.press('w');
   await moved;
 
-  await expect(dialog).toHaveCount(0);
+  await expect(opened).toHaveCount(0);
 });
 
 test('r focuses the reply editor from inside the already-open card', async ({ page }) => {
   await login(page);
   const tag = `open-r-${test.info().workerIndex}`;
   const [cardId] = await seedNieuwCards(page, tag, 1);
-  await page.goto('/nog-te-doen');
+  await page.goto('/nog-te-doen/nieuw');
 
   const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);
   await expect(card).toBeVisible();
   await card.click();
 
-  const dialog = cardModal(page);
-  await expect(dialog).toBeVisible();
+  const opened = messagePage(page);
+  await expect(opened).toBeVisible();
   // Clicking to open must not steal focus into the reply editor (covered
   // separately above) - confirm the starting point before pressing 'r'.
-  const replyEditor = dialog
+  const replyEditor = opened
     .locator('[contenteditable="true"]')
     .filter({ hasNot: page.locator('blockquote') })
     .last();
@@ -991,7 +961,7 @@ test('r focuses the reply editor from inside the already-open card', async ({ pa
 test('Enter and Space on a button in a card use that button, and do not open the card', async ({ page }) => {
   await login(page);
   const [cardId] = await seedNieuwCards(page, `enter-${test.info().workerIndex}`, 1);
-  await page.goto('/nog-te-doen');
+  await page.goto('/nog-te-doen/nieuw');
   const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);
   const trigger = card.getByRole('button', { name: 'Bubble up' });
 
@@ -1006,14 +976,14 @@ test('Enter and Space on a button in a card use that button, and do not open the
 
   await card.focus();
   await page.keyboard.press('Enter');
-  await expect(cardModal(page)).toBeVisible();
+  await expect(messagePage(page)).toBeVisible();
 });
 
 test('b opens the bubble popover with focus inside it', async ({ page }) => {
   await login(page);
   const tag = `b-${test.info().workerIndex}`;
   const [cardId] = await seedNieuwCards(page, tag, 1);
-  await page.goto('/nog-te-doen');
+  await page.goto('/nog-te-doen/nieuw');
 
   const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);
   await expect(card).toBeVisible();
@@ -1036,7 +1006,7 @@ test('the bubble popover is a bottom sheet on a phone and its rows answer to the
   await login(page);
   const tag = `b-phone-${test.info().workerIndex}`;
   const [cardId] = await seedNieuwCards(page, tag, 1);
-  await page.goto('/nog-te-doen');
+  await page.goto('/nog-te-doen/nieuw');
   const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);
   await expect(card).toBeVisible();
   await card.focus();
@@ -1069,8 +1039,8 @@ async function isFullyInViewport(page: Page, locator: ReturnType<Page['locator']
 }
 
 /**
- * Seeds a single "Nieuw" card with a caller-supplied message, so the modal
- * body has enough content to push CardActions (and its bubble-up trigger)
+ * Seeds a single "Nieuw" card with a caller-supplied message, so its page
+ * has enough content to push CardActions (and its bubble-up trigger)
  * below the fold - reproducing the reported bug without any manual scroll.
  */
 async function seedLongNieuwCard(page: Page, tag: string, message: string): Promise<string> {
@@ -1125,21 +1095,21 @@ async function seedLongNieuwCard(page: Page, tag: string, message: string): Prom
 // from the trigger's rect, so opening it there used to render it off-screen.
 test('b on a long open card scrolls the bubble popover into view', async ({ page }) => {
   await login(page);
-  const tag = `b-modal-scroll-${test.info().workerIndex}`;
+  const tag = `b-open-scroll-${test.info().workerIndex}`;
   const longMessage = Array.from(
     { length: 200 },
     (_, i) => `- Regel ${i + 1} met genoeg tekst om de kaart te laten scrollen.`,
   ).join('\n');
   const cardId = await seedLongNieuwCard(page, tag, longMessage);
-  await page.goto('/nog-te-doen');
+  await page.goto('/nog-te-doen/nieuw');
 
   const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);
   await expect(card).toBeVisible();
   await card.click();
 
-  const dialog = cardModal(page);
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText('Regel 1 met genoeg tekst');
+  const opened = messagePage(page);
+  await expect(opened).toBeVisible();
+  await expect(opened).toContainText('Regel 1 met genoeg tekst');
 
   const popover = page.getByRole('dialog', { name: 'Plannen', exact: true });
   await page.keyboard.press('b');
@@ -1156,14 +1126,14 @@ test('b on a list card scrolled out of view scrolls the bubble popover into view
   await login(page);
   const tag = `b-list-scroll-${test.info().workerIndex}`;
   const seeded = await seedNieuwCards(page, tag, 40);
-  await page.goto('/nog-te-doen');
+  await page.goto('/nog-te-doen/nieuw');
 
   const first = page.locator(`nldd-card[data-card-id="${seeded[0]}"]`);
   await expect(first).toBeVisible();
   await first.focus();
   await expect(first).toBeFocused();
 
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await scrollPageToEnd(page);
   await expect.poll(() => isFullyInViewport(page, first)).toBe(false);
   await expect(first).toBeFocused();
 
@@ -1192,12 +1162,10 @@ test('keys show in tooltips only: none in the menu or on the undo button', async
   await login(page);
   const [cardId] = await seedNieuwCards(page, `hint-rest-${test.info().workerIndex}`, 1);
   await page.goto('/leeslijst');
-  await page.getByRole('button', { name: 'Menu', exact: true }).click();
-  await expect(page.locator('nldd-menu-item[value="compose"]')).toBeVisible();
-  await expect(page.locator('nldd-menu-item[shortcut]')).toHaveCount(0);
-  await page.keyboard.press('Escape');
+  await expect(menu(page).getByTestId('menu-compose')).toBeVisible();
+  await expect(menu(page).locator('[shortcut]')).toHaveCount(0);
 
-  await page.goto('/nog-te-doen');
+  await page.goto('/nog-te-doen/nieuw');
   const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);
   await expect(card).toBeVisible();
   await waitForCardContent(page);
@@ -1222,13 +1190,13 @@ test('the open card\'s status buttons name the keys that act on it', async ({ pa
   await expect(card).toBeVisible();
   await waitForCardContent(page);
   await card.click();
-  const dialog = cardModal(page);
-  await expect(dialog).toContainText(`shortcuts seed ${tag} 2`);
+  const opened = messagePage(page);
+  await expect(opened).toContainText(`shortcuts seed ${tag} 2`);
 
   // Modifier combos belong to the composer, covered by the toolbar test. The
   // locator pierces shadow roots, and an NLDD control keeps a tooltip of its own
   // in there: only the hints we set on light-DOM elements count.
-  const hints = await dialog.locator('[shortcut]').evaluateAll(
+  const hints = await opened.locator('[shortcut]').evaluateAll(
     (els) => els
       .filter((el) => el.getRootNode() === document)
       .map((el) => el.getAttribute('shortcut')!)
@@ -1236,7 +1204,7 @@ test('the open card\'s status buttons name the keys that act on it', async ({ pa
   );
   expect(hints.sort()).toEqual(['B', 'D', 'L', 'V', 'W']);
 
-  const backlogHint = await dialog
+  const backlogHint = await opened
     .locator('nldd-toggle-button[text="Backlog"]')
     .getAttribute('shortcut');
   const toBacklog = cardPatched(page, cardId);
@@ -1254,15 +1222,15 @@ async function openCardEditor(page: Page, tag: string) {
   await expect(card).toBeVisible();
   await waitForCardContent(page);
   await card.click();
-  const dialog = cardModal(page);
-  await dialog.locator('.cm-content').click();
-  return dialog;
+  const opened = messagePage(page);
+  await opened.locator('.cm-content').click();
+  return opened;
 }
 
 for (const key of ['bold', 'italic', 'code']) {
   test(`the ${key} toolbar button names the key the editor binds`, async ({ page }) => {
-    const dialog = await openCardEditor(page, `hint-${key}`);
-    const button = dialog.locator(`[data-testid="fmt-${key}"]`);
+    const opened = await openCardEditor(page, `hint-${key}`);
+    const button = opened.locator(`[data-testid="fmt-${key}"]`);
     const hint = await button.getAttribute('shortcut');
     await page.keyboard.type('woord');
     await page.keyboard.press('Shift+Home');
@@ -1275,7 +1243,7 @@ for (const key of ['bold', 'italic', 'code']) {
 }
 
 test('the link toolbar button names the key that opens the link bar', async ({ page }) => {
-  const dialog = await openCardEditor(page, 'hint-link');
-  await pressHint(page, await dialog.locator('[data-testid="fmt-link"]').getAttribute('shortcut'));
-  await expect(dialog.locator('[data-testid="linkbar-apply"]')).toBeVisible();
+  const opened = await openCardEditor(page, 'hint-link');
+  await pressHint(page, await opened.locator('[data-testid="fmt-link"]').getAttribute('shortcut'));
+  await expect(opened.locator('[data-testid="linkbar-apply"]')).toBeVisible();
 });
