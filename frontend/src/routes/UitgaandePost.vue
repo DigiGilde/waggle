@@ -5,18 +5,18 @@ import { useRoute, useRouter } from 'vue-router';
 import { useCards, useReadingList } from '../api/hooks';
 import { useCardsContent } from '../api/cardContent';
 import { useCancelScheduled, useOutbox, useSendNow } from '../api/outgoingPosts';
-import { selectProblemPosts } from '../components/cards/cardListConfig';
 import CardPage from '../components/cards/CardPage.vue';
 import type { CategoryRow } from '../components/cards/CategoriesPanel.vue';
 import CategoryPanes from '../components/cards/CategoryPanes.vue';
 import OverzichtShell from '../components/overzicht/OverzichtShell.vue';
 import QueuedRow from '../components/scheduling/QueuedRow.vue';
+import { useOpenedAt } from '../composables/useOpenedAt';
 import { useOpenStoppedPost } from '../composables/useOpenStoppedPost';
 import { useDismissStoppedPost } from '../composables/useDismissStoppedPost';
 import { useResendPost } from '../composables/useResendPost';
 import { OUTBOX_SECTION_ICON } from '../lib/cardIcons';
 import { messageRoute, openMessageId } from '../lib/messageRoute';
-import { outboxRoute, type OutboxCategory } from '../lib/outboxRoute';
+import { outboxCategory, outboxRoute, type OutboxCategory } from '../lib/outboxRoute';
 import type { Card, ScheduledPost } from '../types/api';
 
 // Async: it carries the editor.
@@ -65,14 +65,12 @@ function newestFirst(a: ScheduledPost, b: ScheduledPost): number {
 }
 
 const posts = computed<Record<OutboxCategory, ScheduledPost[]>>(() => {
-  const items = outbox.data.value?.items ?? [];
-  const wacht = items.filter((p) => p.state === 'scheduled' || p.state === 'sending');
-  const mislukt = selectProblemPosts(items, 'all', new Map());
-  const elsewhere = new Set([...wacht, ...mislukt]);
+  const inCategory = (key: OutboxCategory) =>
+    (outbox.data.value?.items ?? []).filter((p) => outboxCategory(p) === key);
   return {
-    mislukt: mislukt.sort(newestFirst),
-    wacht,
-    verzonden: items.filter((p) => !elsewhere.has(p)).sort(newestFirst),
+    mislukt: inCategory('mislukt').sort(newestFirst),
+    wacht: inCategory('wacht'),
+    verzonden: inCategory('verzonden').sort(newestFirst),
   };
 });
 
@@ -80,6 +78,9 @@ const route = useRoute();
 const router = useRouter();
 const category = computed(() => CATEGORIES.find((c) => c.key === route.params.category) ?? CATEGORIES[1]!);
 const openId = computed(() => openMessageId(route));
+/** The post the page was opened at. */
+const openedAtId = computed(() => route.query.bericht);
+const openedAt = useOpenedAt();
 
 const categories = computed<CategoryRow[]>(() => CATEGORIES.map((c) => ({
   key: c.key,
@@ -122,22 +123,30 @@ watch(() => route.fullPath, () => { editing.value = null; });
       :empty-icon="OUTBOX_SECTION_ICON[category.key]"
       :empty-text="category.emptyText"
     >
-      <QueuedRow
+      <!-- Not on the card: a tabindex there keeps Tab from the buttons in it. -->
+      <div
         v-for="post in posts[category.key]"
         :key="post.id"
-        :post="post"
-        :card="post.card_id ? cardsById.get(post.card_id) ?? null : null"
-        :card-content="post.card_id ? cardContent.content(post.card_id) : null"
-        :state-tag="post.state === 'cancelled'"
-        :opening="isOpening(post.id)"
-        @cancel="cancel.mutate(post.id)"
-        @send-now="sendNow.mutate(post.id)"
-        @edit="editing = post"
-        @open-card="post.card_id && openCard(post.card_id)"
-        @open="openStopped(post)"
-        @resend="resend(post)"
-        @dismiss="dismiss(post)"
-      />
+        :ref="post.id === openedAtId ? openedAt : undefined"
+        :tabindex="post.id === openedAtId ? -1 : undefined"
+        :aria-current="post.id === openedAtId ? 'true' : undefined"
+      >
+        <QueuedRow
+          :post="post"
+          :card="post.card_id ? cardsById.get(post.card_id) ?? null : null"
+          :card-content="post.card_id ? cardContent.content(post.card_id) : null"
+          :state-tag="post.state === 'cancelled'"
+          :opening="isOpening(post.id)"
+          :highlighted="post.id === openedAtId"
+          @cancel="cancel.mutate(post.id)"
+          @send-now="sendNow.mutate(post.id)"
+          @edit="editing = post"
+          @open-card="post.card_id && openCard(post.card_id)"
+          @open="openStopped(post)"
+          @resend="resend(post)"
+          @dismiss="dismiss(post)"
+        />
+      </div>
     </OverzichtShell>
     <ScheduledPostEditDialog
       v-if="editing"

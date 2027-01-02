@@ -1,6 +1,14 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { centerInScrollport, holdPosition, mainScroller, pageScroller, pageView, scrollParent } from './scrollport';
+import {
+  centerInScrollport,
+  holdPosition,
+  mainScroller,
+  pageScroller,
+  pageView,
+  placeWhileGrowing,
+  scrollParent,
+} from './scrollport';
 
 /** happy-dom has no layout, so scrollHeight/clientHeight are defined by hand. */
 function box(
@@ -235,5 +243,53 @@ describe('pageView', () => {
     const el = document.createElement('p');
     page.append(el);
     expect(pageView(el).bottom).toBe(1600);
+  });
+});
+
+describe('placeWhileGrowing', () => {
+  let resize = () => {};
+  const disconnect = vi.fn();
+  beforeEach(() => {
+    disconnect.mockClear();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          resize = callback;
+        }
+        observe() {}
+        disconnect = disconnect;
+      },
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('places again on every growth, until told to stop', () => {
+    const place = vi.fn();
+    const stop = placeWhileGrowing(document.body, place);
+    resize();
+    resize();
+    expect(place).toHaveBeenCalledTimes(2);
+
+    stop();
+    expect(disconnect).toHaveBeenCalledOnce();
+  });
+
+  it('does not take being told to stop for a move of the reader', () => {
+    const onMove = vi.fn();
+    placeWhileGrowing(document.body, vi.fn(), onMove)();
+    document.body.dispatchEvent(new Event('wheel', { bubbles: true }));
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it.each(['wheel', 'touchmove', 'pointerdown', 'keydown', 'click'])('leaves the place to the reader after a %s', (type) => {
+    const onMove = vi.fn();
+    placeWhileGrowing(document.body, vi.fn(), onMove);
+    expect(disconnect).not.toHaveBeenCalled();
+
+    document.body.dispatchEvent(new Event(type, { bubbles: true }));
+    document.body.dispatchEvent(new Event(type, { bubbles: true }));
+    expect(disconnect).toHaveBeenCalledOnce();
+    expect(onMove).toHaveBeenCalledOnce();
   });
 });

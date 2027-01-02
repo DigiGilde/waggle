@@ -421,6 +421,13 @@ describe('QueuedRow new-message rows', () => {
     expect(tinted('scheduled')).toBe('base');
   });
 
+  it('gives the row the page was opened at a surface of its own', () => {
+    const wrapper = mount(QueuedRow, {
+      props: { post: makePost({ state: 'failed' }), card: null, highlighted: true },
+    });
+    expect(wrapper.find('nldd-card').attributes('background')).toBe('accent-tinted');
+  });
+
   it('labels a DM target with the stored display name', () => {
     const wrapper = mount(QueuedRow, {
       props: {

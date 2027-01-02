@@ -125,6 +125,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/', name: 'postvak', component: () => import('./routes/Postvak.vue'), meta: { requiresAuth: true, title: 'Postvak' } },
   { path: '/meelezen', name: 'meelezen', component: () => import('./routes/Meelezen.vue'), meta: { requiresAuth: true, title: 'Meelezen' } },
   { path: '/zoeken', name: 'search', component: () => import('./routes/Zoeken.vue'), meta: { requiresAuth: true, title: 'Zoeken' } },
+  { path: '/zoeken/:cardId', name: 'search-message', component: () => import('./routes/Bericht.vue'), meta: { requiresAuth: true, title: 'Bericht - Zoeken', parent: 'search' } },
   { path: '/kanalen', name: 'channels', component: () => import('./routes/Kanalen.vue'), meta: { requiresAuth: true, title: 'Kanalen' } },
   // Static titles: the name of a team, channel or person stays out of the browser history.
   { path: '/kanalen/:accountId/team/:team', name: 'channel-team', component: () => import('./routes/Kanalen.vue'), meta: { requiresAuth: true, title: 'Kanalen' } },

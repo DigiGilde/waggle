@@ -21,5 +21,6 @@ const parent = computed(() => {
     :key="cardId"
     :card-id="cardId"
     :parent="parent"
+    :open-at-notes="pageOf(route) === 'search'"
   />
 </template>

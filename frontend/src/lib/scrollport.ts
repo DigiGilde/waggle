@@ -76,3 +76,34 @@ export function holdPosition(find: () => Element | null): () => void {
   };
   return () => restore(HOLD_FRAMES);
 }
+
+// `click` too: assistive technology can send one without a pointer or a key.
+const READER_MOVES = ['wheel', 'touchmove', 'pointerdown', 'keydown', 'click'] as const;
+
+/**
+ * Run `place` every time `content` changes height, for something opened at a
+ * spot while what stands above it is still loading. Ends at the reader's first
+ * move, which calls `onMove`, or when the returned function runs. An observer
+ * also reports the size it starts with, so `place` runs once after the router
+ * has scrolled a new page to its top.
+ */
+export function placeWhileGrowing(
+  content: Element,
+  place: () => void,
+  onMove: () => void = () => {},
+): () => void {
+  const observer = new ResizeObserver(place);
+  const stop = (): void => {
+    observer.disconnect();
+    for (const type of READER_MOVES) document.removeEventListener(type, moved, true);
+  };
+  const moved = (): void => {
+    stop();
+    onMove();
+  };
+  for (const type of READER_MOVES) {
+    document.addEventListener(type, moved, { capture: true, passive: true });
+  }
+  observer.observe(content);
+  return stop;
+}

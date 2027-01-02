@@ -51,6 +51,8 @@ export interface QueuedRowProps {
   stateTag?: boolean;
   /** A "Bewerken" of this stopped row is under way. */
   opening?: boolean;
+  /** The row the page was opened at. */
+  highlighted?: boolean;
 }
 
 const STATE_COLOR: Record<ScheduledPostState, 'neutral' | 'success' | 'warning' | 'critical'> = {
@@ -152,7 +154,7 @@ function onCardClick(e: MouseEvent) {
   <nldd-card
     :data-state="post.state"
     :data-row-id="hasCard ? post.id : undefined"
-    :background="canRetry ? 'tinted' : 'base'"
+    :background="highlighted ? 'accent-tinted' : canRetry ? 'tinted' : 'base'"
     :button="hasCard || undefined"
     :accessible-label="hasCard ? openLabel : undefined"
     @click="onCardClick"

@@ -8,12 +8,14 @@ import { isRateLimited, isTokenExpired } from '../api/unread';
 import ImageLightbox from '../components/cards/ImageLightbox.vue';
 import PageShell from '../components/PageShell.vue';
 import NameMatches from '../components/search/NameMatches.vue';
+import OwnMatches from '../components/search/OwnMatches.vue';
 import SearchFiltersSheet from '../components/search/SearchFilters.vue';
 import SearchHit from '../components/search/SearchHit.vue';
 import { useImageLightbox } from '../composables/useImageLightbox';
 import { postPermalink } from '../lib/mmLinks';
 import {
   filterTokens,
+  isNarrowed,
   sameFilters,
   withDays,
   withoutToken,
@@ -53,6 +55,7 @@ const {
 
 const searchField = useTemplateRef<HTMLElement>('searchField');
 const nameMatches = useTemplateRef<InstanceType<typeof NameMatches>>('nameMatches');
+const ownMatches = useTemplateRef<InstanceType<typeof OwnMatches>>('ownMatches');
 const filtersButton = useTemplateRef<HTMLElement>('filtersButton');
 const retryButton = useTemplateRef<HTMLElement>('retryButton');
 const olderButton = useTemplateRef<HTMLElement>('olderButton');
@@ -184,7 +187,7 @@ function isPlainKey(e: KeyboardEvent): boolean {
 
 function onSearchKeydown(e: KeyboardEvent): void {
   if (e.key !== 'ArrowDown' || !isPlainKey(e)) return;
-  if (nameMatches.value?.focusFirst()) {
+  if (nameMatches.value?.focusFirst() || ownMatches.value?.focusFirst()) {
     e.preventDefault();
     return;
   }
@@ -473,6 +476,14 @@ onMounted(() => {
         :show-server="multiServer"
       />
 
+      <!-- Waggle's own content has no person, channel or period to filter on. -->
+      <OwnMatches
+        ref="ownMatches"
+        :query="isNarrowed(filters) ? '' : terms"
+        :targets="targets.items"
+        @focus-lost="searchField?.focus()"
+      />
+
       <nldd-rich-text
         v-if="!hasSearched"
         data-testid="search-hint"
@@ -480,7 +491,7 @@ onMounted(() => {
         <p>
           {{ tokens.length > 0
             ? 'Je zoekt binnen de filters hierboven.'
-            : 'Je zoekt in alle kanalen en gesprekken waar je lid van bent.' }}
+            : 'Je zoekt in alle kanalen en gesprekken waar je lid van bent. Je notities, concepten en niet verzonden berichten in Waggle doen ook mee.' }}
           Mattermost zoekt op hele woorden. Zo zoek je preciezer:
         </p>
         <ul>
