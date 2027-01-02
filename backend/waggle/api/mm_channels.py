@@ -1,8 +1,9 @@
-"""The channel page: the messages of one channel or conversation, by page.
+"""The channel pages: the messages of one channel or conversation, by page, and
+the caller's own sidebar arrangement for the overview.
 
 Read-only, and nothing here moves a read cursor: opening a channel in Waggle
-leaves it exactly as unread as it was. Account-scoped like the Postvak, and the
-channel id is checked against the caller's own memberships before any other
+leaves it exactly as unread as it was. Account-scoped like the Postvak, and a
+requested channel id is checked against the caller's own memberships before any other
 lookup names it.
 """
 
@@ -21,10 +22,13 @@ from ..coercion import as_str
 from ..config import Settings
 from ..integrations import MattermostTokenInvalidError
 from ..integrations.mattermost import MattermostClient, MMChannelBrief
+from ..mm_errors import RECONNECT_REQUIRED_DETAIL
 from ..mm_ids import MM_ID_PATTERN
 from ..models import User
 from ..models.outgoing_post import ChannelType
 from ..schemas.mm_channel import ChannelPostsResponse
+from ..schemas.mm_sidebar import Sidebar
+from ..services import mm_targets_service
 from ..services.unread_service import resolve_crt_enabled
 from .auth import limiter
 from .deps import db_session, get_mm_client_for_card, require_user, settings_dep
@@ -35,6 +39,46 @@ from .rate_limits import RATE_LIMITED
 
 router = APIRouter(prefix="/mm", tags=["mattermost"])
 log = structlog.get_logger(__name__)
+
+
+@router.get("/sidebar", response_model=Sidebar, responses=RATE_LIMITED)
+@limiter.limit("60/minute")
+async def mm_sidebar(
+    request: Request,
+    account_id: uuid.UUID,
+    session: Annotated[AsyncSession, Depends(db_session)],
+    user: Annotated[User, Depends(require_user)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+) -> Sidebar:
+    """How you arranged your teams and channels in Mattermost on one linked server.
+
+    `team_order` is the order you dragged your teams into: empty when you never
+    did, and it can name teams you have left or miss teams you joined later.
+    `teams` holds every team you are in, each with its sidebar categories in your
+    own order. Direct messages are left out as a category. The favorites of a
+    team can hold direct and group conversations too.
+
+    `sorting` says how to order the channels of a category: `alpha` puts muted
+    channels last and then goes by name, `recent` puts the newest post first and
+    `manual` follows `channel_ids`. The channels themselves come from
+    `GET /api/mm/targets`, so an id that is not in there can be skipped.
+
+    Cached per account for five minutes. Nothing here moves a read cursor. 401
+    when the linked token no longer works, 404 when the account is not yours, 502
+    when Mattermost cannot be reached.
+
+    Rate limit: 60/minute."""
+    # Owner check first, so a cache hit never bypasses authorization.
+    client = await get_mm_client_for_card(session, settings, user.id, account_id)
+    try:
+        return await mm_targets_service.get_sidebar(client, user.id, account_id)
+    except MattermostTokenInvalidError:
+        raise HTTPException(status_code=401, detail=RECONNECT_REQUIRED_DETAIL) from None
+    # Not map_mm_errors: it passes a 404 on, which here means "not your account".
+    except Exception as e:  # noqa: BLE001 - sanitize upstream error
+        raise HTTPException(
+            status_code=502, detail=f"Mattermost gaf een fout terug ({type(e).__name__})."
+        ) from None
 
 
 def _channel_type(raw: str) -> ChannelType:

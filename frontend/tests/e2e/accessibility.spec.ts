@@ -117,7 +117,7 @@ async function stubTargets(page: Page, servers = ['Rijksoverheid']): Promise<voi
   }));
   // No logo: the team's avatar shows its initials.
   await page.route('**/api/mm/team-image/**', (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
-  const base = { team_id: null, team_display_name: null, avatar_version: 0, last_post_at: 0, last_viewed_at: 0 };
+  const base = { team_id: null, team_display_name: null, avatar_version: 0, last_post_at: 0, last_viewed_at: 0, muted: false };
   await page.route('**/api/mm/targets**', (route) => route.fulfill({
     json: {
       items: [
@@ -260,6 +260,27 @@ test('/kanalen with two servers and an open team is clean on axe-core\'s full ru
   await page.getByRole('button', { name: 'Meer tabs' }).click();
   await page.getByRole('menuitem', { name: 'Gemeente', exact: true }).click();
   await expect(page.getByRole('tabpanel', { name: 'Gemeente' })).toBeVisible();
+  expect(await axeViolations(page)).toEqual([]);
+});
+
+test('/kanalen with sections in a team is clean on axe-core\'s full ruleset', async ({ page }) => {
+  await login(page);
+  await page.addInitScript({ path: 'node_modules/axe-core/axe.min.js' });
+  await stubTargets(page);
+  const category = { display_name: '', sorting: 'alpha', collapsed: false };
+  await page.route('**/api/mm/sidebar?*', (route) => route.fulfill({
+    json: {
+      team_order: [],
+      teams: [{
+        team_id: 't1',
+        categories: [{ ...category, id: 'fav', kind: 'favorites', channel_ids: ['dm-1'] }],
+      }],
+    },
+  }));
+
+  await page.goto('/kanalen/a1/team/dm');
+  await expect(page.getByRole('button', { name: 'Overige gesprekken' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Noor Bakker/ })).toBeVisible();
   expect(await axeViolations(page)).toEqual([]);
 });
 

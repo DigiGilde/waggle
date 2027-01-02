@@ -4,6 +4,7 @@ import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 
 import type { AccountTarget, AllTargetsState } from '../../api/mmCompose';
 import { rowKey, type PostvakRowData } from '../../api/unread';
+import type { Sidebar, SidebarCategory } from '../../types/api';
 
 export function target(channelId: string, overrides: Partial<AccountTarget> = {}): AccountTarget {
   return {
@@ -16,6 +17,7 @@ export function target(channelId: string, overrides: Partial<AccountTarget> = {}
     avatar_version: 0,
     last_post_at: 0,
     last_viewed_at: 0,
+    muted: false,
     accountId: 'a1',
     accountLabel: 'Rijksoverheid',
     ...overrides,
@@ -76,6 +78,26 @@ export function targetsState(state: Partial<AllTargetsState> = {}): AllTargetsSt
     refetch: () => {},
     ...state,
   };
+}
+
+/** A category of the reader's own sidebar in Mattermost. */
+export function category(
+  kind: SidebarCategory['kind'], channelIds: string[], overrides: Partial<SidebarCategory> = {},
+): SidebarCategory {
+  return {
+    id: `cat-${kind}`,
+    kind,
+    display_name: kind,
+    sorting: 'manual',
+    collapsed: false,
+    channel_ids: channelIds,
+    ...overrides,
+  };
+}
+
+/** The arrangement of server a1, with these categories in team t1. */
+export function arranged(categories: SidebarCategory[], teamOrder: string[] = []): { a1: Sidebar } {
+  return { a1: { team_order: teamOrder, teams: [{ team_id: 't1', categories }] } };
 }
 
 /** The addresses of main.ts that the panels lead to. */

@@ -4,12 +4,16 @@ invalidate, and the people fan-out (team validation, dedupe, cap)."""
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from cachetools import TTLCache
 
 from waggle.integrations.mattermost import (
     MMChannel,
     MMChannelBrief,
+    MMChannelMembership,
+    MMSidebarCategory,
     MMTeam,
     MMUser,
     MMUserAutocomplete,
@@ -35,19 +39,25 @@ class _FakeClient:
         teams=None,
         channels=None,
         members=None,
+        muted=(),
         users=None,
         people=None,
         members_of=None,
         user_shorts=None,
+        categories=None,
+        team_order=None,
     ):
         self.me = me
         self.teams = teams or []
         self.channels = channels or []
         self.members = members or {}
+        self.muted = set(muted)
         self.users = users or {}
         self.people = people or {}
         self.members_of = members_of or {}  # team_id -> set of member user ids
         self.user_shorts = user_shorts or {}
+        self.categories = categories or {}  # team_id -> list of MMSidebarCategory
+        self.team_order = team_order or []
         self.calls: dict[str, int] = {}
 
     def _tick(self, name: str) -> None:
@@ -78,16 +88,33 @@ class _FakeClient:
         return self.teams
 
     async def list_sidebar_categories(self, user_id, team_id):
+        assert user_id == self.me
         self._tick("list_sidebar_categories")
-        return []
+        return self.categories.get(team_id, [])
+
+    async def get_team_order(self, user_id):
+        assert user_id == self.me
+        self._tick("get_team_order")
+        return self.team_order
 
     async def list_my_channels(self):
         self._tick("list_my_channels")
         return self.channels
 
-    async def list_my_channel_members(self):
-        self._tick("list_my_channel_members")
-        return self.members
+    async def list_my_channel_memberships(self):
+        self._tick("list_my_channel_memberships")
+        return [
+            MMChannelMembership(
+                channel_id=cid,
+                msg_count=0,
+                msg_count_root=0,
+                mention_count=0,
+                mention_count_root=0,
+                last_viewed_at_ms=viewed,
+                muted=cid in self.muted,
+            )
+            for cid, viewed in self.members.items()
+        ]
 
     async def get_users_by_ids(self, ids):
         self._tick("get_users_by_ids")
@@ -152,6 +179,30 @@ async def test_get_targets_composes_channels_conversations_and_orders() -> None:
     assert (c2.kind, c2.team_display_name) == ("channel", "Dev Team")
     g1 = next(t for t in targets if t.channel_id == "g1")
     assert (g1.team_display_name, g1.display_name) == (None, "Group Chat")
+
+
+@pytest.mark.asyncio
+async def test_get_targets_says_which_channels_and_conversations_are_muted() -> None:
+    client = _FakeClient(
+        me="me",
+        channels=[
+            _chan("c1", "O", display="Loud"),
+            _chan("c2", "P", display="Quiet"),
+            _chan("d1", "D", name="me__u9"),
+            _chan("g1", "G", display="Group"),
+            _chan("c3", "O", display="No membership row"),
+        ],
+        members={"c1": 1, "c2": 1, "d1": 1, "g1": 1},
+        muted={"c2", "d1", "g1"},
+    )
+    targets = await svc.get_targets(client, "me", "acc-1", refresh=False)
+    assert {t.channel_id: t.muted for t in targets} == {
+        "c1": False,
+        "c2": True,
+        "d1": True,
+        "g1": True,
+        "c3": False,
+    }
 
 
 @pytest.mark.asyncio
@@ -259,6 +310,126 @@ async def test_invalidate_drops_user_cache_only() -> None:
     assert ("u-a", "acc-1") not in svc._last_refresh
     # Other user's cache is untouched.
     assert ("u-b", "acc-1") in svc._cache
+
+
+# --- the sidebar arrangement --------------------------------------------------
+
+
+def _category(cid, ctype, team, *, name="", sorting="", collapsed=False, channels=()):
+    return MMSidebarCategory(
+        id=cid,
+        type=ctype,
+        display_name=name,
+        muted=False,
+        channel_ids=tuple(channels),
+        team_id=team,
+        sorting=sorting,
+        collapsed=collapsed,
+    )
+
+
+def _arranged_client() -> _FakeClient:
+    return _FakeClient(
+        teams=[
+            MMTeam(id="t1", name="a", display_name="A"),
+            MMTeam(id="t2", name="b", display_name="B"),
+            MMTeam(id="t3", name="c", display_name="C"),
+        ],
+        categories={
+            "t1": [
+                _category("cust", "custom", "t1", name="Werk", sorting="manual", channels="ba"),
+                _category("fav", "favorites", "t1", sorting="recent", collapsed=True),
+                _category("dms", "direct_messages", "t1", channels=["dm"]),
+                _category("chan", "channels", "t1", sorting="alpha"),
+            ],
+            "t2": [
+                _category("mng", "managed", "t2", name="Beheerd"),
+                _category("odd", "", "t2", sorting="sideways"),
+            ],
+        },
+        team_order=["t2", "gone", "t1"],
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_sidebar_groups_the_categories_per_team() -> None:
+    # Asked as the Mattermost user, who is not the Waggle user.
+    sidebar = await svc.get_sidebar(_arranged_client(), "waggle-user", "acc-1")
+
+    assert sidebar.team_order == ["t2", "gone", "t1"]
+    assert [t.team_id for t in sidebar.teams] == ["t1", "t2", "t3"]
+    first, second, third = sidebar.teams
+    assert [(c.id, c.kind, c.sorting, c.collapsed) for c in first.categories] == [
+        ("cust", "custom", "manual", False),
+        ("fav", "favorites", "recent", True),
+        ("chan", "channels", "alpha", False),
+    ]
+    assert first.categories[0].display_name == "Werk"
+    assert first.categories[0].channel_ids == ["b", "a"]
+    assert [(c.id, c.kind, c.display_name, c.sorting) for c in second.categories] == [
+        ("mng", "custom", "Beheerd", "alpha"),
+        ("odd", "custom", "", "alpha"),
+    ]
+    assert third.categories == []
+
+
+@pytest.mark.asyncio
+async def test_get_sidebar_twice_costs_no_mattermost_request() -> None:
+    client = _arranged_client()
+    client.team_order = []  # an order never set is an answer too
+    first = await svc.get_sidebar(client, "waggle-user", "acc-1")
+    before = dict(client.calls)
+    assert before == {
+        "verify_token": 1,
+        "list_my_teams": 1,
+        "list_sidebar_categories": 3,
+        "get_team_order": 1,
+    }
+    assert await svc.get_sidebar(client, "waggle-user", "acc-1") == first
+    assert client.calls == before
+
+
+@pytest.mark.asyncio
+async def test_get_sidebar_after_the_postvak_costs_one_request() -> None:
+    client = _arranged_client()
+    await svc.get_postvak_context(client, "me", "acc-1", my_id="me")
+    assert "get_team_order" not in client.calls
+    before = dict(client.calls)
+
+    await svc.get_sidebar(client, "me", "acc-1")
+    assert client.calls == {**before, "get_team_order": 1}
+
+
+@pytest.mark.asyncio
+async def test_get_sidebar_fetches_both_halves_at_the_same_time() -> None:
+    client = _arranged_client()
+    order_started, teams_started = asyncio.Event(), asyncio.Event()
+
+    async def get_team_order(user_id):
+        order_started.set()
+        await teams_started.wait()
+        return []
+
+    async def list_my_teams():
+        teams_started.set()
+        await order_started.wait()
+        return client.teams
+
+    client.get_team_order = get_team_order
+    client.list_my_teams = list_my_teams
+    async with asyncio.timeout(5):
+        await svc.get_sidebar(client, "me", "acc-1")
+
+
+@pytest.mark.asyncio
+async def test_invalidate_drops_the_team_order() -> None:
+    client = _arranged_client()
+    await svc.get_sidebar(client, "me", "acc-1")
+    svc.invalidate("me")
+
+    client.team_order = ["t1"]
+    assert (await svc.get_sidebar(client, "me", "acc-1")).team_order == ["t1"]
+    assert client.calls["get_team_order"] == 2
 
 
 # --- people fan-out ---------------------------------------------------------

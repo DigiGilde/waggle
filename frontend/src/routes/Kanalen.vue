@@ -22,18 +22,12 @@ import { menuBesidePage, widthBesideMenu } from '../stores/menuPanel';
 import { useSearchOverlay } from '../stores/searchOverlay';
 
 const router = useRouter();
-const { targets, unread, picked, accountId, channelId, groups, openChannel, openGroup, groupState } = useChannelGroups();
+const { targets, unread, picked, accountId, channelId, groups, arranging, openChannel, openGroup, groupState } = useChannelGroups();
 
 const query = ref('');
 const matchLimit = ref(PAGE_SIZE);
-/** How far each team's list was opened. */
+/** How far the list of each team or section was opened. */
 const channelLimits = ref<Record<string, number>>({});
-const channelLimit = computed({
-  get: () => channelLimits.value[openGroup.value?.key ?? ''] ?? PAGE_SIZE,
-  set: (limit) => {
-    if (openGroup.value) channelLimits.value[openGroup.value.key] = limit;
-  },
-});
 
 const splitView = useTemplateRef<HTMLElement>('splitView');
 const width = useWidth(splitView, widthBesideMenu());
@@ -99,6 +93,7 @@ watch(
       v-model:limit="matchLimit"
       :targets="targets"
       :groups="groups"
+      :arranging="arranging"
       :unread="unread"
       :open-group="openGroup"
       :open-channel="openChannel"
@@ -109,7 +104,7 @@ watch(
     />
     <ChannelsPanel
       v-if="panes.shown.includes('channels')"
-      v-model:limit="channelLimit"
+      v-model:limits="channelLimits"
       :group="openGroup"
       :state="groupState"
       :unread="unread"

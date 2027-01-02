@@ -2,7 +2,7 @@
 
 Endpoints based on the Mattermost v4 REST API:
 - GET /users/me                                - verify token, user info
-- GET /users/{user_id}/preferences/{category}  - list preferences (flagged_post)
+- GET /users/{user_id}/preferences/{category}  - list preferences (flagged_post, teams_order)
 - POST /posts/ids                              - bulk-fetch posts
 - GET /channels/{channel_id}                   - channel metadata
 - GET /teams/{team_id}                         - team metadata
@@ -38,6 +38,7 @@ import structlog
 
 from ..coercion import as_str
 from ..config import MAX_FILE_REFS
+from ..mm_ids import MM_ID_RE
 
 log = structlog.get_logger(__name__)
 
@@ -216,6 +217,9 @@ class MMSidebarCategory:
     display_name: str
     muted: bool
     channel_ids: tuple[str, ...]
+    team_id: str = ""
+    sorting: str = ""  # "" (default) | alpha | recent | manual
+    collapsed: bool = False
 
 
 # Process-level, because build_mm_client hands every request a fresh client.
@@ -424,7 +428,7 @@ def _parse_thread_summary(item: object) -> MMThreadSummary | None:
     )
 
 
-def _parse_sidebar_category(item: object) -> MMSidebarCategory | None:
+def _parse_sidebar_category(item: object, team_id: str) -> MMSidebarCategory | None:
     """Parse one MM SidebarCategoryWithChannels dict; None if malformed/idless."""
     if not isinstance(item, dict):
         return None
@@ -438,10 +442,13 @@ def _parse_sidebar_category(item: object) -> MMSidebarCategory | None:
     )
     return MMSidebarCategory(
         id=cid,
-        type=c.get("type", ""),
-        display_name=c.get("display_name", ""),
+        type=as_str(c.get("type")),
+        display_name=as_str(c.get("display_name")),
         muted=bool(c.get("muted") or False),
         channel_ids=ids,
+        team_id=team_id,
+        sorting=as_str(c.get("sorting")),
+        collapsed=bool(c.get("collapsed") or False),
     )
 
 
@@ -1388,34 +1395,12 @@ class MattermostClient:
                 out.append(brief)
         return out
 
-    async def list_my_channel_members(self) -> dict[str, int]:
-        """Map channel_id -> last_viewed_at (ms) for the current user
-        (GET /users/me/channel_members, MM >= 6.2). Feeds target ordering: a
-        channel absent here is treated as never-viewed (0)."""
-        async with self._client() as client:
-            r = await client.get("/users/me/channel_members")
-            if r.status_code == 401:
-                raise MattermostTokenInvalidError("unauthorized")
-            if r.status_code >= 400:
-                raise MattermostError(
-                    f"channel members failed: HTTP {r.status_code}", status_code=r.status_code
-                )
-            raw = r.json() or []
-        out: dict[str, int] = {}
-        for m in raw if isinstance(raw, list) else []:
-            if not isinstance(m, dict):
-                continue
-            cid = m.get("channel_id")
-            if isinstance(cid, str) and cid:
-                out[cid] = int(m.get("last_viewed_at") or 0)
-        return out
-
     # ---- Postvak: unread channels/threads, sidebar, read-cursor writes --------
 
     async def list_my_channel_memberships(self) -> list[MMChannelMembership]:
         """Every channel_member row for the current user, cross-team
-        (GET /users/me/channel_members). Unlike list_my_channel_members, keeps
-        the unread counts and mute state, not just last_viewed_at.
+        (GET /users/me/channel_members), with its unread counts, mute state and
+        last_viewed_at.
 
         Paged: this endpoint serves 60 rows without an explicit per_page, and a
         membership that does not arrive drops its channel from the Postvak
@@ -1554,7 +1539,7 @@ class MattermostClient:
         return threads, int(data.get("total_unread_threads") or 0)
 
     async def list_sidebar_categories(self, user_id: str, team_id: str) -> list[MMSidebarCategory]:
-        """A user's channel sidebar categories for a team
+        """A user's channel sidebar categories for a team, in the user's own order
         (GET /users/{user_id}/teams/{team_id}/channels/categories)."""
         async with self._client() as client:
             r = await client.get(f"/users/{user_id}/teams/{team_id}/channels/categories")
@@ -1570,9 +1555,13 @@ class MattermostClient:
                 return []
         out: list[MMSidebarCategory] = []
         for c in data.get("categories") or []:
-            parsed = _parse_sidebar_category(c)
+            parsed = _parse_sidebar_category(c, team_id)
             if parsed is not None:
                 out.append(parsed)
+        order = data.get("order")
+        if isinstance(order, list):
+            rank = {cid: i for i, cid in enumerate(order) if isinstance(cid, str)}
+            out.sort(key=lambda c: rank.get(c.id, len(order)))
         return out
 
     async def set_post_unread(self, user_id: str, post_id: str) -> None:
@@ -1716,6 +1705,30 @@ class MattermostClient:
             if not isinstance(data, dict):
                 return None
             return data.get("value")
+
+    async def get_team_order(self, user_id: str) -> list[str]:
+        """The team ids in the order the user dragged them
+        (GET /users/{id}/preferences/teams_order). Empty when never set, which
+        Mattermost answers with 404. The preference has an empty name, so
+        get_user_preference cannot address it."""
+        async with self._client() as client:
+            r = await client.get(f"/users/{user_id}/preferences/teams_order")
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code == 404:
+                return []
+            if r.status_code >= 400:
+                raise MattermostError(
+                    f"get team order failed: HTTP {r.status_code}", status_code=r.status_code
+                )
+            data = r.json()
+        if not isinstance(data, list):
+            return []
+        value = next(
+            (p.get("value") for p in data if isinstance(p, dict) and p.get("name") == ""), ""
+        )
+        # fullmatch, because `$` alone lets a trailing newline through.
+        return list(dict.fromkeys(t for t in as_str(value).split(",") if MM_ID_RE.fullmatch(t)))
 
     async def search_people(
         self, query: str, *, team_id: str | None = None, limit: int = 20

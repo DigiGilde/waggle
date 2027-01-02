@@ -5,12 +5,13 @@
  */
 import { type MaybeRefOrGetter, computed, toValue } from 'vue';
 
-import { useQuery } from '@tanstack/vue-query';
+import { useQueries, useQuery, type QueryObserverResult } from '@tanstack/vue-query';
 
 import type {
   ChannelCandidate,
   MentionCandidate,
   MentionCandidatesResponse,
+  Sidebar,
   Target,
   TargetList,
 } from '../types/api';
@@ -22,6 +23,7 @@ const MIN_PEOPLE_QUERY = 2;
 
 export const mmComposeQk = {
   targets: (accountId: string) => ['mm', 'targets', accountId] as const,
+  sidebar: (accountId: string) => ['mm', 'sidebar', accountId] as const,
   people: (accountId: string, q: string, teamIds: string) =>
     ['mm', 'people', accountId, q, teamIds] as const,
 };
@@ -94,6 +96,43 @@ export function useAllTargets() {
     items: [...all.value.items].sort(byRecency),
     isPartial: all.value.hasAnswer && all.value.pendingAccountIds.length > 0,
   }));
+}
+
+export type SidebarState = Sidebar | 'failed' | 'loading';
+
+/** How the reader arranged teams and channels in Mattermost, per server. */
+export function useSidebars(accountIds: MaybeRefOrGetter<string[]>) {
+  const ids = computed(() => toValue(accountIds));
+  return useQueries({
+    queries: computed(() =>
+      ids.value.map((id) => ({
+        queryKey: mmComposeQk.sidebar(id),
+        queryFn: () =>
+          api.get<Sidebar>(`/api/mm/sidebar?account_id=${encodeURIComponent(id)}`, {
+            skipAuthRedirect: true,
+          }),
+        staleTime: 5 * 60_000,
+        retry: retryUnlessRefused,
+        // A new arrangement would move the list under a reader who is in it.
+        refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
+      })),
+    ),
+    combine: (results: QueryObserverResult<Sidebar, Error>[]) => {
+      const byAccount: Record<string, SidebarState> = {};
+      results.forEach((r, i) => {
+        const id = ids.value[i];
+        // A failed query goes back to pending while it is asked again, which
+        // would take the list away. Its error count outlives that.
+        const failed = r.isError || r.errorUpdateCount > 0;
+        if (id) byAccount[id] = r.data ?? (failed ? 'failed' : 'loading');
+      });
+      return {
+        byAccount,
+        retryFailed: () => results.forEach((r) => { if (r.isError) void r.refetch(); }),
+      };
+    },
+  });
 }
 
 /**

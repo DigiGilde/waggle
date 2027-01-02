@@ -178,6 +178,7 @@ per user, never one global key. Endpoints without a cookie
 - Sending directly (`POST /api/messages`): 30/minute
 - Channel/people picker (`GET /api/mm/targets` / `POST /api/mm/people`): 60
   and 20/minute respectively
+- The user's own sidebar arrangement (`GET /api/mm/sidebar`): 60/minute
 
 The IP fallback needs the client address the ZAD router appends to
 `X-Forwarded-For`. `WAGGLE_TRUSTED_PROXY_HOPS` (image default `1`) makes the app
@@ -575,7 +576,8 @@ lines outlive it at the edge. Three rules keep those surfaces small:
   the recent-mention/emoji lists. A field that still holds text at that moment
   writes no copy back, not on the way out of the page either. Theme and layout
   preferences stay (theme rehydrates from the settings table). They name a
-  server or a team by its id only, as in the folded teams of the channel list.
+  server, a team or a sidebar category by its id only, as in the folded
+  categories of the channel list.
   The logout response additionally sends `Clear-Site-Data: "cache", "storage"`, which
   purges the origin's HTTP disk cache and DOM storage in Chromium and
   Firefox; elsewhere the JS sweep and the one-hour image ceiling bound what

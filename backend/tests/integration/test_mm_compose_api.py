@@ -106,8 +106,8 @@ async def test_targets_skips_unknown_channel_type_and_returns_200(
                 MMChannelBrief(id="x1", type="X", display_name="Weird", name="", team_id=""),
             ]
 
-        async def list_my_channel_members(self):
-            return {}
+        async def list_my_channel_memberships(self):
+            return []
 
         async def get_users_by_ids(self, ids):
             return {}

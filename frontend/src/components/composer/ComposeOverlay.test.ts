@@ -98,6 +98,7 @@ vi.mock('./TargetPicker.vue', () => ({
               username: null,
               avatar_version: 0,
               last_viewed_at: 0,
+              muted: false,
               last_post_at: 0,
             }),
         });
@@ -235,6 +236,7 @@ describe('ComposeOverlay', () => {
       username: 'noor',
       avatar_version: 0,
       last_viewed_at: 0,
+      muted: false,
       last_post_at: 0,
     });
     await flushPromises();

@@ -38,6 +38,8 @@ class Target(BaseModel):
     # the never-viewed group last_post_at is the tiebreak.
     last_viewed_at: int = 0
     last_post_at: int = 0
+    # Muted by the member. A name search ranks it after its equals.
+    muted: bool = False
 
 
 class TargetList(BaseModel):

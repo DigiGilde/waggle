@@ -795,14 +795,14 @@ _CATEGORIES: dict[str, tuple[MMSidebarCategory, ...]] = {
             type="favorites",
             display_name="Favorieten",
             muted=False,
-            channel_ids=(TIMELINE_CHANNEL_ID, _mmid("devdesign")),
+            channel_ids=(TIMELINE_CHANNEL_ID, _mmid("devdesign"), _mmid("devnoordm")),
         ),
         MMSidebarCategory(
             id=_mmid("catdms"),
             type="direct_messages",
             display_name="Directe berichten",
             muted=False,
-            channel_ids=(_mmid("devnoordm"), _mmid("devgroep")),
+            channel_ids=(_mmid("devgroep"),),
         ),
         MMSidebarCategory(
             id=_mmid("catchan"),
@@ -828,6 +828,7 @@ _CATEGORIES: dict[str, tuple[MMSidebarCategory, ...]] = {
                 _mmid("devzeearend"),
                 _mmid("devhavik"),
             ),
+            sorting="manual",
         ),
     ),
     _TEAM2.id: (
@@ -1184,9 +1185,6 @@ class DevMockMattermostClient(MattermostClient):
     async def list_my_channels(self) -> list[MMChannelBrief]:
         return list(_CHANNELS)
 
-    async def list_my_channel_members(self) -> dict[str, int]:
-        return {c.id: c.last_post_at for c in _CHANNELS}
-
     async def get_custom_status(self) -> MMCustomStatus | None:
         return _custom_status
 
@@ -1236,7 +1234,7 @@ class DevMockMattermostClient(MattermostClient):
         return unread, len(unread)
 
     async def list_sidebar_categories(self, user_id: str, team_id: str) -> list[MMSidebarCategory]:
-        return list(_CATEGORIES.get(team_id, ()))
+        return [dataclasses.replace(c, team_id=team_id) for c in _CATEGORIES.get(team_id, ())]
 
     async def set_post_unread(self, user_id: str, post_id: str) -> None:
         parsed = _parse_unread_post_id(post_id)
@@ -1292,6 +1290,10 @@ class DevMockMattermostClient(MattermostClient):
         # anyway so a direct call does not fall through to the unroutable
         # base client.
         return "on"
+
+    async def get_team_order(self, user_id: str) -> list[str]:
+        # The reverse of alphabetical, so the preview shows whose order it is.
+        return [_TEAM.id, _TEAM2.id]
 
     # The upstream calls only: the base client's per-account cache sits on top.
     async def fetch_custom_emoji(self) -> list[MMCustomEmoji]:

@@ -1483,6 +1483,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mm/sidebar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mm Sidebar
+         * @description How you arranged your teams and channels in Mattermost on one linked server.
+         *
+         *     `team_order` is the order you dragged your teams into: empty when you never
+         *     did, and it can name teams you have left or miss teams you joined later.
+         *     `teams` holds every team you are in, each with its sidebar categories in your
+         *     own order. Direct messages are left out as a category. The favorites of a
+         *     team can hold direct and group conversations too.
+         *
+         *     `sorting` says how to order the channels of a category: `alpha` puts muted
+         *     channels last and then goes by name, `recent` puts the newest post first and
+         *     `manual` follows `channel_ids`. The channels themselves come from
+         *     `GET /api/mm/targets`, so an id that is not in there can be skipped.
+         *
+         *     Cached per account for five minutes. Nothing here moves a read cursor. 401
+         *     when the linked token no longer works, 404 when the account is not yours, 502
+         *     when Mattermost cannot be reached.
+         *
+         *     Rate limit: 60/minute.
+         */
+        get: operations["mm_sidebar_api_mm_sidebar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mm/targets": {
         parameters: {
             query?: never;
@@ -3824,6 +3861,34 @@ export interface components {
             sync_interval_seconds: number;
             theme: components["schemas"]["Theme"];
         };
+        /** Sidebar */
+        Sidebar: {
+            /** Team Order */
+            team_order: string[];
+            /** Teams */
+            teams: components["schemas"]["TeamSidebar"][];
+        };
+        /** SidebarCategory */
+        SidebarCategory: {
+            /** Channel Ids */
+            channel_ids: string[];
+            /** Collapsed */
+            collapsed: boolean;
+            /** Display Name */
+            display_name: string;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "favorites" | "channels" | "custom";
+            /**
+             * Sorting
+             * @enum {string}
+             */
+            sorting: "alpha" | "recent" | "manual";
+        };
         /**
          * SyncProvider
          * @enum {string}
@@ -3878,6 +3943,11 @@ export interface components {
             last_viewed_at: number;
             /** Mm User Id */
             mm_user_id?: string | null;
+            /**
+             * Muted
+             * @default false
+             */
+            muted: boolean;
             /** Team Display Name */
             team_display_name?: string | null;
             /** Team Id */
@@ -3889,6 +3959,13 @@ export interface components {
         TargetList: {
             /** Items */
             items: components["schemas"]["Target"][];
+        };
+        /** TeamSidebar */
+        TeamSidebar: {
+            /** Categories */
+            categories: components["schemas"]["SidebarCategory"][];
+            /** Team Id */
+            team_id: string;
         };
         /**
          * Theme
@@ -4325,12 +4402,15 @@ export type ScheduledPostRead = components['schemas']['ScheduledPostRead'];
 export type SettingsDiffEntry = components['schemas']['SettingsDiffEntry'];
 export type SettingsPatch = components['schemas']['SettingsPatch'];
 export type SettingsRead = components['schemas']['SettingsRead'];
+export type Sidebar = components['schemas']['Sidebar'];
+export type SidebarCategory = components['schemas']['SidebarCategory'];
 export type SyncProvider = components['schemas']['SyncProvider'];
 export type SyncStatus = components['schemas']['SyncStatus'];
 export type SyncStatusEntry = components['schemas']['SyncStatusEntry'];
 export type SyncStatusResponse = components['schemas']['SyncStatusResponse'];
 export type Target = components['schemas']['Target'];
 export type TargetList = components['schemas']['TargetList'];
+export type TeamSidebar = components['schemas']['TeamSidebar'];
 export type Theme = components['schemas']['Theme'];
 export type ThreadAttachment = components['schemas']['ThreadAttachment'];
 export type ThreadFollowRequest = components['schemas']['ThreadFollowRequest'];
@@ -6615,6 +6695,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResolveMentionsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    mm_sidebar_api_mm_sidebar_get: {
+        parameters: {
+            query: {
+                account_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Sidebar"];
                 };
             };
             /** @description Validation Error */

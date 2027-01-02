@@ -149,10 +149,6 @@ class FakeMM:
                 ),
             ]
 
-        @record("list_my_channel_members")
-        async def list_my_channel_members():
-            return {C_OPEN: 1_000, C_DM: 900}
-
         @record("get_users_by_ids")
         async def get_users_by_ids(user_ids: list[str]):
             return {OTHER: {"username": "noor", "first_name": "Noor", "last_name": "de Vries"}}
@@ -202,7 +198,6 @@ class FakeMM:
             ("list_my_channel_memberships", list_my_channel_memberships),
             ("list_my_teams", list_my_teams),
             ("list_my_channels", list_my_channels),
-            ("list_my_channel_members", list_my_channel_members),
             ("get_users_by_ids", get_users_by_ids),
             ("get_post", get_post),
             ("get_thread", get_thread),

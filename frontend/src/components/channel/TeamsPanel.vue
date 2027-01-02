@@ -10,7 +10,7 @@ import type { AccountTarget, AllTargetsState } from '../../api/mmCompose';
 import { rowKey, type PostvakRowData } from '../../api/unread';
 import { PAGE_SIZE, useMoreRows } from '../../composables/useMoreRows';
 import { useServerTabs } from '../../composables/useServerTabs';
-import { CHANNEL_KIND_ICON, channelKindIcon } from '../../lib/cardIcons';
+import { CHANNEL_KIND_ICON } from '../../lib/cardIcons';
 import type { ChannelGroup } from '../../lib/channelGroups';
 import { channelMeta } from '../../lib/channelLabel';
 import { channelRoute, teamRoute } from '../../lib/channelRows';
@@ -22,11 +22,14 @@ import { initials } from '../cards/cardViewUtils';
 import SidePanel from '../panels/SidePanel.vue';
 import ServerFailureBanner from '../ServerFailureBanner.vue';
 import ServerTabs from '../ServerTabs.vue';
+import ChannelRow from './ChannelRow.vue';
 import UnreadCell from './UnreadCell.vue';
 
 const props = defineProps<{
   targets: AllTargetsState;
   groups: ChannelGroup[];
+  /** The servers whose arrangement is still to come. Their teams are not in `groups` yet. */
+  arranging: string[];
   /** The channels with something unread, by rowKey. */
   unread: Map<string, PostvakRowData>;
   /** What is open beside it. */
@@ -75,6 +78,9 @@ function onActiveServer({ accountId }: { accountId: string }): boolean {
 }
 const items = computed(() => props.targets.items.filter(onActiveServer));
 const teams = computed(() => (query.value.trim() ? [] : props.groups.filter(onActiveServer)));
+const isArranging = computed(
+  () => !query.value.trim() && items.value.some((t) => props.arranging.includes(t.accountId)),
+);
 
 const matches = computed(() => {
   // A row shows "@noor". The username it is matched on carries no "@".
@@ -172,12 +178,6 @@ function onTeamClick(e: MouseEvent, g: ChannelGroup) {
   e.preventDefault();
   if (props.inSheet) emit('team', g);
   else void router.push(teamRoute(g));
-}
-
-function onMatchClick(e: MouseEvent, t: AccountTarget) {
-  if (!isPlainClick(e)) return;
-  e.preventDefault();
-  goTo(t);
 }
 
 async function focusSearch(): Promise<void> {
@@ -288,34 +288,21 @@ onMounted(() => {
         </nldd-list-item>
       </nldd-list>
       <nldd-list
-        v-else
+        v-else-if="!isArranging"
         ref="resultList"
         type="navigation"
         accessible-label="Kanalen en gesprekken"
         dividers="on-touch"
       >
-        <nldd-list-item
+        <ChannelRow
           v-for="t in shown"
           :key="rowKey(t)"
-          :href="router.resolve(channelRoute(t)).href"
-          :current="t === openChannel || undefined"
-          @click="onMatchClick($event, t)"
-        >
-          <nldd-icon-cell
-            size="20"
-            :icon="channelKindIcon(t.channel_type)"
-          />
-          <nldd-spacer-cell size="12" />
-          <nldd-text-cell
-            min-width="0"
-            :text="t.display_name"
-            :supporting-text="channelMeta(t, namesServer ? t.accountLabel : null)"
-          />
-          <UnreadCell
-            :channels="[t]"
-            :unread="unread"
-          />
-        </nldd-list-item>
+          :channel="t"
+          :supporting-text="channelMeta(t, namesServer ? t.accountLabel : null)"
+          :is-current="t === openChannel"
+          :unread="unread"
+          @open="goTo"
+        />
         <nldd-inline-dialog
           v-if="shown.length === 0 && !isPartial"
           slot="empty"
@@ -333,7 +320,7 @@ onMounted(() => {
       </nldd-list>
 
       <nldd-container
-        v-if="teams.length === 0 && matches.length > shown.length"
+        v-if="teams.length === 0 && !isArranging && matches.length > shown.length"
         horizontal-alignment="center"
       >
         <nldd-button
@@ -343,7 +330,7 @@ onMounted(() => {
         />
       </nldd-container>
       <nldd-activity-indicator
-        v-if="isPartial"
+        v-if="isPartial || isArranging"
         show-text
         text="Kanalen laden..."
       />

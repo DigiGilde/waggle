@@ -12,6 +12,7 @@ from waggle.integrations.mattermost import (
     MattermostError,
     MattermostTokenInvalidError,
     MMChannelBrief,
+    MMChannelMembership,
     MMTeam,
     MMUser,
     MMUserAutocomplete,
@@ -511,8 +512,21 @@ def _patch_targets(monkeypatch, *, channels=None, boom=None):
         ("list_my_teams", AsyncMock(return_value=list(_TEAMS))),
         ("list_my_channels", AsyncMock(return_value=list(channels))),
         (
-            "list_my_channel_members",
-            AsyncMock(return_value={c.id: c.last_post_at for c in channels}),
+            "list_my_channel_memberships",
+            AsyncMock(
+                return_value=[
+                    MMChannelMembership(
+                        channel_id=c.id,
+                        msg_count=0,
+                        msg_count_root=0,
+                        mention_count=0,
+                        mention_count_root=0,
+                        last_viewed_at_ms=c.last_post_at,
+                        muted=False,
+                    )
+                    for c in channels
+                ]
+            ),
         ),
         ("get_users_by_ids", AsyncMock(return_value={})),
     ):
@@ -726,6 +740,7 @@ async def test_targets_never_ship_a_channel_or_team_slug(
         "avatar_version",
         "last_viewed_at",
         "last_post_at",
+        "muted",
     }
     # The slugs are still there to build a reference from, one layer down.
     got = await _channels(logged_in_client, acct.id, channel_id="chan-1")

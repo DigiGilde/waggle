@@ -29,7 +29,8 @@ function kindRank(t: Target): number {
 /**
  * Orders search results by relevance: a match at the start of a word before one
  * inside a word, then 1:1 conversations and people, group conversations,
- * channels. The sort is stable, so recency still decides within a rank.
+ * channels, and within those what the reader muted last. The sort is stable,
+ * so recency still decides within a rank.
  */
 export function rankTargets(targets: Target[], tokens: string[]): Target[] {
   if (tokens.length === 0) return targets;
@@ -39,6 +40,6 @@ export function rankTargets(targets: Target[], tokens: string[]): Target[] {
   };
   return targets
     .map((t) => ({ t, r: rank(t) }))
-    .sort((a, b) => a.r - b.r)
+    .sort((a, b) => a.r - b.r || Number(a.t.muted) - Number(b.t.muted))
     .map(({ t }) => t);
 }

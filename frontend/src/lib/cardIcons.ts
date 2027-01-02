@@ -71,6 +71,11 @@ export function channelKindIcon(type: ChannelType | null | undefined) {
   return type === 'G' ? CHANNEL_KIND_ICON.group : CHANNEL_KIND_ICON.person;
 }
 
+/** What sets a channel apart in a list of all of them. */
+export const CHANNEL_STATE_ICON = {
+  muted: 'speaker-slash',
+} as const;
+
 /** The two panels a card can expand over its message: the channel around it
  *  (which carries the thread nested in it), and that thread on its own. */
 export const PANEL_ICON = {

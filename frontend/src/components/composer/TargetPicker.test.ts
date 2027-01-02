@@ -22,6 +22,7 @@ function target(partial: Partial<Target> & Pick<Target, 'kind' | 'display_name'>
     username: null,
     avatar_version: 0,
     last_viewed_at: 0,
+    muted: false,
     last_post_at: 0,
     ...partial,
   };

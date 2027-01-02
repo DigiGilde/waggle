@@ -375,7 +375,11 @@ export function useUpdateAccount() {
         base_url: args.base_url,
         label: args.label,
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.accounts }),
+    onSuccess: (_data, args) => {
+      // The new token may be another Mattermost user's, with a sidebar of its own.
+      if (args.token) qc.removeQueries({ queryKey: ['mm', 'sidebar', args.id] });
+      return qc.invalidateQueries({ queryKey: qk.accounts });
+    },
   });
 }
 

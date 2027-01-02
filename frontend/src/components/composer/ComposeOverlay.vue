@@ -137,6 +137,7 @@ function seedFromDraft(draft: NewMessageDraft): void {
       username: null,
       avatar_version: 0,
       last_viewed_at: 0,
+      muted: false,
       last_post_at: 0,
     };
   } else if (draft.dm_user_id) {
@@ -151,6 +152,7 @@ function seedFromDraft(draft: NewMessageDraft): void {
       username: null,
       avatar_version: 0,
       last_viewed_at: 0,
+      muted: false,
       last_post_at: 0,
     };
   }
@@ -178,6 +180,7 @@ function seedRecipient(): boolean {
     username: to.username,
     avatar_version: to.avatarVersion,
     last_viewed_at: 0,
+    muted: false,
     last_post_at: 0,
   };
   return true;

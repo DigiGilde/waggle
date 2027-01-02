@@ -2,7 +2,7 @@
 list_my_channel_memberships / get_unread_posts / list_unread_threads /
 list_sidebar_categories / set_post_unread / mark_thread_read /
 set_thread_following / set_channel_auto_follow_threads /
-get_collapsed_threads_setting / get_user_preference, plus the
+get_collapsed_threads_setting / get_user_preference / get_team_order, plus the
 MMChannelBrief total_msg_count widening.
 """
 
@@ -461,6 +461,8 @@ async def test_list_sidebar_categories_parses_rows() -> None:
                         "type": "channels",
                         "display_name": "Channels",
                         "muted": True,
+                        "sorting": "manual",
+                        "collapsed": True,
                         "channel_ids": ["c1", "c2"],
                     },
                     {
@@ -486,6 +488,9 @@ async def test_list_sidebar_categories_parses_rows() -> None:
             display_name="Channels",
             muted=True,
             channel_ids=("c1", "c2"),
+            team_id="t1",
+            sorting="manual",
+            collapsed=True,
         ),
         MMSidebarCategory(
             id="cat2",
@@ -493,7 +498,38 @@ async def test_list_sidebar_categories_parses_rows() -> None:
             display_name="Favorites",
             muted=False,
             channel_ids=(),
+            team_id="t1",
         ),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("order", "expected"),
+    [
+        (["c", "a", "b"], ["c", "a", "b"]),
+        # Unnamed categories follow in the listed order, unknown ids are ignored.
+        (["c", "gone", 7, None], ["c", "a", "b"]),
+        ([], ["a", "b", "c"]),
+        (None, ["a", "b", "c"]),
+        ("cab", ["a", "b", "c"]),
+        ({"c": 0}, ["a", "b", "c"]),
+    ],
+)
+async def test_list_sidebar_categories_follows_the_users_order(order, expected) -> None:
+    body = {"categories": [{"id": "a"}, {"id": "b"}, {"id": "c"}], "order": order}
+    client = _make_client(lambda r: httpx.Response(200, json=body))
+    assert [c.id for c in await client.list_sidebar_categories("u1", "t1")] == expected
+
+
+@pytest.mark.asyncio
+async def test_list_sidebar_categories_coerces_fields_of_the_wrong_type() -> None:
+    body = {"categories": [{"id": "a", "type": None, "display_name": 5, "sorting": ["x"]}]}
+    client = _make_client(lambda r: httpx.Response(200, json=body))
+    assert await client.list_sidebar_categories("u1", "t1") == [
+        MMSidebarCategory(
+            id="a", type="", display_name="", muted=False, channel_ids=(), team_id="t1"
+        )
     ]
 
 
@@ -780,6 +816,70 @@ async def test_get_user_preference_401_and_error() -> None:
     with pytest.raises(MattermostError) as exc:
         await _make_client(lambda r: httpx.Response(404)).get_user_preference("u1", "d", "n")
     assert exc.value.status_code == 404
+
+
+# --------------------------------------------------------------------------- #
+# get_team_order
+# --------------------------------------------------------------------------- #
+
+_T1, _T2 = "1" * 26, "2" * 26
+
+
+@pytest.mark.asyncio
+async def test_get_team_order_splits_the_preference() -> None:
+    captured: dict[str, object] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured["method"] = request.method
+        captured["url"] = str(request.url)
+        return httpx.Response(
+            200,
+            json=[
+                "nope",
+                {"category": "teams_order", "name": "other", "value": _T1},
+                {"category": "teams_order", "name": "", "value": f"{_T2},{_T1}"},
+            ],
+        )
+
+    assert await _make_client(handler).get_team_order("u1") == [_T2, _T1]
+    assert captured["method"] == "GET"
+    assert captured["url"] == "https://mm.example.org/api/v4/users/u1/preferences/teams_order"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (f"{_T2},{_T1},{_T2}", [_T2, _T1]),
+        (f"short,{_T1},,{'A' * 26},../{_T2},{_T2}\n", [_T1]),
+        ("", []),
+        (None, []),
+        ([_T1], []),
+    ],
+)
+async def test_get_team_order_keeps_well_formed_ids_once(value, expected) -> None:
+    body = [{"category": "teams_order", "name": "", "value": value}]
+    client = _make_client(lambda r: httpx.Response(200, json=body))
+    assert await client.get_team_order("u1") == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", [{}, None, "x", [], [{"name": "other", "value": _T1}]])
+async def test_get_team_order_of_an_unexpected_body_is_empty(body) -> None:
+    # content, because httpx sends json=None as an empty body.
+    client = _make_client(lambda r: httpx.Response(200, content=json.dumps(body)))
+    assert await client.get_team_order("u1") == []
+
+
+@pytest.mark.asyncio
+async def test_get_team_order_404_401_and_error() -> None:
+    assert await _make_client(lambda r: httpx.Response(404)).get_team_order("u1") == []
+    with pytest.raises(MattermostTokenInvalidError):
+        await _make_client(lambda r: httpx.Response(401)).get_team_order("u1")
+    with pytest.raises(MattermostError) as exc:
+        await _make_client(lambda r: httpx.Response(500, text="geheim")).get_team_order("u1")
+    assert exc.value.status_code == 500
+    assert "geheim" not in str(exc.value)
 
 
 # --------------------------------------------------------------------------- #

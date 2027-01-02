@@ -227,6 +227,9 @@ async def update_account(
         await account_service.set_label(session, account, body.label)
 
     await session.commit()
+    if body.token is not None:
+        # The new token may be another Mattermost user's.
+        mm_targets_service.invalidate(user.id)
     return _to_status(account)
 
 
