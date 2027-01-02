@@ -36,9 +36,10 @@ function enable() {
 </script>
 
 <template>
-  <div
+  <nldd-container
     v-if="show"
-    :class="['page-column', $style.wrap]"
+    padding-top="16"
+    padding-bottom="8"
   >
     <nldd-banner
       data-test="retention-intro"
@@ -62,11 +63,5 @@ function enable() {
         @click="hint.dismiss()"
       />
     </nldd-banner>
-  </div>
+  </nldd-container>
 </template>
-
-<style module>
-.wrap {
-  padding-block: var(--primitives-space-16) var(--primitives-space-8);
-}
-</style>

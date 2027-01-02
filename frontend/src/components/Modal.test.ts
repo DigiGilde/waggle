@@ -46,7 +46,7 @@ describe('Modal', () => {
   it.each([
     ['sm', 'min(30rem, 92vw)'],
     ['md', 'min(52rem, 94vw)'],
-    ['lg', 'var(--content-max-width)'],
+    ['lg', '58rem'],
   ])('maps size %s to a width', (size, width) => {
     const w = mountModal({ size });
     expect(w.get('nldd-window').attributes('width')).toBe(width);

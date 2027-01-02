@@ -216,11 +216,9 @@ onUnmounted(() => unregisterCardActionRunner(runner));
 
 <template>
   <nldd-container
-    class="page-column"
     gap="16"
     sm-gap="12"
     padding-top="16"
-    padding-bottom="24"
   >
     <!-- Until an open panel draws the message itself. One that is loading,
          empty or failed does not, and hiding it then leaves nothing to read. -->

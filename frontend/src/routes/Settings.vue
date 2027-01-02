@@ -51,125 +51,127 @@ const opruimen = useSettingsSaver();
 
 <template>
   <PageShell title="Instellingen">
-    <div :class="$style.body">
-      <div :class="$style.titleRow">
-        <nldd-title size="display-3">
-          <h1 id="page-title">Instellingen</h1>
-        </nldd-title>
+    <template #sections>
+      <div :class="$style.body">
+        <div :class="$style.titleRow">
+          <nldd-title size="display-3">
+            <h1 id="page-title">Instellingen</h1>
+          </nldd-title>
+        </div>
+
+        <nldd-simple-section
+          :class="$style.section"
+          aria-labelledby="sec-prefs"
+        >
+          <nldd-title
+            slot="header"
+            size="display-4"
+          >
+            <h2 id="sec-prefs">Voorkeuren</h2>
+          </nldd-title>
+          <nldd-card>
+            <PreferencesPanel
+              v-if="settings.data.value"
+              :value="settings.data.value"
+              :on-change="voorkeuren.save"
+              :on-retry="voorkeuren.retry"
+              :pending="voorkeuren.pending.value"
+              :paused="voorkeuren.paused.value"
+              :failed="voorkeuren.failed.value"
+            />
+          </nldd-card>
+        </nldd-simple-section>
+
+        <nldd-simple-section
+          :class="$style.section"
+          aria-labelledby="sec-account"
+        >
+          <nldd-title
+            slot="header"
+            size="display-4"
+          >
+            <h2 id="sec-account">Mattermost-koppeling</h2>
+          </nldd-title>
+          <nldd-card>
+            <AccountPanel provider="mattermost" />
+          </nldd-card>
+        </nldd-simple-section>
+
+        <nldd-simple-section
+          :class="$style.section"
+          aria-labelledby="sec-hidden"
+        >
+          <nldd-title
+            slot="header"
+            size="display-4"
+          >
+            <h2 id="sec-hidden">Verborgen kanalen</h2>
+          </nldd-title>
+          <nldd-card>
+            <HiddenChannelsPanel />
+          </nldd-card>
+        </nldd-simple-section>
+        <nldd-simple-section
+          :class="$style.section"
+          aria-labelledby="sec-data"
+        >
+          <nldd-title
+            slot="header"
+            size="display-4"
+          >
+            <h2 id="sec-data">Mijn data</h2>
+          </nldd-title>
+          <nldd-card>
+            <ExportPanel />
+          </nldd-card>
+          <nldd-spacer
+            size="16"
+            direction="vertical"
+          />
+          <nldd-card>
+            <ImportPanel mode="settings" />
+          </nldd-card>
+        </nldd-simple-section>
+
+        <nldd-simple-section
+          :class="$style.section"
+          aria-labelledby="sec-retention"
+        >
+          <nldd-title
+            slot="header"
+            size="display-4"
+          >
+            <h2 id="sec-retention">Automatisch opruimen</h2>
+          </nldd-title>
+          <nldd-card>
+            <RetentionPanel
+              v-if="settings.data.value"
+              :value="settings.data.value"
+              :on-change="opruimen.save"
+              :on-retry="opruimen.retry"
+              :pending="opruimen.pending.value"
+              :paused="opruimen.paused.value"
+              :failed="opruimen.failed.value"
+            />
+          </nldd-card>
+        </nldd-simple-section>
+
+        <nldd-simple-section
+          :class="$style.section"
+          aria-labelledby="sec-delete"
+        >
+          <nldd-title
+            slot="header"
+            size="display-4"
+          >
+            <h2 id="sec-delete">Account verwijderen</h2>
+          </nldd-title>
+          <nldd-card>
+            <AccountDeletePanel />
+          </nldd-card>
+        </nldd-simple-section>
       </div>
-
-      <nldd-simple-section
-        :class="$style.section"
-        aria-labelledby="sec-prefs"
-      >
-        <nldd-title
-          slot="header"
-          size="display-4"
-        >
-          <h2 id="sec-prefs">Voorkeuren</h2>
-        </nldd-title>
-        <nldd-card>
-          <PreferencesPanel
-            v-if="settings.data.value"
-            :value="settings.data.value"
-            :on-change="voorkeuren.save"
-            :on-retry="voorkeuren.retry"
-            :pending="voorkeuren.pending.value"
-            :paused="voorkeuren.paused.value"
-            :failed="voorkeuren.failed.value"
-          />
-        </nldd-card>
-      </nldd-simple-section>
-
-      <nldd-simple-section
-        :class="$style.section"
-        aria-labelledby="sec-account"
-      >
-        <nldd-title
-          slot="header"
-          size="display-4"
-        >
-          <h2 id="sec-account">Mattermost-koppeling</h2>
-        </nldd-title>
-        <nldd-card>
-          <AccountPanel provider="mattermost" />
-        </nldd-card>
-      </nldd-simple-section>
-
-      <nldd-simple-section
-        :class="$style.section"
-        aria-labelledby="sec-hidden"
-      >
-        <nldd-title
-          slot="header"
-          size="display-4"
-        >
-          <h2 id="sec-hidden">Verborgen kanalen</h2>
-        </nldd-title>
-        <nldd-card>
-          <HiddenChannelsPanel />
-        </nldd-card>
-      </nldd-simple-section>
-      <nldd-simple-section
-        :class="$style.section"
-        aria-labelledby="sec-data"
-      >
-        <nldd-title
-          slot="header"
-          size="display-4"
-        >
-          <h2 id="sec-data">Mijn data</h2>
-        </nldd-title>
-        <nldd-card>
-          <ExportPanel />
-        </nldd-card>
-        <nldd-spacer
-          size="16"
-          direction="vertical"
-        />
-        <nldd-card>
-          <ImportPanel mode="settings" />
-        </nldd-card>
-      </nldd-simple-section>
-
-      <nldd-simple-section
-        :class="$style.section"
-        aria-labelledby="sec-retention"
-      >
-        <nldd-title
-          slot="header"
-          size="display-4"
-        >
-          <h2 id="sec-retention">Automatisch opruimen</h2>
-        </nldd-title>
-        <nldd-card>
-          <RetentionPanel
-            v-if="settings.data.value"
-            :value="settings.data.value"
-            :on-change="opruimen.save"
-            :on-retry="opruimen.retry"
-            :pending="opruimen.pending.value"
-            :paused="opruimen.paused.value"
-            :failed="opruimen.failed.value"
-          />
-        </nldd-card>
-      </nldd-simple-section>
-
-      <nldd-simple-section
-        :class="$style.section"
-        aria-labelledby="sec-delete"
-      >
-        <nldd-title
-          slot="header"
-          size="display-4"
-        >
-          <h2 id="sec-delete">Account verwijderen</h2>
-        </nldd-title>
-        <nldd-card>
-          <AccountDeletePanel />
-        </nldd-card>
-      </nldd-simple-section>
-    </div>
+    </template>
   </PageShell>
 </template>
 

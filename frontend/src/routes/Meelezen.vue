@@ -12,10 +12,7 @@ const rows = computed(() => splitUnreadByPage(unread.value.rows).meelezen);
 
 <template>
   <PageShell title="Meelezen">
-    <nldd-title
-      size="display-3"
-      class="page-column"
-    >
+    <nldd-title size="display-3">
       <h1 id="page-title">Meelezen</h1>
     </nldd-title>
 

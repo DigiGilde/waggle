@@ -32,23 +32,19 @@ watchEffect(() => {
 
 <template>
   <PageShell title="Nieuw in Waggle">
-    <div class="page-column">
-      <nldd-container
-        layout="stack"
-        gap="16"
-        padding-top="8"
-        padding-bottom="24"
-      >
-        <nldd-title size="display-3">
-          <h1 id="page-title">Nieuw in Waggle</h1>
-        </nldd-title>
-        <p>Wat er in elke versie van Waggle is veranderd, de nieuwste bovenaan.</p>
-        <SafeMarkdown
-          tag="nldd-rich-text"
-          data-test="release-notes-page"
-          :source="source"
-        />
-      </nldd-container>
-    </div>
+    <nldd-container
+      layout="stack"
+      gap="16"
+    >
+      <nldd-title size="display-3">
+        <h1 id="page-title">Nieuw in Waggle</h1>
+      </nldd-title>
+      <p>Wat er in elke versie van Waggle is veranderd, de nieuwste bovenaan.</p>
+      <SafeMarkdown
+        tag="nldd-rich-text"
+        data-test="release-notes-page"
+        :source="source"
+      />
+    </nldd-container>
   </PageShell>
 </template>

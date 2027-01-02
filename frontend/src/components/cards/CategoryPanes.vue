@@ -144,32 +144,26 @@ watch(overPage, () => {
       >
         <slot name="toolbar" />
       </template>
-      <!-- As much room above it as a title in .page-column has (base.css). -->
-      <nldd-container
-        class="page-column"
-        padding-top="8"
+      <Hint
+        :active="!!hintActive"
+        text="Categorieën"
+        :supporting-text="`Je berichten staan in categorieën, zodat je focus kan houden op het werk.\nDit is &quot;${current.text}&quot;. Sleep berichten omhoog als je ze meer urgentie wilt geven.`"
+        placement="bottom"
+        @close="emit('hintClose', $event)"
       >
-        <Hint
-          :active="!!hintActive"
-          text="Categorieën"
-          :supporting-text="`Je berichten staan in categorieën, zodat je focus kan houden op het werk.\nDit is &quot;${current.text}&quot;. Sleep berichten omhoog als je ze meer urgentie wilt geven.`"
-          placement="bottom"
-          @close="emit('hintClose', $event)"
-        >
-          <!-- As wide as its text, so the tour points at the name and not at the middle of the page. -->
-          <nldd-container width="fit-content">
-            <nldd-title size="display-3">
-              <!-- A new one for each category, so it gets focus and is read out. -->
-              <h1
-                :id="PAGE_TITLE_ID"
-                :key="current.key"
-              >
-                {{ current.text }}
-              </h1>
-            </nldd-title>
-          </nldd-container>
-        </Hint>
-      </nldd-container>
+        <!-- As wide as its text, so the tour points at the name and not at the middle of the page. -->
+        <nldd-container width="fit-content">
+          <nldd-title size="display-3">
+            <!-- A new one for each category, so it gets focus and is read out. -->
+            <h1
+              :id="PAGE_TITLE_ID"
+              :key="current.key"
+            >
+              {{ current.text }}
+            </h1>
+          </nldd-title>
+        </nldd-container>
+      </Hint>
       <slot />
       <slot name="dock" />
     </PageShell>

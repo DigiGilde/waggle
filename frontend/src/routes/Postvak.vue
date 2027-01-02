@@ -55,10 +55,7 @@ function onStepClose() {
       placement="bottom"
       @close="onStepClose"
     >
-      <nldd-title
-        size="display-3"
-        class="page-column"
-      >
+      <nldd-title size="display-3">
         <h1 id="page-title">Postvak</h1>
       </nldd-title>
     </Hint>

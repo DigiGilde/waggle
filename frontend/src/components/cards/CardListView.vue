@@ -166,100 +166,52 @@ function renderCard(sectionCards: Card[], hideStateTag = false) {
 </script>
 
 <template>
-  <div :class="$style.view">
-    <SearchRow
-      :value="query"
-      :on-change="(v: string) => { input = v; }"
-      :placeholder="`Zoek in &quot;${category.label}&quot;...`"
-      :label="`Zoeken in &quot;${category.label}&quot;`"
-    />
+  <SearchRow
+    :value="query"
+    :on-change="(v: string) => { input = v; }"
+    :placeholder="`Zoek in &quot;${category.label}&quot;...`"
+    :label="`Zoeken in &quot;${category.label}&quot;`"
+  />
 
-    <div
-      ref="bodyRef"
-      :class="['page-column', $style.body]"
+  <nldd-container
+    ref="bodyRef"
+    padding-top="16"
+    sm-padding-top="12"
+  >
+    <CardContentError :content="content" />
+
+    <!-- The 1000ms hold and the dimming, inert backdrop are the component's own
+         defaults, so no timer here. `|| undefined` because NLDD reads booleans
+         with hasAttribute, for which the string "false" is true. -->
+    <nldd-activity-indicator
+      :complete="!content.isLoading || undefined"
+      text="Berichten laden"
     >
-      <CardContentError :content="content" />
-
-      <!-- The 1000ms hold and the dimming, inert backdrop are the component's own
-           defaults, so no timer here. `|| undefined` because NLDD reads booleans
-           with hasAttribute, for which the string "false" is true. -->
-      <nldd-activity-indicator
-        :complete="!content.isLoading || undefined"
-        text="Berichten laden"
-      >
-        <div :class="$style.sections">
-          <ProblemsSection
-            v-if="category === config.sections[0]"
-            :posts="problemPosts"
-            :cards-by-id="cardsById"
-            :content="content"
-            @open-card="emit('openCard', $event)"
-          />
-          <nldd-inline-dialog
-            v-if="config.emptyState && cards.length === 0 && !query"
-            :class="$style.empty"
-            icon-color="secondary"
-            :icon="config.emptyState.icon"
-            :text="config.emptyState.text"
-            :supporting-text="config.emptyState.supportingText"
-          />
-          <SortableSection
-            v-else
-            :key="category.key"
-            :label="category.label"
-            :sortable="category.sortable"
-            :card-ids="allCards.map((c) => c.id)"
-            :hidden-ids="hiddenIds"
-            :render-item="renderCard(allCards, category.labelNamesState)"
-            :on-reorder="category.sortable ? (e) => handleReorder(visibleCards, e) : undefined"
-            :empty-text="query ? 'Geen items gevonden voor deze zoekterm.' : category.emptyText"
-          />
-        </div>
-      </nldd-activity-indicator>
-    </div>
-  </div>
+      <ProblemsSection
+        v-if="category === config.sections[0]"
+        :posts="problemPosts"
+        :cards-by-id="cardsById"
+        :content="content"
+        @open-card="emit('openCard', $event)"
+      />
+      <nldd-inline-dialog
+        v-if="config.emptyState && cards.length === 0 && !query"
+        icon-color="secondary"
+        :icon="config.emptyState.icon"
+        :text="config.emptyState.text"
+        :supporting-text="config.emptyState.supportingText"
+      />
+      <SortableSection
+        v-else
+        :key="category.key"
+        :label="category.label"
+        :sortable="category.sortable"
+        :card-ids="allCards.map((c) => c.id)"
+        :hidden-ids="hiddenIds"
+        :render-item="renderCard(allCards, category.labelNamesState)"
+        :on-reorder="category.sortable ? (e) => handleReorder(visibleCards, e) : undefined"
+        :empty-text="query ? 'Geen items gevonden voor deze zoekterm.' : category.emptyText"
+      />
+    </nldd-activity-indicator>
+  </nldd-container>
 </template>
-
-<style module>
-.view {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-}
-
-/* Carries .body's column layout, because the activity indicator now sits
-   between the two. */
-.sections {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-}
-
-.body {
-  flex: 1;
-  padding-block: var(--primitives-space-16);
-  display: flex;
-  flex-direction: column;
-}
-
-@media (max-width: 640px) {
-  .body { padding-block: var(--primitives-space-12); }
-}
-
-@media (max-width: 480px) {
-  .body { padding-block: var(--primitives-space-8); }
-}
-
-.empty {
-  padding: var(--primitives-space-48);
-  /* nldd-inline-dialog caps its body at var(--primitives-area-480) with no
-   * public token to steer it. At 480px a 69-character line breaks into 52 + 17,
-   * which reads as a stub. Widening the primitive locally is the only lever the
-   * component exposes. */
-  --primitives-area-480: var(--primitives-area-640);
-  /* nldd-inline-dialog sets flex-grow: 1 on its host and centres its content in
-   * whatever height it gets. In a page-tall flex column that parks the message
-   * halfway down the screen, so hold it to its content height. */
-  flex-grow: 0;
-}
-</style>

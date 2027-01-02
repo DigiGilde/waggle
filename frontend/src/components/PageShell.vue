@@ -13,6 +13,7 @@ import type { PanelId } from '../stores/hiddenPanels';
 import { isPhone, menuBesidePage, menuHidden } from '../stores/menuPanel';
 import WaggleBrand from './menu/WaggleBrand.vue';
 import PageBanners from './PageBanners.vue';
+import PageSection from './PageSection.vue';
 import ShowPanelButtons from './panels/ShowPanelButtons.vue';
 
 const props = defineProps<{
@@ -96,6 +97,14 @@ const showsBrand = computed(() => !menuBesidePage.value);
       </nldd-container>
     </nldd-container>
     <PageBanners />
-    <slot />
+    <!-- For a page with sections of its own: one does not go in another. -->
+    <slot name="sections">
+      <PageSection
+        padding-top="8"
+        padding-bottom="24"
+      >
+        <slot />
+      </PageSection>
+    </slot>
   </nldd-page>
 </template>

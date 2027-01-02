@@ -80,7 +80,7 @@ const accessibleName = computed(() => props.accessibleLabel ?? props.title);
 const WIDTHS = {
   sm: 'min(30rem, 92vw)',
   md: 'min(52rem, 94vw)',
-  lg: 'var(--content-max-width)',
+  lg: '58rem',
 } as const;
 const width = computed(() => WIDTHS[props.size]);
 

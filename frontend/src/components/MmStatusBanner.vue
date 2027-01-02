@@ -69,9 +69,10 @@ const statusMessage = computed(() => {
 </script>
 
 <template>
-  <div
+  <nldd-container
     v-if="showStatusBanner || showNoAccountBanner"
-    :class="['page-column', $style.wrap]"
+    padding-top="16"
+    padding-bottom="8"
   >
     <nldd-banner
       v-if="showStatusBanner"
@@ -104,11 +105,5 @@ const statusMessage = computed(() => {
         @click="router.push('/instellingen')"
       />
     </nldd-banner>
-  </div>
+  </nldd-container>
 </template>
-
-<style module>
-.wrap {
-  padding-block: var(--primitives-space-16) var(--primitives-space-8);
-}
-</style>

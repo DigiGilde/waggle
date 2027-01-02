@@ -62,7 +62,6 @@ function goBack(): void {
   >
     <nldd-title
       size="display-3"
-      class="page-column"
       :supporting-text="supportingText"
     >
       <h1 :id="PAGE_TITLE_ID">
@@ -70,7 +69,6 @@ function goBack(): void {
       </h1>
     </nldd-title>
     <nldd-container
-      class="page-column"
       layout="stack"
       gap="16"
       padding-top="16"

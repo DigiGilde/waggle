@@ -105,11 +105,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown));
       </nldd-toolbar>
     </template>
 
-    <nldd-container
-      class="page-column"
-      gap="8"
-      padding-top="8"
-    >
+    <nldd-container gap="8">
       <div
         v-if="card"
         :class="$style.source"

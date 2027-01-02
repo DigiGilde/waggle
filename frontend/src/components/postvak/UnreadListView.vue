@@ -188,9 +188,10 @@ watch(
 </script>
 
 <template>
-  <div
+  <nldd-container
     ref="bodyRef"
-    :class="['page-column', $style.body]"
+    gap="16"
+    padding-top="16"
     @keydown="onTreeKey"
   >
     <!-- "/" is the Postvak, so this is the first thing a new account sees. -->
@@ -205,7 +206,6 @@ watch(
     <template v-else>
       <ServerTabs
         v-if="showTabs"
-        :class="$style.tabs"
         :tabs="tabs"
         :panel-id="panelId"
         :tab-text="tabText"
@@ -249,11 +249,13 @@ watch(
               data-testid="empty-state"
             />
           </nldd-list>
-          <template v-else>
+          <nldd-container
+            v-else
+            gap="24"
+          >
             <section
               v-for="block in blocks"
               :key="block.key"
-              :class="$style.block"
             >
               <h2
                 v-if="block.heading"
@@ -278,28 +280,14 @@ watch(
                 />
               </ul>
             </section>
-          </template>
+          </nldd-container>
         </nldd-activity-indicator>
       </div>
     </template>
-  </div>
+  </nldd-container>
 </template>
 
 <style module>
-/* Off the page title, tab bar or not: the first thing under it sat flush
-   against the heading. */
-.body {
-  margin-block-start: var(--primitives-space-16);
-}
-
-.tabs {
-  margin-block-end: var(--primitives-space-16);
-}
-
-.block + .block {
-  margin-block-start: var(--primitives-space-24);
-}
-
 /* The tier of a section header on Nog te doen, not a page title: at nldd-title
    size 4 it read as the same level as the h1 above it. */
 .blockHeading {
