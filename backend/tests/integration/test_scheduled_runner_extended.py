@@ -19,7 +19,6 @@ Covers:
   / `_handle_token_invalid` early-returns when op vanishes mid-tick.
 - `_mark_card_done_after_send` no-op branches (card gone, already done,
   reading_list already done).
-- `_patch_peer_baselines_after_send` idempotency on re-send.
 - `_detect_thread_change` no-baseline / replies-removed / reply-deleted /
   reply-edited returns.
 - `scheduled_loop` dry-run-disabled, generic tick-error swallowing, and cancellation handling.
@@ -1155,7 +1154,7 @@ async def test_create_post_generic_exception_retries(
 
 async def test_settle_sent_returns_when_op_missing(shared_session, user_id) -> None:
     """Cover line 304."""
-    await scheduled_runner._settle_sent(uuid.uuid4(), "p", 1, [], user_id)
+    await scheduled_runner._settle_sent(uuid.uuid4(), "p", [], user_id)
 
 
 async def test_settle_cancelled_returns_when_op_missing(shared_session) -> None:
@@ -1219,52 +1218,6 @@ async def test_settle_sent_skips_files_without_ref(
     await shared_session.refresh(op)
     assert op.state == OutgoingState.SENT
     assert deleted == []
-
-
-# ---------- _patch_peer_baselines_after_send idempotency -------------------
-
-
-async def test_patch_peer_baselines_idempotent_when_post_id_already_present(
-    shared_session,
-    user_id,
-    monkeypatch,
-) -> None:
-    """Cover line 366: peer baseline already contains the sent post id."""
-    from waggle.db import session_scope
-
-    card = await _seed_card(shared_session, user_id, source_id="root-1")
-    peer = await _seed_op(
-        shared_session,
-        card,
-        state=OutgoingState.SCHEDULED,
-        content="peer",
-        abort_on_thread_change=True,
-        thread_baseline={
-            "root_post_id": "root-1",
-            "root_update_at_ms": 100,
-            "reply_ids": ["already-there"],
-            "reply_update_at_ms": [42],
-        },
-    )
-    sender = await _seed_op(shared_session, card, state=OutgoingState.SENDING, content="sender")
-    await shared_session.commit()
-
-    async with session_scope() as s:
-        await scheduled_runner._patch_peer_baselines_after_send(
-            s,
-            user_id=user_id,
-            card_id=card.id,
-            root_id="root-1",
-            sent_op_id=sender.id,
-            sent_post_id="already-there",
-            sent_update_at_ms=999,
-        )
-        await s.commit()
-
-    await shared_session.refresh(peer)
-    # Baseline unchanged because already-there was already in reply_ids.
-    assert peer.thread_baseline["reply_ids"] == ["already-there"]
-    assert peer.thread_baseline["reply_update_at_ms"] == [42]
 
 
 # ---------- _mark_card_done_after_send no-op branches ----------------------
@@ -1340,7 +1293,7 @@ async def test_detect_thread_change_no_baseline_root_returns_none(
         async def get_thread(self, post_id):  # pragma: no cover - never reached
             raise AssertionError("get_thread should not be called")
 
-    out = await scheduled_runner._detect_thread_change(_Client(), {})
+    out = await scheduled_runner._detect_thread_change(_Client(), {}, "u1")
     assert out is None
 
 
@@ -1367,6 +1320,7 @@ async def test_detect_thread_change_replies_removed(
             "reply_ids": ["a", "b"],
             "reply_update_at_ms": [200, 300],
         },
+        "u1",
     )
     assert out is not None
     assert "verwijderd" in out
@@ -1397,6 +1351,7 @@ async def test_detect_thread_change_baseline_reply_missing_in_live(
             "reply_ids": ["a"],
             "reply_update_at_ms": [200],
         },
+        "u1",
     )
     assert out == "een eerdere reactie is verwijderd"
 
@@ -1422,6 +1377,7 @@ async def test_detect_thread_change_reply_edited(shared_session, user_id) -> Non
             "reply_ids": ["a"],
             "reply_update_at_ms": [200],
         },
+        "u1",
     )
     assert out == "een eerdere reactie is bewerkt"
 

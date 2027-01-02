@@ -176,6 +176,19 @@ describe('ScheduledPostEditDialog', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it('lets go of the conversation check when its box is unticked', async () => {
+    const { wrapper } = setup(makePost({ abort_on_thread_change: true }));
+    const box = wrapper.get('nldd-checkbox-field');
+    expect(box.attributes('checked')).toBeDefined();
+    box.element.dispatchEvent(new CustomEvent('change', { detail: { checked: false } }));
+    await click(wrapper, 'Opslaan');
+    expect(mutateAsync.mock.calls[0][0]).toMatchObject({ abortOnThreadChange: false });
+  });
+
+  it('offers no box on a message scheduled without the check', () => {
+    expect(setup().wrapper.find('nldd-checkbox-field').exists()).toBe(false);
+  });
+
   it('removing a held attachment then saving sends no refs and deletes nothing', async () => {
     const { wrapper } = setup();
     await removeHeld(wrapper);

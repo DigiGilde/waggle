@@ -961,8 +961,7 @@ async def test_abort_on_thread_change_ignores_own_in_batch_replies(
 ) -> None:
     """Two scheduled posts on the same card, both abort_on_thread_change=true,
     same baseline. The first send adds a reply to the live thread; the second
-    must not be cancelled with thread_changed for that reason - the runner
-    patches peer baselines after each successful send.
+    must not be cancelled with thread_changed for that reason.
     """
     account = await _seed_account(shared_session, user_id)
     card = await _seed_card(shared_session, user_id, source_id="root-1", account_id=account.id)
@@ -1017,6 +1016,8 @@ async def test_abort_on_thread_change_ignores_own_in_batch_replies(
         posts_state[post_id] = {
             "id": post_id,
             "root_id": "root-1",
+            "user_id": "u1",
+            "props": {"waggle_post_id": marker},
             "update_at": update_at,
         }
         return MMPost(
@@ -1040,93 +1041,6 @@ async def test_abort_on_thread_change_ignores_own_in_batch_replies(
     assert op1.state == OutgoingState.SENT, op1.cancellation_detail
     assert op2.state == OutgoingState.SENT, op2.cancellation_detail
     assert sent_counter["n"] == 2
-
-
-async def test_settle_sent_patches_peer_baselines(shared_session, user_id, monkeypatch) -> None:
-    """Same-card peers in state='scheduled' (e.g. a future-scheduled second
-    post) get their baseline patched with the sent post's id + update_at, so
-    the next tick's abort-on-thread-change check passes."""
-    account = await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id, source_id="root-1", account_id=account.id)
-
-    baseline = {
-        "root_post_id": "root-1",
-        "root_update_at_ms": 100,
-        "reply_ids": ["r-a"],
-        "reply_update_at_ms": [200],
-    }
-    # First fires now; second fires later but already has the same baseline.
-    await _seed_op(
-        shared_session,
-        card,
-        content="now",
-        scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
-        abort_on_thread_change=True,
-        thread_baseline=dict(baseline),
-    )
-    op_later = await _seed_op(
-        shared_session,
-        card,
-        content="later",
-        scheduled_at=datetime.now(UTC) + timedelta(hours=1),
-        abort_on_thread_change=True,
-        thread_baseline=dict(baseline),
-    )
-    # An unrelated card's peer must not be touched.
-    other_card = await _seed_card(
-        shared_session, user_id, source_id="root-2", account_id=account.id
-    )
-    other_baseline = {
-        "root_post_id": "root-2",
-        "root_update_at_ms": 50,
-        "reply_ids": [],
-        "reply_update_at_ms": [],
-    }
-    op_other = await _seed_op(
-        shared_session,
-        other_card,
-        content="other",
-        scheduled_at=datetime.now(UTC) + timedelta(hours=1),
-        abort_on_thread_change=True,
-        thread_baseline=dict(other_baseline),
-    )
-    await shared_session.commit()
-
-    _install_get_thread_stub(
-        monkeypatch,
-        {
-            "order": ["root-1", "r-a"],
-            "posts": {
-                "root-1": {"id": "root-1", "root_id": "", "update_at": 100},
-                "r-a": {"id": "r-a", "root_id": "root-1", "update_at": 200},
-            },
-        },
-    )
-
-    async def fake_create(
-        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None, marker=None
-    ):
-        return MMPost(
-            id="p-now",
-            channel_id=channel_id,
-            user_id="u1",
-            message=message,
-            create_at_ms=999,
-            root_id=root_id or "",
-            update_at_ms=999,
-        )
-
-    monkeypatch.setattr(mm_module.MattermostClient, "create_post", fake_create)
-
-    await scheduled_runner.run_one_tick()
-
-    await shared_session.refresh(op_later)
-    assert op_later.state == OutgoingState.SCHEDULED  # untouched by tick
-    assert op_later.thread_baseline["reply_ids"] == ["r-a", "p-now"]
-    assert op_later.thread_baseline["reply_update_at_ms"] == [200, 999]
-
-    await shared_session.refresh(op_other)
-    assert op_other.thread_baseline == other_baseline
 
 
 async def test_a_card_less_reply_sends_into_the_stored_thread_root(
@@ -1345,51 +1259,6 @@ async def test_a_card_less_row_with_no_root_ignores_the_flag(
     assert op.state == OutgoingState.SENT
 
 
-async def test_a_card_less_peer_is_not_cancelled_by_our_own_send(
-    shared_session, user_id, monkeypatch
-) -> None:
-    """Two Postvak replies in one thread: the first one's reply is ours, so the
-    second must not read it as the conversation moving on."""
-    account = await _seed_account(shared_session, user_id)
-    now = datetime.now(UTC)
-    first = await _seed_cardless_reply(shared_session, user_id, account, baseline=_pv_baseline())
-    first.scheduled_at = now - timedelta(seconds=2)
-    later = await _seed_cardless_reply(shared_session, user_id, account, baseline=_pv_baseline())
-    later.scheduled_at = now + timedelta(hours=1)
-    # Another thread of the same user: its baseline must stay untouched.
-    other = await _seed_cardless_reply(
-        shared_session,
-        user_id,
-        account,
-        root_id="root-ander",
-        baseline=_pv_baseline(root_post_id="root-ander"),
-    )
-    other.scheduled_at = now + timedelta(hours=1)
-    other_baseline = dict(other.thread_baseline)
-    await shared_session.commit()
-
-    _install_get_thread_stub(
-        monkeypatch,
-        {
-            "order": ["root-pv", "r-a"],
-            "posts": {
-                "root-pv": {"id": "root-pv", "root_id": "", "update_at": 100},
-                "r-a": {"id": "r-a", "root_id": "root-pv", "update_at": 200},
-            },
-        },
-    )
-    _install_create_post_stub(monkeypatch, post_id="p-mine")
-
-    await scheduled_runner.run_one_tick()
-
-    await shared_session.refresh(first)
-    assert first.state == OutgoingState.SENT
-    await shared_session.refresh(later)
-    assert later.thread_baseline["reply_ids"] == ["r-a", "p-mine"]
-    await shared_session.refresh(other)
-    assert other.thread_baseline == other_baseline
-
-
 async def test_claim_skips_row_under_edit_hold(shared_session, user_id) -> None:
     account = await _seed_account(shared_session, user_id)
     card = await _seed_card(shared_session, user_id, account_id=account.id)
@@ -1427,3 +1296,283 @@ async def test_try_claim_refuses_held_row(shared_session, user_id) -> None:
         assert await scheduled_runner._try_claim(s, op.id) is False
     await shared_session.refresh(op)
     assert op.state == OutgoingState.SCHEDULED
+
+
+# ---------- Direct and group messages ---------------------------------------
+
+_DM_BASELINE = {"conversation": {"channel_id": "chan-postvak", "since_ms": 500}}
+
+
+def _install_new_posts_stub(monkeypatch, result):
+    async def fake_new(self, channel_id, since_ms):
+        assert (channel_id, since_ms) == ("chan-postvak", 500)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    monkeypatch.setattr(mm_module.MattermostClient, "list_new_posts", fake_new)
+
+
+@pytest.mark.parametrize(
+    ("posts", "detail"),
+    [
+        ([{"id": "n1", "user_id": "u2"}], "1 nieuw bericht sinds inplannen"),
+        (
+            [{"id": "n1", "user_id": "u2"}, {"id": "n2", "user_id": "u1"}],
+            "2 nieuwe berichten sinds inplannen",
+        ),
+        # Scheduled through Waggle as well, but by the other side.
+        (
+            [{"id": "n1", "user_id": "u2", "props": {"waggle_post_id": "x"}}],
+            "1 nieuw bericht sinds inplannen",
+        ),
+    ],
+)
+async def test_a_direct_message_is_held_when_something_was_said(
+    shared_session, user_id, monkeypatch, posts, detail
+) -> None:
+    account = await _seed_account(shared_session, user_id)
+    op = await _seed_cardless_reply(
+        shared_session, user_id, account, root_id=None, baseline=_DM_BASELINE
+    )
+    await shared_session.commit()
+    _install_new_posts_stub(monkeypatch, posts)
+    seen: dict = {}
+    _install_create_post_stub(monkeypatch, seen=seen)
+
+    await scheduled_runner.run_one_tick()
+
+    assert seen == {}
+    await shared_session.refresh(op)
+    assert op.state == OutgoingState.CANCELLED
+    assert op.cancellation_reason == CancellationReason.THREAD_CHANGED
+    assert op.cancellation_detail == detail
+
+
+@pytest.mark.parametrize(
+    "posts", [[], [{"id": "n1", "user_id": "u1", "props": {"waggle_post_id": "x"}}]]
+)
+async def test_a_direct_message_goes_out_when_only_our_own_queue_spoke(
+    shared_session, user_id, monkeypatch, posts
+) -> None:
+    account = await _seed_account(shared_session, user_id)
+    op = await _seed_cardless_reply(
+        shared_session, user_id, account, root_id=None, baseline=_DM_BASELINE
+    )
+    await shared_session.commit()
+    _install_new_posts_stub(monkeypatch, posts)
+    _install_create_post_stub(monkeypatch)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == OutgoingState.SENT
+
+
+async def test_an_unticked_direct_message_goes_out_regardless(
+    shared_session, user_id, monkeypatch
+) -> None:
+    account = await _seed_account(shared_session, user_id)
+    op = await _seed_cardless_reply(
+        shared_session, user_id, account, root_id=None, baseline=_DM_BASELINE, abort=False
+    )
+    await shared_session.commit()
+    _install_new_posts_stub(monkeypatch, AssertionError("must not look"))
+    _install_create_post_stub(monkeypatch)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == OutgoingState.SENT
+
+
+async def test_a_conversation_we_cannot_read_is_tried_again(
+    shared_session, user_id, monkeypatch
+) -> None:
+    account = await _seed_account(shared_session, user_id)
+    op = await _seed_cardless_reply(
+        shared_session, user_id, account, root_id=None, baseline=_DM_BASELINE
+    )
+    await shared_session.commit()
+    _install_new_posts_stub(monkeypatch, httpx.ConnectError("weg"))
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == OutgoingState.SCHEDULED
+    assert op.sending_attempts == 1
+
+
+async def test_a_thread_reply_in_a_direct_message_watches_the_conversation_too(
+    shared_session, user_id, monkeypatch
+) -> None:
+    """People answer a direct message outside the thread as well."""
+    account = await _seed_account(shared_session, user_id)
+    op = await _seed_cardless_reply(
+        shared_session, user_id, account, baseline=_pv_baseline(**_DM_BASELINE)
+    )
+    await shared_session.commit()
+    _install_get_thread_stub(
+        monkeypatch,
+        {
+            "posts": {
+                "root-pv": {"id": "root-pv", "update_at": 100},
+                "r-a": {"id": "r-a", "root_id": "root-pv", "update_at": 200},
+            }
+        },
+    )
+    _install_new_posts_stub(monkeypatch, [{"id": "n1", "user_id": "u2"}])
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.cancellation_detail == "1 nieuw bericht sinds inplannen"
+
+
+@pytest.mark.parametrize(
+    ("root_edit", "reply_edit", "detail"),
+    [
+        (0, 0, None),
+        (900, 0, "het hoofdbericht is gewijzigd"),
+        (0, 900, "een eerdere reactie is bewerkt"),
+    ],
+)
+async def test_only_an_edit_counts_as_a_changed_message(
+    shared_session, user_id, monkeypatch, root_edit, reply_edit, detail
+) -> None:
+    """update_at moved on both posts, as it does for more than an edit."""
+    account = await _seed_account(shared_session, user_id)
+    op = await _seed_cardless_reply(
+        shared_session,
+        user_id,
+        account,
+        baseline=_pv_baseline(root_edit_at_ms=0, reply_edit_at_ms=[0]),
+    )
+    await shared_session.commit()
+    _install_get_thread_stub(
+        monkeypatch,
+        {
+            "posts": {
+                "root-pv": {"id": "root-pv", "update_at": 900, "edit_at": root_edit},
+                "r-a": {
+                    "id": "r-a",
+                    "root_id": "root-pv",
+                    "update_at": 900,
+                    "edit_at": reply_edit,
+                },
+            }
+        },
+    )
+    _install_create_post_stub(monkeypatch)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.cancellation_detail == detail
+    assert op.state == (OutgoingState.CANCELLED if detail else OutgoingState.SENT)
+
+
+@pytest.mark.parametrize("own_first", ["card", "postvak"])
+async def test_our_own_queue_never_holds_a_reply_in_the_same_thread(
+    shared_session, user_id, monkeypatch, own_first
+) -> None:
+    """One reply from a card, one from the Postvak: neither is news to the other."""
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, source_id="root-pv", account_id=account.id)
+    baseline = _pv_baseline(root_edit_at_ms=0, reply_edit_at_ms=[0])
+    from_card = await _seed_op(
+        shared_session, card, abort_on_thread_change=True, thread_baseline=baseline
+    )
+    from_postvak = await _seed_cardless_reply(shared_session, user_id, account, baseline=baseline)
+    first, second = (from_card, from_postvak) if own_first == "card" else (from_postvak, from_card)
+    second.scheduled_at = datetime.now(UTC) + timedelta(hours=1)
+    await shared_session.commit()
+    posts = {
+        "root-pv": {"id": "root-pv"},
+        "r-a": {"id": "r-a", "root_id": "root-pv", "user_id": "u2"},
+    }
+    _install_get_thread_stub(monkeypatch, {"posts": posts})
+    _install_create_post_stub(monkeypatch, post_id="p-mine")
+    await scheduled_runner.run_one_tick()
+    await shared_session.refresh(first)
+    assert first.state == OutgoingState.SENT
+
+    posts["p-mine"] = {
+        "id": "p-mine",
+        "root_id": "root-pv",
+        "user_id": "u1",
+        "props": {"waggle_post_id": str(first.id)},
+    }
+    await shared_session.refresh(second)
+    second.scheduled_at = datetime.now(UTC) - timedelta(seconds=1)
+    await shared_session.commit()
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(second)
+    assert second.state == OutgoingState.SENT, second.cancellation_detail
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        # Scheduled through Waggle as well, but by someone else.
+        {"user_id": "u2", "props": {"waggle_post_id": "x"}},
+        # Our own, but typed in Mattermost.
+        {"user_id": "u1", "props": {}},
+    ],
+)
+async def test_another_reply_in_the_thread_still_holds(
+    shared_session, user_id, monkeypatch, reply
+) -> None:
+    account = await _seed_account(shared_session, user_id)
+    op = await _seed_cardless_reply(shared_session, user_id, account, baseline=_pv_baseline())
+    await shared_session.commit()
+    _install_get_thread_stub(
+        monkeypatch,
+        {
+            "posts": {
+                "root-pv": {"id": "root-pv", "update_at": 100},
+                "r-a": {"id": "r-a", "root_id": "root-pv", "update_at": 200},
+                "r-b": {"id": "r-b", "root_id": "root-pv", **reply},
+            }
+        },
+    )
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.cancellation_detail == "1 nieuwe reactie sinds inplannen"
+
+
+@pytest.mark.parametrize(
+    ("root_id", "code", "state", "detail"),
+    [
+        ("root-pv", 403, "failed", "Geen toegang tot dit kanaal (of je mag hier niet posten)."),
+        ("root-pv", 404, "failed", "Het bericht waarop je antwoordt, bestaat niet meer."),
+        (None, 404, "failed", "Dit kanaal bestaat niet meer."),
+        ("root-pv", 503, "scheduled", None),
+    ],
+)
+async def test_a_refused_check_fails_at_once_and_an_outage_is_retried(
+    shared_session, user_id, monkeypatch, root_id, code, state, detail
+) -> None:
+    account = await _seed_account(shared_session, user_id)
+    baseline = _pv_baseline() if root_id else _DM_BASELINE
+    op = await _seed_cardless_reply(
+        shared_session, user_id, account, root_id=root_id, baseline=baseline
+    )
+    await shared_session.commit()
+
+    async def refuse(self, *args):
+        request = httpx.Request("GET", "https://mm.example/api/v4/x")
+        raise httpx.HTTPStatusError(
+            "refused", request=request, response=httpx.Response(code, request=request)
+        )
+
+    monkeypatch.setattr(mm_module.MattermostClient, "get_thread", refuse)
+    monkeypatch.setattr(mm_module.MattermostClient, "list_new_posts", refuse)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert (op.state, op.cancellation_detail) == (state, detail)

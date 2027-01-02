@@ -863,6 +863,30 @@ describe('ReplyComposer', () => {
     });
   });
 
+  it.each([
+    ['ticks the hold-back box again once scheduled', false, true],
+    ['keeps the hold-back box unticked after a failed schedule', true, false],
+  ])('%s', async (_, fails, ticked) => {
+    if (fails) createScheduledMutateAsync.mockRejectedValueOnce(new Error('boom'));
+    const { plugins } = createWrapper();
+    const wrapper = mount(ReplyComposer, {
+      props: { target: cardTarget('c-1') },
+      global: { plugins },
+    });
+    await typeIntoEditor(wrapper, 'hallo');
+    const button = wrapper.findComponent(SendButton);
+    await button.vm.$emit('update:holdBack', false);
+    expect(button.props('holdBack')).toBe(false);
+    button.props('onSchedule')({
+      iso: '2026-08-14T09:00:00Z',
+      abortOnThreadChange: false,
+      markCardDoneOnSend: false,
+    });
+    await flushPromises();
+
+    expect(button.props('holdBack')).toBe(ticked);
+  });
+
   // "Markeer kaart als voltooid na verzenden" used to reach the scheduled path
   // only: ticking it and pressing "Verzend" left the card open, silently.
   describe('mark the card done on send', () => {

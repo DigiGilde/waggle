@@ -24,7 +24,7 @@ from .. import crypto
 from ..config import get_settings
 from ..db import session_scope
 from ..integrations import MattermostClient, MattermostTokenInvalidError
-from ..integrations.mattermost import MattermostError, client_factory
+from ..integrations.mattermost import POST_MARKER_PROP, MattermostError, client_factory
 from ..mm_errors import PERMANENT_MM_DETAIL, PERMANENT_MM_STATUSES
 from ..models import Card, ConnectedAccount, OutgoingPost
 from ..models.account import AccountStatus
@@ -79,6 +79,8 @@ _DELIVERY_UNCERTAIN_DETAIL = (
     "De verbinding viel weg tijdens het verzenden en Waggle kon niet nagaan of het "
     "bericht is aangekomen. Controleer het kanaal voordat je opnieuw verstuurt."
 )
+
+_THREAD_GONE_DETAIL = "Het bericht waarop je antwoordt, bestaat niet meer."
 
 _INTERRUPTED_DETAIL = "Het verzenden is onderbroken."
 
@@ -258,7 +260,7 @@ async def _check_delivery(op_id: uuid.UUID) -> None:
     if post is None:
         await _settle_retry(op_id, last_error or _INTERRUPTED_DETAIL)
     else:
-        await _settle_sent(op_id, post.id, post.update_at_ms, files, user_id, post.root_id)
+        await _settle_sent(op_id, post.id, files, user_id)
 
 
 # ---------- Phase 2: per-row send -------------------------------------------
@@ -441,6 +443,8 @@ async def _process_one(
         attempts = op.sending_attempts
         destination = op.destination
         stored_root_id = op.root_id
+        account = await s.get(ConnectedAccount, op.account_id) if op.account_id else None
+        own_mm_user_id = account.meta.get("user_id") if account else None
         if card_id is not None:
             card = await s.get(Card, card_id)
             if card is None:
@@ -457,18 +461,32 @@ async def _process_one(
             await _settle_failed(op_id, "kaart mist kanaal-id", CancellationReason.MM_FAILURE)
             return
 
-    # Abort-on-thread-change: compare baseline to live thread. Only for a row that
-    # is actually going into the thread it watched - a card row says so through
-    # destination, a card-less one through the root it stored, and a row landing at
-    # channel level must not be cancelled by a thread it is not joining.
+    # Abort-on-thread-change: compare baseline to the live conversation. The thread
+    # only counts for a row that is actually going into it - a card row says so
+    # through destination, a card-less one through the root it stored, and a row
+    # landing at channel level must not be cancelled by a thread it is not joining.
     targets_thread = (
         destination is OutgoingDestination.THREAD if card_id is not None else bool(stored_root_id)
     )
-    if abort_on_change and baseline is not None and targets_thread:
+    if abort_on_change and baseline is not None:
         try:
-            changed = await _detect_thread_change(client, baseline)
+            changed = (
+                await _detect_thread_change(client, baseline, own_mm_user_id)
+                if targets_thread
+                else None
+            )
+            if changed is None:
+                changed = await _detect_new_messages(client, baseline, own_mm_user_id)
         except MattermostTokenInvalidError:
             await _handle_token_invalid([op_id])
+            return
+        except httpx.HTTPStatusError as exc:
+            code = exc.response.status_code
+            await _settle_mm_error(
+                op_id,
+                MattermostError(_sanitize_error(exc), status_code=code),
+                detail=_THREAD_GONE_DETAIL if code == 404 and targets_thread else None,
+            )
             return
         except Exception as exc:  # noqa: BLE001 - any verify failure routes to retry path
             # Treat any other error as "can't verify" -> retry path.
@@ -547,7 +565,7 @@ async def _process_one(
         return
 
     # Success.
-    await _settle_sent(op_id, post.id, post.update_at_ms, files, row_user_id, root_id)
+    await _settle_sent(op_id, post.id, files, row_user_id)
     log.info("scheduled_post_sent", op_id=op_id, post_id=post.id, attempt=attempts + 1)
 
 
@@ -567,18 +585,10 @@ async def _persist_files_memo(op_id: uuid.UUID, files: list[dict[str, Any]]) -> 
 async def _settle_sent(
     op_id: uuid.UUID,
     sent_post_id: str,
-    sent_update_at_ms: int,
     files: list[dict[str, Any]],
     user_id: uuid.UUID,
-    root_id: str | None = None,
 ) -> None:
-    """Mark sent + clean up local files + optionally complete the card.
-
-    Also patches thread_baseline of peer scheduled posts in the same thread so
-    that abort_on_thread_change does not cancel them just because this post
-    added a reply they didn't see at scheduling time. See
-    `_patch_peer_baselines_after_send`.
-    """
+    """Mark sent + clean up local files + optionally complete the card."""
     mark_done = False
     card_id = None
     async with session_scope() as s:
@@ -601,19 +611,6 @@ async def _settle_sent(
                 {"count": att_count, "mode": "scheduled", "post_id": sent_post_id},
                 user_id=user_id,
             )
-        # A card-less row has no card to group peers by, so its peers are the
-        # user's own scheduled replies into the same thread. A row that went to
-        # channel level joined no thread and has no peers to patch.
-        if card_id is not None or root_id:
-            await _patch_peer_baselines_after_send(
-                s,
-                user_id=user_id,
-                card_id=card_id,
-                root_id=root_id,
-                sent_op_id=op_id,
-                sent_post_id=sent_post_id,
-                sent_update_at_ms=sent_update_at_ms,
-            )
     # File cleanup runs only after OutgoingState.SENT has committed. If it ran inside the
     # transaction and the process died before the commit, _check_delivery
     # could put this (already-sent) row back in the queue while its bytes were already gone, so
@@ -626,63 +623,6 @@ async def _settle_sent(
             await outgoing_post_service._delete_orphan_refs(s, refs, user_id)
     if mark_done and card_id is not None:
         await _mark_card_done_after_send(card_id)
-
-
-async def _patch_peer_baselines_after_send(
-    session,
-    *,
-    user_id: uuid.UUID,
-    card_id: uuid.UUID | None,
-    root_id: str | None,
-    sent_op_id: uuid.UUID,
-    sent_post_id: str,
-    sent_update_at_ms: int,
-) -> None:
-    """Append the just-sent post to peer baselines so they don't see it as a
-    new external reply.
-
-    A user can schedule several posts into one thread - on the same card, or as
-    several Postvak replies. When the first one fires, the live thread gains its
-    reply. The second post's baseline still reflects the pre-send thread, so its
-    abort_on_thread_change check would detect "1 nieuwe reactie sinds inplannen"
-    and cancel - even though the "new" reply is one we just posted ourselves.
-
-    Peers are the card's other rows, or - for a card-less row, which has no card
-    to group by - this user's other rows into the same thread root. Both are then
-    filtered on the baseline actually watching the root we posted into, so a peer
-    on another thread is left alone.
-    """
-    scope = (
-        OutgoingPost.card_id == card_id
-        if card_id is not None
-        else and_(OutgoingPost.user_id == user_id, OutgoingPost.card_id.is_(None))
-    )
-    q = select(OutgoingPost).where(
-        and_(
-            scope,
-            OutgoingPost.id != sent_op_id,
-            OutgoingPost.state.in_((OutgoingState.SCHEDULED, OutgoingState.SENDING)),
-            OutgoingPost.abort_on_thread_change.is_(True),
-            OutgoingPost.thread_baseline.isnot(None),
-        )
-    )
-    peers = list((await session.execute(q)).scalars().all())
-    for peer in peers:
-        baseline = dict(peer.thread_baseline or {})
-        if root_id and baseline.get("root_post_id") != root_id:
-            continue
-        reply_ids = list(baseline.get("reply_ids") or [])
-        reply_updates = list(baseline.get("reply_update_at_ms") or [])
-        if sent_post_id in reply_ids:
-            # Idempotent: already patched in a prior send (e.g. retry of this
-            # row that ended up succeeding twice in different ticks).
-            continue
-        reply_ids.append(sent_post_id)
-        reply_updates.append(int(sent_update_at_ms or 0))
-        baseline["reply_ids"] = reply_ids
-        baseline["reply_update_at_ms"] = reply_updates
-        peer.thread_baseline = baseline
-        peer.updated_at = utcnow()
 
 
 async def _mark_card_done_after_send(card_id: uuid.UUID) -> None:
@@ -760,14 +700,17 @@ async def _settle_failed(
         op.updated_at = utcnow()
 
 
-async def _settle_mm_error(op_id: uuid.UUID, exc: MattermostError) -> None:
+async def _settle_mm_error(
+    op_id: uuid.UUID, exc: MattermostError, *, detail: str | None = None
+) -> None:
     """Route an MM send failure. A permanent rejection (400/403/404/413) fails the
     row with a Dutch reason and no retry; anything else (429/5xx/timeout/network)
-    takes the backoff retry path. 401 is handled by the caller before this."""
+    takes the backoff retry path. 401 is handled by the caller before this.
+    `detail` replaces the standard reason where the caller knows a better one."""
     if exc.status_code in PERMANENT_MM_STATUSES:
         await _settle_failed(
             op_id,
-            PERMANENT_MM_DETAIL[exc.status_code],
+            detail or PERMANENT_MM_DETAIL[exc.status_code],
             CancellationReason.MM_FAILURE,
             last_error=_sanitize_error(exc),
         )
@@ -864,7 +807,16 @@ async def _resolve_thread_root_for_send(client: MattermostClient, card_id: uuid.
     return root_id
 
 
-async def _detect_thread_change(client: MattermostClient, baseline: dict[str, Any]) -> str | None:
+def _sent_by_our_runner(post: dict[str, Any], own_mm_user_id: str | None) -> bool:
+    """Whether this user scheduled the post too. It was already waiting when the
+    message being checked was written, so it is no news. The marker alone does
+    not say whose it is: others may use Waggle as well."""
+    return post.get("user_id") == own_mm_user_id and POST_MARKER_PROP in (post.get("props") or {})
+
+
+async def _detect_thread_change(
+    client: MattermostClient, baseline: dict[str, Any], own_mm_user_id: str | None
+) -> str | None:
     """Compare live thread to the baseline snapshot. Return change-detail or None.
 
     Returned strings are surfaced in the UI (Verzendproblemen banner +
@@ -877,28 +829,50 @@ async def _detect_thread_change(client: MattermostClient, baseline: dict[str, An
     posts = thread.get("posts") or {}
     root = posts.get(root_id) or {}
 
-    baseline_root_at = baseline.get("root_update_at_ms") or 0
-    if int(root.get("update_at") or 0) != baseline_root_at:
+    # A row scheduled before edit_at was stored still compares update_at.
+    changed_at = "edit_at" if "root_edit_at_ms" in baseline else "update_at"
+    if int(root.get(changed_at) or 0) != (baseline.get(f"root_{changed_at}_ms") or 0):
         return "het hoofdbericht is gewijzigd"
 
     baseline_replies = list(baseline.get("reply_ids") or [])
-    baseline_reply_updates = list(baseline.get("reply_update_at_ms") or [])
+    baseline_reply_updates = list(baseline.get(f"reply_{changed_at}_ms") or [])
     live_replies = [
-        pid for pid, p in posts.items() if pid != root_id and (p.get("root_id") == root_id)
+        pid
+        for pid, p in posts.items()
+        if p.get("root_id") == root_id
+        and (pid in baseline_replies or not _sent_by_our_runner(p, own_mm_user_id))
     ]
     diff = len(live_replies) - len(baseline_replies)
     if diff > 0:
         return f"{diff} nieuwe reactie{'s' if diff != 1 else ''} sinds inplannen"
     if diff < 0:
         return f"{-diff} reactie{'s' if -diff != 1 else ''} verwijderd sinds inplannen"
-    # Same count: compare each baseline id is still present + update_at unchanged.
+    # Same count: compare each baseline id is still present + unedited.
     for idx, rid in enumerate(baseline_replies):
         if rid not in posts:
             return "een eerdere reactie is verwijderd"
-        live_update = int((posts.get(rid) or {}).get("update_at") or 0)
+        live_update = int((posts.get(rid) or {}).get(changed_at) or 0)
         if idx < len(baseline_reply_updates) and live_update != baseline_reply_updates[idx]:
             return "een eerdere reactie is bewerkt"
     return None
+
+
+async def _detect_new_messages(
+    client: MattermostClient, baseline: dict[str, Any], own_mm_user_id: str | None
+) -> str | None:
+    """New messages in the direct or group message the baseline watches, as a
+    Dutch change-detail, or None."""
+    watched = baseline.get("conversation")
+    if not watched:
+        return None
+    new = [
+        p
+        for p in await client.list_new_posts(watched["channel_id"], watched["since_ms"])
+        if not _sent_by_our_runner(p, own_mm_user_id)
+    ]
+    if not new:
+        return None
+    return f"{len(new)} nieuw{'e berichten' if len(new) != 1 else ' bericht'} sinds inplannen"
 
 
 # ---------- Lifespan helpers ------------------------------------------------

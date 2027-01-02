@@ -196,9 +196,8 @@ class OutgoingPost(Base):
         nullable=True,
     )
     cancellation_detail: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    # Snapshot taken at scheduling time; compared to live thread on tick when
-    # abort_on_thread_change is true. Shape: {root_post_id, root_update_at_ms,
-    # reply_ids: [...], reply_update_at_ms: [...]}.
+    # Snapshot taken at scheduling time; compared to the live conversation on tick
+    # when abort_on_thread_change is true. Shape: see `snapshot_baseline`.
     thread_baseline: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     # List of {ref, name, mime, size, mm_file_id?}. Files live on local disk
     # under WAGGLE_DATA_DIR/outgoing-files/{outgoing_id}/{filename}; mm_file_id

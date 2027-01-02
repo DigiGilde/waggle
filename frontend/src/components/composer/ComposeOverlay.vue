@@ -45,7 +45,7 @@ import type { NewMessageDraft, Target } from '../../types/api';
 import { notificationBus } from '../notifications';
 import { COMPOSER_WORKSPACE_ROWS } from './composerCommands';
 import MessageEditor from './MessageEditor.vue';
-import { useChannelTypeahead } from './replyTarget';
+import { CONVERSATION_SCHEDULE, SCHEDULE_ONLY, useChannelTypeahead } from './replyTarget';
 import SavedIndicator from './SavedIndicator.vue';
 import SendButton from './SendButton.vue';
 import TargetPicker from './TargetPicker.vue';
@@ -71,6 +71,7 @@ const errorMsg = ref<string | null>(null);
 // a dead backend eats every debounced save silently while the file header
 // promises "a reload does not lose the message".
 const saveError = ref<string | null>(null);
+const holdBack = ref(true);
 // The new-message concept being edited. null = a fresh message not yet persisted;
 // the first autosave creates the concept and adopts its id.
 const currentDraftId = ref<string | null>(null);
@@ -408,6 +409,7 @@ function resetLocal() {
   clear();
   errorMsg.value = null;
   saveError.value = null;
+  holdBack.value = true;
 }
 
 function close() {
@@ -551,7 +553,11 @@ function openScheduleFromShortcut(): void {
   sendButtonRef.value?.openSchedule();
 }
 
-function handleSchedule(args: { iso: string }) {
+const scheduleOptions = computed(() =>
+  target.value && target.value.kind !== 'channel' ? CONVERSATION_SCHEDULE : SCHEDULE_ONLY,
+);
+
+function handleSchedule(args: { iso: string; abortOnThreadChange: boolean }) {
   if (!canSend.value || createScheduled.isPending.value || !accountId.value || !target.value) {
     return;
   }
@@ -571,6 +577,7 @@ function handleSchedule(args: { iso: string }) {
       dmUserId: isPerson ? t.mm_user_id : null,
       fileRefs: [...doneRefs.value],
       idempotencyKey: ctx.attempt,
+      abortOnThreadChange: args.abortOnThreadChange,
     },
     {
       onSuccess: () => {
@@ -687,8 +694,10 @@ function onModalOpen(): void {
             <template #actions>
               <SendButton
                 ref="sendButtonRef"
+                v-model:hold-back="holdBack"
                 :on-send="handleSend"
                 :on-schedule="handleSchedule"
+                :options="scheduleOptions"
                 :disabled="!canSend || createScheduled.isPending.value"
                 :schedule-disabled-reason="sendDisabledReason"
                 :is-sending="sendMessage.isPending.value || createScheduled.isPending.value"

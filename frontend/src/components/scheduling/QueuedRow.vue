@@ -13,7 +13,8 @@
     - Open:       failed/cancelled rows: take the message back as a draft,
                   on its card or in the composer (emit open)
     - Resend:     failed/cancelled rows: "Opnieuw verzenden" (emit
-                  resend) queues the row itself again, unchanged
+                  resend) queues the row itself again, unchanged. Reads
+                  "Toch verzenden" on a row held back by its conversation
     - Dismiss:    failed/cancelled rows: "Niet verzenden" (emit dismiss)
                   for a stop the user has seen and lets go
 -->
@@ -83,6 +84,16 @@ const isPending = computed(() => props.post.state === 'scheduled');
 const isSending = computed(() => props.post.state === 'sending');
 // Only a post that never reached Mattermost can be taken back or sent again.
 const canRetry = computed(() => props.post.state === 'failed' || props.post.state === 'cancelled');
+
+// Held back because the conversation moved on: nothing went wrong, the user decides.
+const isHeldBack = computed(
+  () => props.post.state === 'cancelled' && props.post.cancellation_reason === 'thread_changed',
+);
+const stateLabel = computed(() =>
+  isHeldBack.value
+    ? { text: 'Tegengehouden', color: 'warning' as const }
+    : STATE_LABEL[props.post.state],
+);
 
 // Three kinds of row, and card_id alone tells only two of them apart. A
 // card-less row that carries a thread root is a Postvak reply (WDR-0011): no
@@ -168,9 +179,9 @@ function onCardClick(e: MouseEvent) {
       >
         <nldd-tag
           v-if="stateTag"
-          :color="STATE_LABEL[post.state].color"
+          :color="stateLabel.color"
           size="sm"
-          :text="STATE_LABEL[post.state].text"
+          :text="stateLabel.text"
         />
         <nldd-text
           v-if="post.scheduled_at"
@@ -237,9 +248,9 @@ function onCardClick(e: MouseEvent) {
       />
       <nldd-text
         v-if="post.cancellation_detail"
-        color="critical"
+        :color="isHeldBack ? undefined : 'critical'"
       >
-        <p><strong>Probleem:</strong> {{ post.cancellation_detail }}</p>
+        <p><strong>{{ isHeldBack ? 'Tegengehouden:' : 'Probleem:' }}</strong> {{ post.cancellation_detail }}</p>
       </nldd-text>
       <nldd-text
         v-if="post.last_error && post.state === 'failed' && post.last_error !== post.cancellation_detail"
@@ -271,12 +282,12 @@ function onCardClick(e: MouseEvent) {
             @click="emit('open')"
           />
         </nldd-tooltip>
-        <nldd-tooltip text="Verstuur het bericht ongewijzigd opnieuw">
+        <nldd-tooltip :text="isHeldBack ? 'Verstuur het bericht nu, ongewijzigd' : 'Verstuur het bericht ongewijzigd opnieuw'">
           <nldd-button
             size="sm"
             appearance="neutral-transparent"
             :start-icon="ACTION_ICON.resend"
-            text="Opnieuw verzenden"
+            :text="isHeldBack ? 'Toch verzenden' : 'Opnieuw verzenden'"
             @click="emit('resend')"
           />
         </nldd-tooltip>

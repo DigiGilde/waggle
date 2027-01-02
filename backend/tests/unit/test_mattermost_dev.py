@@ -628,6 +628,13 @@ async def test_a_marked_post_is_found_again() -> None:
     assert await client.find_marked_post(_SAM.id, "m-2", since=since) is None
 
 
+async def test_list_new_posts_returns_what_was_sent_since() -> None:
+    client = _client()
+    post = await client.create_post(channel_id=_SAM.id, message="hallo")
+    assert [p["id"] for p in await client.list_new_posts(_SAM.id, 0)] == [post.id]
+    assert await client.list_new_posts(_SAM.id, post.create_at_ms) == []
+
+
 async def test_upload_file_pretends_to_park_the_bytes() -> None:
     up = await _client().upload_file(channel_id=_SAM.id, filename="a.txt", content=b"abc")
     assert up.id.startswith("dev-file-")

@@ -717,6 +717,7 @@ async def patch_scheduled(
     sequence: int | None,
     file_refs: list[str] | None,
     abort_on_thread_change: bool | None,
+    thread_baseline: dict[str, Any] | None = None,
 ) -> OutgoingPost:
     op = await get_scheduled(session, user_id, op_id)
     if op is None:
@@ -735,6 +736,8 @@ async def patch_scheduled(
         op.sequence = sequence
     if abort_on_thread_change is not None:
         op.abort_on_thread_change = abort_on_thread_change
+    if thread_baseline is not None:
+        op.thread_baseline = thread_baseline
     if file_refs is not None:
         await _replace_files(session, op, file_refs, user_id)
     op.updated_at = utcnow()
@@ -755,8 +758,11 @@ async def schedule_now(session: AsyncSession, user_id: uuid.UUID, op_id: uuid.UU
         raise ScheduledPostLockedError(op_id)
     if op.state == OutgoingState.SCHEDULED:
         op.scheduled_at = utcnow() - timedelta(seconds=1)
-        # An explicit "send now" outranks an edit dialog left open elsewhere.
+        # An explicit "send now" outranks an edit dialog left open elsewhere, and
+        # whatever was said in the conversation since.
         op.editing_until = None
+        op.abort_on_thread_change = False
+        op.thread_baseline = None
         op.updated_at = utcnow()
         await session.flush()
     return op

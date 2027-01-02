@@ -113,7 +113,7 @@ const openScheduleSpy = vi.fn();
 vi.mock('./SendButton.vue', () => ({
   default: defineComponent({
     name: 'SendButton',
-    props: ['onSend', 'onSchedule', 'disabled', 'scheduleDisabledReason', 'isSending', 'newMessage'],
+    props: ['onSend', 'onSchedule', 'disabled', 'scheduleDisabledReason', 'isSending', 'options'],
     setup(props, { expose }) {
       expose({ openSchedule: openScheduleSpy });
       return () => [
@@ -130,7 +130,7 @@ vi.mock('./SendButton.vue', () => ({
           'button',
           {
             'data-testid': 'schedule',
-            onClick: () => props.onSchedule?.({ iso: '2030-01-01T10:00:00.000Z' }),
+            onClick: () => props.onSchedule?.({ iso: '2030-01-01T10:00:00.000Z', abortOnThreadChange: true }),
           },
           'Inplannen',
         ),
@@ -242,6 +242,30 @@ describe('ComposeOverlay', () => {
 
     await wrapper.get('[data-testid="pick-target"]').trigger('click');
     expect(hint()).toBe('');
+  });
+
+  it('can hold a message to a person back, not one to a channel', async () => {
+    const wrapper = mountOverlay();
+    await flushPromises();
+    const canHoldBack = () =>
+      wrapper.getComponent({ name: 'SendButton' }).props('options').abortOnThreadChange;
+
+    await wrapper.get('[data-testid="pick-target"]').trigger('click');
+    expect(canHoldBack()).toBe(false);
+
+    wrapper.getComponent({ name: 'TargetPicker' }).vm.$emit('update:modelValue', {
+      kind: 'person',
+      display_name: 'Noor',
+      mm_user_id: 'u-noor',
+    });
+    await flushPromises();
+    expect(canHoldBack()).toBe(true);
+
+    await wrapper.get('[data-testid="editor"]').setValue('tot morgen');
+    await wrapper.get('[data-testid="schedule"]').trigger('click');
+    await flushPromises();
+    const call = (api.post as Mock).mock.calls.find((c) => c[0] === '/api/scheduled-posts');
+    expect(call![1]).toMatchObject({ dm_user_id: 'u-noor', abort_on_thread_change: true });
   });
 
   it('send-now posts to /api/messages with the chosen target and content', async () => {
