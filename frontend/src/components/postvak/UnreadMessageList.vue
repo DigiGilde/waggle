@@ -718,8 +718,11 @@ const {
 @media (max-width: 640px) {
   .newDivider,
   .threadDone {
-    margin-left: var(--primitives-space-12);
+    margin-left: 0;
   }
+
+  .newDivider { padding-right: 0; }
+  .earlierLine { margin-left: calc(-1 * var(--primitives-space-4)); }
 }
 
 /* Always visible, never hover-only: the action has to be reachable by keyboard

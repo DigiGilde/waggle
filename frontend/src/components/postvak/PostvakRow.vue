@@ -358,7 +358,7 @@ const ariaLabel = computed(() => {
 }
 
 .body {
-  padding: 0 var(--primitives-space-4) var(--primitives-space-8) var(--primitives-space-32);
+  padding: 0 0 var(--primitives-space-8) var(--primitives-space-32);
 }
 
 /* A phone has no width to spare for lining the messages up under the name. */

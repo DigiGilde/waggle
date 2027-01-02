@@ -9,6 +9,7 @@ import { getFocusableWithin } from '../../composables/useCardKeyboardNav';
 import { announce, useSectionDnd } from '../../composables/useSortable';
 import { shortcutsEnabled } from '../../lib/shortcuts';
 import { pageView } from '../../lib/scrollport';
+import { isPhone } from '../../stores/menuPanel';
 
 const REORDER_DEBOUNCE_MS = 500;
 
@@ -231,6 +232,7 @@ async function keepCardInViewAfterMove(id: string, previouslyFocused: HTMLElemen
           dnd.activeId.value === id ? $style.isDragging : '',
         ]"
       >
+        <nldd-divider v-if="isPhone && (visiblePos.get(id) ?? 1) > 1" />
         <ItemSlot :node="renderItem(id, visiblePos.get(id) ?? 0, visibleOrder.length)" />
       </li>
     </ul>
@@ -317,4 +319,14 @@ async function keepCardInViewAfterMove(id: string, previouslyFocused: HTMLElemen
    half = 4px, minus half line-height 1.5px = -5.5px from item edge). */
 .dropBefore::before { top: calc(var(--primitives-space-8) * -0.5 - 1.5px); opacity: 1; }
 .dropAfter::after { bottom: calc(var(--primitives-space-8) * -0.5 - 1.5px); opacity: 1; }
+
+/* Rows with a line between them (CardShell), so no gap to put the drop line in. */
+@media (max-width: 640px) {
+  .list { gap: 0; }
+  /* The card hangs outside its list item, so the shadow goes around the card. */
+  .isDragging { box-shadow: none; }
+  .isDragging [role='article'] { box-shadow: var(--semantics-overlays-box-shadow); }
+  .dropBefore::before { top: -1.5px; }
+  .dropAfter::after { bottom: -1.5px; }
+}
 </style>

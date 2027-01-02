@@ -377,112 +377,117 @@ function afterLoad(
         :aria-label="copy.region"
         tabindex="-1"
       >
-        <div
-          role="status"
-          aria-live="polite"
-          class="visually-hidden"
+        <nldd-container
+          padding="12"
+          sm-padding="0"
         >
-          {{ live }}
-        </div>
-
-        <!-- Window chrome, kept out of thread mode: a disabled query keeps
-             serving the pages the cache still holds, flags and all. -->
-        <p
-          v-if="!threadMode && isError"
-          :class="$style.loadError"
-          role="alert"
-        >
-          Meer berichten laden is mislukt.
-        </p>
-
-        <p
-          v-if="threadFailed"
-          :class="$style.loadError"
-          role="alert"
-        >
-          De antwoorden op dit bericht konden niet worden geladen.
-        </p>
-
-        <nldd-button
-          v-if="!threadMode && hasPreviousPage"
-          ref="earlierRef"
-          appearance="accent-transparent"
-          width="full"
-          start-icon="chevron-up-small"
-          :text="isFetchingPreviousPage ? 'Eerdere berichten laden...' : 'Toon eerdere berichten'"
-          @click="loadEarlier"
-        />
-
-        <ol
-          :class="$style.list"
-          role="list"
-        >
-          <template
-            v-for="group in timeline"
-            :key="group.rootId"
+          <div
+            role="status"
+            aria-live="polite"
+            class="visually-hidden"
           >
-            <MessageItem
-              v-if="!isThreadGroup(group)"
-              v-bind="itemProps"
-              :msg="group.rows[0].msg"
-              :indented="false"
-              @open-images="lightbox.openImages"
-            />
+            {{ live }}
+          </div>
 
-            <!-- The thread as one element: the tinted block is drawn on this
-                 row, and the row that folds its replies away belongs inside
-                 it. -->
-            <li
-              v-else
-              :class="$style.group"
+          <!-- Window chrome, kept out of thread mode: a disabled query keeps
+               serving the pages the cache still holds, flags and all. -->
+          <p
+            v-if="!threadMode && isError"
+            :class="$style.loadError"
+            role="alert"
+          >
+            Meer berichten laden is mislukt.
+          </p>
+
+          <p
+            v-if="threadFailed"
+            :class="$style.loadError"
+            role="alert"
+          >
+            De antwoorden op dit bericht konden niet worden geladen.
+          </p>
+
+          <nldd-button
+            v-if="!threadMode && hasPreviousPage"
+            ref="earlierRef"
+            appearance="accent-transparent"
+            width="full"
+            start-icon="chevron-up-small"
+            :text="isFetchingPreviousPage ? 'Eerdere berichten laden...' : 'Toon eerdere berichten'"
+            @click="loadEarlier"
+          />
+
+          <ol
+            :class="$style.list"
+            role="list"
+          >
+            <template
+              v-for="group in timeline"
+              :key="group.rootId"
             >
-              <ol
-                :class="$style.list"
-                role="list"
+              <MessageItem
+                v-if="!isThreadGroup(group)"
+                v-bind="itemProps"
+                :msg="group.rows[0].msg"
+                :indented="false"
+                @open-images="lightbox.openImages"
+              />
+
+              <!-- The thread as one element: the tinted block is drawn on this
+                   row, and the row that folds its replies away belongs inside
+                   it. -->
+              <li
+                v-else
+                :class="$style.group"
               >
-                <MessageItem
-                  v-for="row in group.rows"
-                  :key="row.msg.post_id"
-                  v-bind="itemProps"
-                  :msg="row.msg"
-                  :indented="row.indented"
-                  @open-images="lightbox.openImages"
-                />
-
-                <li v-if="hasFailed(group)">
-                  <p
-                    :class="$style.loadError"
-                    role="alert"
-                  >
-                    De antwoorden op dit bericht konden niet worden geladen.
-                  </p>
-                </li>
-
-                <li v-if="group.collapse">
-                  <!-- A failed row retries instead of folding. -->
-                  <nldd-button
-                    size="sm"
-                    appearance="accent-transparent"
-                    :start-icon="hasFailed(group) ? 'arrow-clockwise' : group.expanded ? 'chevron-up-small' : 'chevron-down-small'"
-                    :text="foldLabel(group)"
-                    :expanded="(!hasFailed(group) && group.expanded) || undefined"
-                    @click="onFold(group)"
+                <ol
+                  :class="$style.list"
+                  role="list"
+                >
+                  <MessageItem
+                    v-for="row in group.rows"
+                    :key="row.msg.post_id"
+                    v-bind="itemProps"
+                    :msg="row.msg"
+                    :indented="row.indented"
+                    @open-images="lightbox.openImages"
                   />
-                </li>
-              </ol>
-            </li>
-          </template>
-        </ol>
 
-        <nldd-button
-          v-if="!threadMode && hasNextPage"
-          ref="laterRef"
-          appearance="accent-transparent"
-          width="full"
-          start-icon="chevron-down-small"
-          :text="isFetchingNextPage ? 'Latere berichten laden...' : 'Toon latere berichten'"
-          @click="loadLater"
-        />
+                  <li v-if="hasFailed(group)">
+                    <p
+                      :class="$style.loadError"
+                      role="alert"
+                    >
+                      De antwoorden op dit bericht konden niet worden geladen.
+                    </p>
+                  </li>
+
+                  <li v-if="group.collapse">
+                    <!-- A failed row retries instead of folding. -->
+                    <nldd-button
+                      size="sm"
+                      appearance="accent-transparent"
+                      :start-icon="hasFailed(group) ? 'arrow-clockwise' : group.expanded ? 'chevron-up-small' : 'chevron-down-small'"
+                      :text="foldLabel(group)"
+                      :expanded="(!hasFailed(group) && group.expanded) || undefined"
+                      @click="onFold(group)"
+                    />
+                  </li>
+                </ol>
+              </li>
+            </template>
+          </ol>
+
+          <nldd-button
+            v-if="!threadMode && hasNextPage"
+            ref="laterRef"
+            appearance="accent-transparent"
+            width="full"
+            start-icon="chevron-down-small"
+            :text="isFetchingNextPage ? 'Latere berichten laden...' : 'Toon latere berichten'"
+            @click="loadLater"
+          />
+        </nldd-container>
       </div>
     </template>
 
@@ -500,7 +505,6 @@ function afterLoad(
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--primitives-corner-radius-sm);
   background: var(--semantics-surfaces-base-background-color);
-  padding: var(--primitives-space-12);
 }
 
 /* Also the group's own list: the rows inside a thread space like the rows
@@ -540,5 +544,16 @@ function afterLoad(
   padding: var(--primitives-space-12);
   color: var(--semantics-content-secondary-color);
   font-size: var(--primitives-font-size-80);
+}
+
+/* The messages stand in the page itself on a phone, not in a frame of their own. */
+@media (max-width: 640px) {
+  .scroll {
+    border: 0;
+  }
+
+  .group {
+    margin-inline: calc(-1 * var(--primitives-space-8));
+  }
 }
 </style>

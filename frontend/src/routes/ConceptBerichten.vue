@@ -28,6 +28,7 @@ import { isDraftDiscarding, isDraftPending } from '../lib/pendingDrafts';
 import { formatRelative } from '../lib/timeFormat';
 import { useComposer } from '../stores/composer';
 import type { Card, CardContent, Draft, MattermostSourceData } from '../types/api';
+import { isPhone } from '../stores/menuPanel';
 
 // Async: it carries the editor.
 const PostvakReplyDialog = defineAsyncComponent(
@@ -229,81 +230,85 @@ function discardRow(r: DraftRow): void {
       <!-- role="article", not "button": a button role flattens descendants
            for assistive tech and the Antwoord heading would disappear.
            Same clickable-article pattern as the Notities rows. -->
-      <CardShell
-        v-for="r in rows"
+      <template
+        v-for="(r, i) in rows"
         :key="r.key"
-        :data-card-id="r.draft.card_id ?? undefined"
-        role="article"
-        :aria-label="r.isNewMessage ? 'Concept: nieuw bericht' : r.postvakReply ? `Concept: ${r.targetLabel}` : r.author ? `Concept voor bericht van ${r.author}` : 'Concept'"
-        tabindex="0"
-        @click="openRow(r)"
-        @keydown="onKey($event, r)"
       >
-        <div
-          v-if="r.isNewMessage || r.postvakReply"
-          :class="$style.context"
+        <nldd-divider v-if="isPhone && i > 0" />
+        <CardShell
+          :data-card-id="r.draft.card_id ?? undefined"
+          role="article"
+          :aria-label="r.isNewMessage ? 'Concept: nieuw bericht' : r.postvakReply ? `Concept: ${r.targetLabel}` : r.author ? `Concept voor bericht van ${r.author}` : 'Concept'"
+          tabindex="0"
+          @click="openRow(r)"
+          @keydown="onKey($event, r)"
         >
-          <span :class="$style.crumb">{{ r.targetLabel }}</span>
-        </div>
-        <div
-          v-else-if="r.sd"
-          :class="$style.context"
-        >
-          <span :class="$style.crumb">
-            <MmSourceBreadcrumb
-              :sd="r.sd"
-              :content="r.content"
-              :content-settled="r.contentMissing"
-              :scheme="scheme"
-              :server="r.server?.label"
-              :server-url="r.server?.url"
+          <div
+            v-if="r.isNewMessage || r.postvakReply"
+            :class="$style.context"
+          >
+            <span :class="$style.crumb">{{ r.targetLabel }}</span>
+          </div>
+          <div
+            v-else-if="r.sd"
+            :class="$style.context"
+          >
+            <span :class="$style.crumb">
+              <MmSourceBreadcrumb
+                :sd="r.sd"
+                :content="r.content"
+                :content-settled="r.contentMissing"
+                :scheme="scheme"
+                :server="r.server?.label"
+                :server-url="r.server?.url"
+              />
+            </span>
+            <span
+              v-if="r.author"
+              :class="$style.author"
+            >{{ r.author }}</span>
+          </div>
+          <MmMessagePreview
+            v-if="r.original"
+            :class="$style.original"
+            :message="r.original"
+            :account-id="r.accountId"
+            :channel-id="r.sd?.channel_id"
+          />
+          <OwnContentBlock :label="r.isNewMessage ? 'Bericht' : 'Antwoord'">
+            <p
+              v-if="r.draft.content.trim()"
+              :class="$style.content"
+            >
+              {{ r.draft.content }}
+            </p>
+            <p
+              v-else
+              :class="[$style.content, $style.emptyContent]"
+            >
+              Leeg concept
+            </p>
+          </OwnContentBlock>
+          <div :class="$style.meta">
+            <span>Laatst bewerkt {{ formatRelative(r.draft.updated_at) }}</span>
+            <nldd-tag
+              v-if="r.draft.files.length"
+              color="neutral"
+              size="sm"
+              :text="`${r.draft.files.length} bijlage${r.draft.files.length > 1 ? 'n' : ''}`"
             />
-          </span>
-          <span
-            v-if="r.author"
-            :class="$style.author"
-          >{{ r.author }}</span>
-        </div>
-        <MmMessagePreview
-          v-if="r.original"
-          :class="$style.original"
-          :message="r.original"
-          :account-id="r.accountId"
-          :channel-id="r.sd?.channel_id"
-        />
-        <OwnContentBlock :label="r.isNewMessage ? 'Bericht' : 'Antwoord'">
-          <p
-            v-if="r.draft.content.trim()"
-            :class="$style.content"
-          >
-            {{ r.draft.content }}
-          </p>
-          <p
-            v-else
-            :class="[$style.content, $style.emptyContent]"
-          >
-            Leeg concept
-          </p>
-        </OwnContentBlock>
-        <div :class="$style.meta">
-          <span>Laatst bewerkt {{ formatRelative(r.draft.updated_at) }}</span>
-          <nldd-tag
-            v-if="r.draft.files.length"
-            color="neutral"
-            size="sm"
-            :text="`${r.draft.files.length} bijlage${r.draft.files.length > 1 ? 'n' : ''}`"
-          />
-          <span :class="$style.metaSpacer" />
-          <!-- The whole row opens the concept on click AND on Enter, so both
-               have to stop here: Enter would otherwise discard and open at once. -->
-          <DiscardButton
-            :label="`Concept weggooien: ${r.isNewMessage || r.postvakReply ? r.targetLabel : 'antwoord'}`"
-            @discard="discardRow(r)"
-            @click.stop
-            @keydown.stop
-          />
-        </div>
-      </CardShell>
+            <span :class="$style.metaSpacer" />
+            <!-- The whole row opens the concept on click AND on Enter, so both
+                 have to stop here: Enter would otherwise discard and open at once. -->
+            <DiscardButton
+              :label="`Concept weggooien: ${r.isNewMessage || r.postvakReply ? r.targetLabel : 'antwoord'}`"
+              @discard="discardRow(r)"
+              @click.stop
+              @keydown.stop
+            />
+          </div>
+        </CardShell>
+      </template>
     </OverzichtShell>
     <PostvakReplyDialog
       v-if="openReply"

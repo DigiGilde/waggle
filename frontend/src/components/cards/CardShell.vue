@@ -7,9 +7,16 @@ defineProps<{
 
 <template>
   <nldd-card :class="[$style.shell, isDragging ? $style.dragging : '']">
-    <div :class="$style.body">
+    <nldd-container
+      gap="8"
+      padding-top="16"
+      padding-inline="20"
+      padding-bottom="20"
+      sm-padding-inline="8"
+      sm-padding-bottom="16"
+    >
       <slot />
-    </div>
+    </nldd-container>
   </nldd-card>
 </template>
 
@@ -18,8 +25,7 @@ defineProps<{
  * NLDD-card's shadow DOM renders an inner <article class="card"> with its
  * own background, radius and border. A border on the host as well produced a
  * visible "card-in-card" rim, so the host only carries the lift shadows,
- * rounded with the same surface radius so they hug the inner card. Padding
- * lives on the slotted .body wrapper so it sits INSIDE the inner card. */
+ * rounded with the same surface radius so they hug the inner card. */
 .shell {
   /* At rest NLDD draws no shadow - the card is carried by its border. */
   display: block;
@@ -44,19 +50,23 @@ defineProps<{
   box-shadow: var(--semantics-overlays-box-shadow);
 }
 
-.body {
-  /* Slightly tighter top-padding so the first row's icon-button-centered
-     content (breadcrumb + 24px action buttons) reads optically flush with
-     the symmetric left/right/bottom inset, instead of sitting ~5px below. */
-  padding: var(--primitives-space-16) var(--primitives-space-20) var(--primitives-space-20);
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-8);
-}
+/* On a phone a message is a row: no frame, and a line before the next one
+   (the list draws it). It hangs 8px outside the text, which then starts at
+   NLDD's page margin and still leaves room for the focus ring. */
+@media (max-width: 640px) {
+  .shell {
+    --_card-highlight-border-width: 0;
+    width: auto;
+    margin-inline: calc(-1 * var(--primitives-space-8));
+  }
 
-@media (max-width: 700px) {
-  .body {
-    padding: var(--primitives-space-8) var(--primitives-space-12) var(--primitives-space-12);
+  /* Above the line of the next row, or that cuts into the ring. */
+  .shell:focus-visible {
+    z-index: 1;
+  }
+
+  .shell:hover:not(:focus-visible) {
+    box-shadow: none;
   }
 }
 </style>

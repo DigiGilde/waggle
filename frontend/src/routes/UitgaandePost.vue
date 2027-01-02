@@ -18,6 +18,7 @@ import { OUTBOX_SECTION_ICON } from '../lib/cardIcons';
 import { messageRoute, openMessageId } from '../lib/messageRoute';
 import { outboxRoute, type OutboxCategory } from '../lib/outboxRoute';
 import type { Card, ScheduledPost } from '../types/api';
+import { isPhone } from '../stores/menuPanel';
 
 // Async: it carries the editor.
 const ScheduledPostEditDialog = defineAsyncComponent(
@@ -122,22 +123,26 @@ watch(() => route.fullPath, () => { editing.value = null; });
       :empty-icon="OUTBOX_SECTION_ICON[category.key]"
       :empty-text="category.emptyText"
     >
-      <QueuedRow
-        v-for="post in posts[category.key]"
+      <template
+        v-for="(post, i) in posts[category.key]"
         :key="post.id"
-        :post="post"
-        :card="post.card_id ? cardsById.get(post.card_id) ?? null : null"
-        :card-content="post.card_id ? cardContent.content(post.card_id) : null"
-        :state-tag="post.state === 'cancelled'"
-        :opening="isOpening(post.id)"
-        @cancel="cancel.mutate(post.id)"
-        @send-now="sendNow.mutate(post.id)"
-        @edit="editing = post"
-        @open-card="post.card_id && openCard(post.card_id)"
-        @open="openStopped(post)"
-        @resend="resend(post)"
-        @dismiss="dismiss(post)"
-      />
+      >
+        <nldd-divider v-if="isPhone && i > 0" />
+        <QueuedRow
+          :post="post"
+          :card="post.card_id ? cardsById.get(post.card_id) ?? null : null"
+          :card-content="post.card_id ? cardContent.content(post.card_id) : null"
+          :state-tag="post.state === 'cancelled'"
+          :opening="isOpening(post.id)"
+          @cancel="cancel.mutate(post.id)"
+          @send-now="sendNow.mutate(post.id)"
+          @edit="editing = post"
+          @open-card="post.card_id && openCard(post.card_id)"
+          @open="openStopped(post)"
+          @resend="resend(post)"
+          @dismiss="dismiss(post)"
+        />
+      </template>
     </OverzichtShell>
     <ScheduledPostEditDialog
       v-if="editing"

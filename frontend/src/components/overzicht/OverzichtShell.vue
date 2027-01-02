@@ -58,6 +58,7 @@ withDefaults(
       v-else
       layout="stack"
       gap="8"
+      sm-gap="0"
       :role="cardsOpenOnEnter ? 'region' : undefined"
       :aria-label="cardsOpenOnEnter ? title : undefined"
       :aria-describedby="cardsOpenOnEnter ? 'card-open-hint' : undefined"

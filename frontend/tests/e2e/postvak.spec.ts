@@ -1538,6 +1538,39 @@ test('a table is framed, hugs a narrow body and scrolls a wide one inside its me
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
+  test('a message starts at the edge of the page, its menu right under that of the channel', async ({ page }) => {
+    await stubAccounts(page);
+    await stubUnread(page, [row()]);
+    await page.route('**/api/mm/unread/channels/ch-1/posts*', (route) =>
+      route.fulfill({
+        json: {
+          channel_id: 'ch-1',
+          unread_count: 1,
+          unread_post_ids: ['p1'],
+          messages: [message('p1', 5)],
+          current_user: currentUser(),
+        },
+      }),
+    );
+    await login(page);
+    await page.goto('/');
+    await page.getByRole('button', { name: /^algemeen,/ }).click();
+
+    const item = page.locator('li[data-post-id="p1"]');
+    const box = async (l: import('@playwright/test').Locator) => (await l.boundingBox())!;
+    const text = await box(item.locator('.wg-prose'));
+    expect(text.x).toBeCloseTo(16, 0);
+    expect(text.width).toBeCloseTo(358, 0);
+
+    const centre = (b: { x: number; y: number; width: number; height: number }) =>
+      ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+    const menu = centre(await box(item.getByTestId('message-action-more')));
+    const channelMenu = centre(await box(page.getByTestId('row-menu')));
+    const avatar = centre(await box(item.locator('nldd-avatar').first()));
+    expect(Math.abs(menu.x - channelMenu.x)).toBeLessThan(1);
+    expect(Math.abs(menu.y - avatar.y)).toBeLessThan(1);
+  });
+
   test('a long press on a reaction shows every reaction as a tab, without reacting', async ({ page }) => {
     await stubAccounts(page);
     await stubUnread(page, [row()]);
