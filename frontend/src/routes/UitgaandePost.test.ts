@@ -42,7 +42,7 @@ vi.mock('../api/mentions', () => ({
 vi.mock('../components/scheduling/QueuedRow.vue', () => ({
   default: {
     name: 'QueuedRow',
-    props: ['post', 'card', 'cardContent', 'stateTag', 'opening'],
+    props: ['post', 'card', 'cardContent', 'stateTag', 'opening', 'highlighted'],
     emits: ['edit'],
     template: '<button class="edit" @click="$emit(\'edit\')" />',
   },
@@ -122,7 +122,7 @@ const shown = () => wrapper.findAllComponents({ name: 'QueuedRow' }).map((row) =
 async function open(at: string, items?: ScheduledPost[]) {
   outboxData.value = items && { items };
   await router.push(at);
-  wrapper = mount({ template: '<RouterView />' }, { global: { plugins: [router] } });
+  wrapper = mount({ template: '<RouterView />' }, { global: { plugins: [router] }, attachTo: document.body });
   await flushPromises();
 }
 
@@ -169,6 +169,57 @@ describe('UitgaandePost categories', () => {
     await flushPromises();
     expect(path()).toBe('/uitgaande-post/mislukt');
     expect(wrapper.get('nldd-inline-dialog').attributes('text')).toBe('Niks mislukt.');
+  });
+});
+
+describe('UitgaandePost opened at a post', () => {
+  const scrolled: Element[] = [];
+  const AT = '/uitgaande-post/mislukt?bericht=gestopt';
+  const marked = () => wrapper.findAllComponents({ name: 'QueuedRow' })
+    .filter((row) => row.props('highlighted')).map((row) => row.props('post').id);
+
+  beforeEach(() => {
+    window.history.replaceState(null, '');
+    scrolled.length = 0;
+    vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (this: HTMLElement) {
+      scrolled.push(this);
+    });
+  });
+
+  it('marks that post, brings it into view and gives it focus', async () => {
+    await open(AT, ROWS);
+    expect(marked()).toEqual(['gestopt']);
+    const row = wrapper.get('[aria-current="true"] > .edit').element.parentElement;
+    expect(scrolled).toEqual([row]);
+    expect(document.activeElement).toBe(row);
+  });
+
+  it('marks it but stays where the reader is once they have moved', async () => {
+    await open(AT, ROWS);
+    document.dispatchEvent(new Event('wheel'));
+    scrolled.length = 0;
+    await router.push('/uitgaande-post/wacht');
+    await router.push(AT);
+    await flushPromises();
+    expect(marked()).toEqual(['gestopt']);
+    expect(scrolled).toEqual([]);
+  });
+
+  it('keeps the place of the reader after a reload', async () => {
+    await open(AT, ROWS);
+    wrapper.unmount();
+    scrolled.length = 0;
+    await open(AT, ROWS);
+    expect(marked()).toEqual(['gestopt']);
+    expect(scrolled).toEqual([]);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it.each(['/uitgaande-post/mislukt', '/uitgaande-post/mislukt?bericht=weg'])('marks nothing for %s', async (at) => {
+    await open(at, ROWS);
+    expect(marked()).toEqual([]);
+    expect(wrapper.find('[tabindex]').exists()).toBe(false);
+    expect(scrolled).toEqual([]);
   });
 });
 

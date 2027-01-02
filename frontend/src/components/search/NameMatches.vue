@@ -4,12 +4,13 @@
   sends nothing to Mattermost.
 -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
+import { computed, ref, useTemplateRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
 import type { AccountTarget } from '../../api/mmCompose';
 import { rowKey } from '../../api/unread';
 import { useMoreRows } from '../../composables/useMoreRows';
+import { usePausedStatus } from '../../composables/usePausedStatus';
 import { channelKindIcon } from '../../lib/cardIcons';
 import { channelMeta } from '../../lib/channelLabel';
 import { channelRoute } from '../../lib/channelRows';
@@ -19,8 +20,6 @@ import { matchesTokens, queryTokens, rankTargets } from '../../lib/targetRanking
 const PREVIEW = 10;
 const STEP = 20;
 const MIN_CHARACTERS = 2;
-/** Spoken on every key, the count would talk over the typing. */
-const STATUS_PAUSE_MS = 600;
 
 const props = defineProps<{
   query: string;
@@ -56,15 +55,7 @@ const statusText = computed(() => {
   if (count === 0) return '';
   return count === 1 ? '1 kanaal of gesprek' : `${count} kanalen en gesprekken`;
 });
-const spokenStatus = ref(statusText.value);
-let statusTimer: number | undefined;
-
-watch([() => props.query, statusText], ([, text]) => {
-  window.clearTimeout(statusTimer);
-  if (!text) spokenStatus.value = '';
-  else statusTimer = window.setTimeout(() => (spokenStatus.value = text), STATUS_PAUSE_MS);
-});
-onBeforeUnmount(() => window.clearTimeout(statusTimer));
+const spokenStatus = usePausedStatus(statusText, () => props.query);
 
 watch(
   () => props.query,

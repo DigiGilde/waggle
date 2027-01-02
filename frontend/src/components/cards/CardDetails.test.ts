@@ -1,5 +1,5 @@
 import { enableAutoUnmount, mount } from '@vue/test-utils';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, nextTick, ref } from 'vue';
 
 import type { CardContentLookup } from '../../api/cardContent';
@@ -133,11 +133,12 @@ function makeCard(overrides: Partial<Card> = {}): Card {
 
 interface Options {
   card?: Partial<Card>;
+  openAtNotes?: boolean;
   /** `null` for a message Mattermost no longer has. */
   content?: CardContent | null;
 }
 
-function mountDetails({ card, content = makeContent() }: Options = {}) {
+function mountDetails({ card, openAtNotes, content = makeContent() }: Options = {}) {
   const lookup = {
     content: () => content ?? undefined,
     isMissing: () => content === null,
@@ -147,7 +148,7 @@ function mountDetails({ card, content = makeContent() }: Options = {}) {
     refetch: () => {},
   } as unknown as CardContentLookup;
   return mount(CardDetails, {
-    props: { card: makeCard(card), lookup, scheme: 'https', previous: 'card-1', next: 'card-3' },
+    props: { card: makeCard(card), lookup, scheme: 'https', previous: 'card-1', next: 'card-3', openAtNotes },
     attachTo: document.body,
   });
 }
@@ -275,6 +276,32 @@ describe('CardDetails opened to reply', () => {
     mountDetails();
     await new Promise((resolve) => setTimeout(resolve));
     expect(composerFocus).not.toHaveBeenCalled();
+  });
+});
+
+describe('CardDetails opened at the notes', () => {
+  const heading = () => [...document.querySelectorAll('h2')].find((h) => h.textContent?.trim() === 'Mijn notities');
+  beforeEach(() => {
+    localStorage.clear();
+    window.history.replaceState(null, '');
+  });
+
+  it('gives their heading focus', () => {
+    mountDetails({ card: { notes: 'Bel terug' }, openAtNotes: true });
+    expect(document.activeElement).toBe(heading());
+  });
+
+  it('shows notes the reader had hidden, and keeps that choice for the next time', () => {
+    localStorage.setItem('waggle:card:card-2:notes-visible', '0');
+    mountDetails({ card: { notes: 'Bel terug' }, openAtNotes: true });
+    expect(heading()).toBeDefined();
+    expect(localStorage.getItem('waggle:card:card-2:notes-visible')).toBe('0');
+  });
+
+  it('leaves focus where it was otherwise', () => {
+    mountDetails({ card: { notes: 'Bel terug' } });
+    expect(heading()).toBeDefined();
+    expect(document.activeElement).toBe(document.body);
   });
 });
 

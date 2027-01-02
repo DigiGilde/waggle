@@ -4,11 +4,14 @@ import { defineComponent, h, nextTick, ref, type Ref } from 'vue';
 
 import { ApiError } from '../api/client';
 import type { AccountTarget, AllTargetsState } from '../api/mmCompose';
-import type { ChannelHeader, SearchHit as ApiSearchHit, SearchResponse } from '../types/api';
+import type { Card, ChannelHeader, Draft, SearchHit as ApiSearchHit, SearchResponse } from '../types/api';
 
-const { useAllTargets, useAccounts, push } = vi.hoisted(() => ({
+const { useAllTargets, useAccounts, useNotedCards, useDrafts, useScheduledPosts, push } = vi.hoisted(() => ({
   useAllTargets: vi.fn(),
   useAccounts: vi.fn(),
+  useNotedCards: vi.fn(),
+  useDrafts: vi.fn(),
+  useScheduledPosts: vi.fn(),
   push: vi.fn(),
 }));
 
@@ -44,7 +47,8 @@ vi.mock('../components/cards/ImageLightbox.vue', () => ({
   }),
 }));
 vi.mock('../api/mmCompose', () => ({ useAllTargets }));
-vi.mock('../api/hooks', () => ({ useAccounts }));
+vi.mock('../api/hooks', () => ({ useAccounts, useNotedCards }));
+vi.mock('../api/outgoingPosts', () => ({ useDrafts, useScheduledPosts }));
 vi.mock('../api/search', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/search')>()),
   searchAccount: vi.fn(),
@@ -55,8 +59,8 @@ vi.mock('vue-router', async () => {
     ...actual,
     useRouter: () => ({
       push,
-      resolve: ({ params }: { params: { accountId: string; channelId: string } }) => ({
-        href: `/kanalen/${params.accountId}/${params.channelId}`,
+      resolve: ({ name, params }: { name: string; params?: { accountId: string; channelId: string } }) => ({
+        href: params ? `/kanalen/${params.accountId}/${params.channelId}` : `/${name}`,
       }),
     }),
   };
@@ -222,6 +226,19 @@ const IN_CHANNEL_ON_A: SearchFilters = {
   channels: [{ accountId: 'a', channelId: 'c1', label: 'Algemeen' }],
 };
 
+/** What lives only in Waggle: notes on cards, and concepts. */
+function own({ notes = [], drafts = [] }: { notes?: string[]; drafts?: string[] } = {}) {
+  const updated_at = at(0);
+  const list = (items: unknown[]) => ({ data: ref({ items }), isError: ref(false) });
+  useNotedCards.mockReturnValue(list(notes.map((text, i) => (
+    { id: `n${i}`, account_id: 'a', notes: text, updated_at, source_data: { channel_id: 'ch-1', channel_name: 'algemeen' } } as Card
+  ))));
+  useDrafts.mockReturnValue(list(drafts.map((content, i) => (
+    { id: `d${i}`, card_id: null, content, updated_at, files: [] } as Draft
+  ))));
+  useScheduledPosts.mockReturnValue(list([]));
+}
+
 let wrapper: Page | null = null;
 
 beforeEach(() => {
@@ -231,6 +248,7 @@ beforeEach(() => {
   resetSearchSession();
   resetSearchOverlay();
   stubPointer(true);
+  own();
   useAccounts.mockReturnValue({
     data: ref({
       accounts: [
@@ -260,6 +278,9 @@ describe('Zoeken: the page before a search', () => {
 
     const hint = wrapper.get('[data-testid="search-hint"]').text();
     expect(hint).toContain('alle kanalen en gesprekken waar je lid van bent');
+    expect(hint).toMatch(
+      /waar je lid van bent\. Je notities, concepten en niet verzonden berichten in Waggle doen ook mee\.\s+Mattermost zoekt/,
+    );
     expect(hint).toContain('"exacte zin"');
     expect(hint).toContain('-woord');
     expect(hint).toContain('begin*');
@@ -274,6 +295,7 @@ describe('Zoeken: the page before a search', () => {
     const hint = wrapper.get('[data-testid="search-hint"]').text();
     expect(hint).toMatch(/^Je zoekt binnen de filters hierboven\. Mattermost zoekt op hele\s+woorden\./);
     expect(hint).not.toContain('alle kanalen en gesprekken');
+    expect(hint).not.toContain('Je notities');
     expect(hint).toContain('begin*');
   });
 
@@ -795,6 +817,50 @@ describe('Zoeken: typing', () => {
     expect(ask).not.toHaveBeenCalled();
   });
 
+  it('lists what lives in Waggle between the names and the messages, without asking Mattermost', async () => {
+    own({ notes: ['Notaris bellen'], drafts: ['Beste notaris'] });
+    serve({ a: [page([])], b: [page([])] });
+    wrapper = mountPage({ items: [target('ch-1', { display_name: 'Notarissen' })] });
+
+    await emitOnField(wrapper, 'input', 'notaris');
+    const ownCells = wrapper.findAll('[data-testid="own-matches"] nldd-text-cell');
+    expect(ownCells.map((c) => c.get('p').text())).toEqual(['Notaris bellen', 'Beste notaris']);
+    expect(ownCells[0].attributes('supporting-text')).toBe('Notitie bij een bericht uit Notarissen');
+    expect(ask).not.toHaveBeenCalled();
+
+    await submit(wrapper, 'notaris');
+    expect(wrapper.findAll('h2').map((title) => title.text())).toEqual([
+      'Kanalen en gesprekken', 'In Waggle', 'Berichten',
+    ]);
+  });
+
+  it('leaves Waggle out under a filter it cannot answer, with the live region in place', async () => {
+    own({ notes: ['Notaris bellen'] });
+    wrapper = mountPage();
+    await emitOnField(wrapper, 'input', 'notaris');
+    expect(wrapper.find('[data-testid="own-matches"]').exists()).toBe(true);
+    const region = wrapper.get('[data-testid="own-matches-status"]').element;
+
+    session.filters.value = IN_CHANNEL_ON_A;
+    await nextTick();
+    expect(wrapper.find('[data-testid="own-matches"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="own-matches-status"]').element).toBe(region);
+
+    // This one says nothing about what is in Waggle.
+    session.filters.value = { ...EMPTY_FILTERS, includeArchived: false };
+    await nextTick();
+    expect(wrapper.find('[data-testid="own-matches"]').exists()).toBe(true);
+  });
+
+  it('takes focus back in the field when the last row of Waggle is gone', async () => {
+    own({ drafts: ['Beste notaris'] });
+    stubPointer(false);
+    wrapper = mountPage();
+    await emitOnField(wrapper, 'input', 'notaris');
+    wrapper.getComponent({ name: 'OwnMatches' }).vm.$emit('focusLost');
+    expect(document.activeElement).toBe(wrapper.get('nldd-search-field').element);
+  });
+
   it('ignores an input event that carries no value', async () => {
     wrapper = mountPage();
     await emitOnField(wrapper, 'input', 'notaris');
@@ -954,6 +1020,23 @@ describe('Zoeken: arrow down in the search field', () => {
     const event = press(field(), 'ArrowDown');
     expect(document.activeElement).toBe(wrapper!.get('[data-testid="name-matches"] nldd-list-item').element);
     expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('goes to the first row of Waggle when no name matches, before any hit', async () => {
+    own({ drafts: ['Beste notaris'] });
+    await searchWithHits({ items: [target('ch-2', { display_name: 'Algemeen' })] });
+
+    const event = press(field(), 'ArrowDown');
+    expect(document.activeElement).toBe(wrapper!.get('[data-testid="own-matches"] nldd-list-item').element);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('goes to the first name match before a row of Waggle', async () => {
+    own({ drafts: ['Beste notaris'] });
+    await searchWithHits({ items: [target('ch-1', { display_name: 'Notarissen' })] });
+
+    press(field(), 'ArrowDown');
+    expect(document.activeElement).toBe(wrapper!.get('[data-testid="name-matches"] nldd-list-item').element);
   });
 
   it('goes to the first hit when no name matches', async () => {

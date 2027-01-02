@@ -11,6 +11,7 @@ import type { CardContentLookup } from '../../api/cardContent';
 import { useCardSectionVisibility } from '../../composables/useCardSectionVisibility';
 import { useImageLightbox } from '../../composables/useImageLightbox';
 import { useMessageMentions } from '../../composables/useMessageMentions';
+import { useOpenedAt } from '../../composables/useOpenedAt';
 import {
   registerCardActionRunner, unregisterCardActionRunner, type CardActionRunner,
 } from '../../lib/cardActionBridge';
@@ -43,6 +44,7 @@ const props = defineProps<{
   /** The cards before and after this one in the list it was opened from. */
   previous?: string;
   next?: string;
+  openAtNotes?: boolean;
   /** Steps 4-7 of the todo tour live in here. Absent outside the tour. */
   tourStep?: number;
 }>();
@@ -150,6 +152,9 @@ function saveNotes(cardId: string, md: string) {
 // Notes default to hidden unless the card already has content. User choice is
 // persisted per card in LocalStorage.
 const { showNotes, toggleNotes } = useCardSectionVisibility(props.card.id, Boolean(props.card.notes?.trim()));
+// Not toggleNotes: this is no choice to keep for the next time.
+if (props.openAtNotes) showNotes.value = true;
+const openedAt = useOpenedAt();
 
 const replyComposerRef = ref<{ focus: () => void; destination: OutgoingDestination } | null>(
   null,
@@ -388,7 +393,12 @@ onUnmounted(() => unregisterCardActionRunner(runner));
       padding-top="8"
     >
       <nldd-title size="display-6">
-        <h2>Mijn notities</h2>
+        <h2
+          :ref="openAtNotes ? openedAt : undefined"
+          :tabindex="openAtNotes ? -1 : undefined"
+        >
+          Mijn notities
+        </h2>
       </nldd-title>
       <NotesEditor
         :card-id="card.id"

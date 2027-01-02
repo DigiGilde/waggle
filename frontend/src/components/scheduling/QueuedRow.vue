@@ -29,6 +29,7 @@ import {
 import { ACTION_ICON } from '../../lib/cardIcons';
 import { useNow } from '../../composables/useNow';
 import { isForgottenEdit } from '../../lib/editHold';
+import { isHeldBack, outgoingStateLabel } from '../../lib/outgoingState';
 import { scheduleLine } from '../../lib/scheduledTime';
 import { sendProgressNote } from '../../lib/sendProgress';
 import type { Card, CardContent, ScheduledPost, ScheduledPostState } from '../../types/api';
@@ -50,18 +51,17 @@ export interface QueuedRowProps {
   stateTag?: boolean;
   /** A "Bewerken" of this stopped row is under way. */
   opening?: boolean;
+  /** The row the page was opened at. */
+  highlighted?: boolean;
 }
 
-const STATE_LABEL: Record<
-  ScheduledPostState,
-  { text: string; color: 'neutral' | 'success' | 'warning' | 'critical' }
-> = {
-  draft: { text: 'Concept', color: 'neutral' },
-  scheduled: { text: 'Ingepland', color: 'neutral' },
-  sending: { text: 'Wordt verzonden', color: 'neutral' },
-  sent: { text: 'Verzonden', color: 'success' },
-  cancelled: { text: 'Afgebroken', color: 'warning' },
-  failed: { text: 'Mislukt', color: 'critical' },
+const STATE_COLOR: Record<ScheduledPostState, 'neutral' | 'success' | 'warning' | 'critical'> = {
+  draft: 'neutral',
+  scheduled: 'neutral',
+  sending: 'neutral',
+  sent: 'success',
+  cancelled: 'warning',
+  failed: 'critical',
 };
 
 const props = defineProps<QueuedRowProps>();
@@ -85,15 +85,7 @@ const isSending = computed(() => props.post.state === 'sending');
 // Only a post that never reached Mattermost can be taken back or sent again.
 const canRetry = computed(() => props.post.state === 'failed' || props.post.state === 'cancelled');
 
-// Held back because the conversation moved on: nothing went wrong, the user decides.
-const isHeldBack = computed(
-  () => props.post.state === 'cancelled' && props.post.cancellation_reason === 'thread_changed',
-);
-const stateLabel = computed(() =>
-  isHeldBack.value
-    ? { text: 'Tegengehouden', color: 'warning' as const }
-    : STATE_LABEL[props.post.state],
-);
+const heldBack = computed(() => isHeldBack(props.post));
 
 // Three kinds of row, and card_id alone tells only two of them apart. A
 // card-less row that carries a thread root is a Postvak reply (WDR-0011): no
@@ -162,7 +154,7 @@ function onCardClick(e: MouseEvent) {
   <nldd-card
     :data-state="post.state"
     :data-row-id="hasCard ? post.id : undefined"
-    :background="canRetry ? 'tinted' : 'base'"
+    :background="highlighted ? 'accent-tinted' : canRetry ? 'tinted' : 'base'"
     :button="hasCard || undefined"
     :accessible-label="hasCard ? openLabel : undefined"
     @click="onCardClick"
@@ -179,9 +171,9 @@ function onCardClick(e: MouseEvent) {
       >
         <nldd-tag
           v-if="stateTag"
-          :color="stateLabel.color"
+          :color="STATE_COLOR[post.state]"
           size="sm"
-          :text="stateLabel.text"
+          :text="outgoingStateLabel(post)"
         />
         <nldd-text
           v-if="post.scheduled_at"
@@ -248,9 +240,9 @@ function onCardClick(e: MouseEvent) {
       />
       <nldd-text
         v-if="post.cancellation_detail"
-        :color="isHeldBack ? undefined : 'critical'"
+        :color="heldBack ? undefined : 'critical'"
       >
-        <p><strong>{{ isHeldBack ? 'Tegengehouden:' : 'Probleem:' }}</strong> {{ post.cancellation_detail }}</p>
+        <p><strong>{{ heldBack ? 'Tegengehouden:' : 'Probleem:' }}</strong> {{ post.cancellation_detail }}</p>
       </nldd-text>
       <nldd-text
         v-if="post.last_error && post.state === 'failed' && post.last_error !== post.cancellation_detail"
@@ -282,12 +274,12 @@ function onCardClick(e: MouseEvent) {
             @click="emit('open')"
           />
         </nldd-tooltip>
-        <nldd-tooltip :text="isHeldBack ? 'Verstuur het bericht nu, ongewijzigd' : 'Verstuur het bericht ongewijzigd opnieuw'">
+        <nldd-tooltip :text="heldBack ? 'Verstuur het bericht nu, ongewijzigd' : 'Verstuur het bericht ongewijzigd opnieuw'">
           <nldd-button
             size="sm"
             appearance="neutral-transparent"
             :start-icon="ACTION_ICON.resend"
-            :text="isHeldBack ? 'Toch verzenden' : 'Opnieuw verzenden'"
+            :text="heldBack ? 'Toch verzenden' : 'Opnieuw verzenden'"
             @click="emit('resend')"
           />
         </nldd-tooltip>

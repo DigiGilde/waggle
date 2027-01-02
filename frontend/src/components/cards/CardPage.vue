@@ -32,6 +32,8 @@ const props = defineProps<{
   parent: { text: string; to: RouteLocationRaw };
   /** That list is in view, which makes it the way back. */
   isBesideList?: boolean;
+  /** Open at "Mijn notities" rather than at the top: what the search found is in there. */
+  openAtNotes?: boolean;
   hiddenPanels?: PanelId[];
   sheetPanel?: PanelId;
   /** The messages before and after it in that list. */
@@ -150,6 +152,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown));
       :scheme="scheme"
       :previous="previous"
       :next="next"
+      :open-at-notes="openAtNotes"
       :tour-step="tourStep"
       @step="emit('step', $event)"
       @close="close"

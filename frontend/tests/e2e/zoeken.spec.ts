@@ -5,14 +5,19 @@
 import type { Locator, Page } from '@playwright/test';
 
 import type {
+  Card,
   ChannelHeader,
   ChannelPostsResponse,
+  Draft,
+  NewMessageDraft,
+  ScheduledPost,
   SearchRequest,
   SearchResponse,
   ThreadMessage,
 } from '../../src/types/api';
+import { ensureCardContentStub } from './fixtures/cardContent';
 import { login } from './fixtures/login';
-import { menu } from './fixtures/page';
+import { mainPage, menu, messagePage, scroller, scrollTop } from './fixtures/page';
 import { expect, test } from './fixtures/stack';
 
 const WORD = 'notaris';
@@ -165,6 +170,136 @@ async function stubMattermost(page: Page): Promise<SearchRequest[]> {
   return bodies;
 }
 
+function ago(minutes: number): string {
+  return new Date(Date.now() - minutes * 60_000).toISOString();
+}
+
+function notedCard(id: string, notes: string, minutesAgo: number): Card {
+  return {
+    id,
+    account_id: 'a1',
+    source: 'mattermost',
+    source_id: id,
+    track: 'todo',
+    position: 100,
+    started_at: null,
+    completed_at: null,
+    bubble_up_at: null,
+    is_bubbled: false,
+    viewed_at: ago(minutesAgo),
+    cleanup_status: 'not_applicable',
+    cleanup_attempts: 0,
+    cleanup_last_error: null,
+    cleanup_last_attempt_at: null,
+    cleanup_scheduled_at: null,
+    source_data: {
+      post_id: id,
+      channel_id: 'ch-1',
+      // The name in the channel's link, which is not the one shown.
+      channel_name: 'town-square',
+      permalink: `https://a1.mm.example.com/rijk/pl/${id}`,
+      thread_root_id: null,
+    },
+    notes,
+    created_at: ago(minutesAgo),
+    updated_at: ago(minutesAgo),
+  };
+}
+
+const NOTE_ID = '6f1b1c1e-0000-4000-8000-0000000000a1';
+
+function uuid(n: number): string {
+  return `6f1b1c1e-0000-4000-8000-${String(n).padStart(12, '0')}`;
+}
+
+/** A note, a concept and a failed post, changed in that order. */
+async function stubOwnContent(page: Page, { othersAnswer = null as string | null } = {}): Promise<void> {
+  const draft: Draft = {
+    id: '6f1b1c1e-0000-4000-8000-0000000000b1',
+    card_id: null,
+    content: 'Beste notaris, hierbij het **concept**.',
+    files: [],
+    dm_display_name: 'Noor Bakker',
+    updated_at: ago(2),
+  };
+  const failed: ScheduledPost = {
+    id: '6f1b1c1e-0000-4000-8000-0000000000c1',
+    card_id: null,
+    content: `De notaris wil ${LONG_WORD} zien.`,
+    files: [],
+    channel_display_name: LONG_NAME,
+    channel_type: 'O',
+    state: 'failed',
+    destination: 'thread',
+    sequence: 0,
+    scheduled_at: ago(4),
+    created_at: ago(9),
+    updated_at: ago(3),
+    abort_on_thread_change: false,
+    mark_card_done_on_send: false,
+    cancellation_detail: null,
+    cancellation_reason: null,
+    last_attempt_at: null,
+    last_error: null,
+    sending_attempts: 1,
+    sent_post_id: null,
+  };
+  const card = notedCard(NOTE_ID, 'Bel de\nnotaris', 1);
+  await page.route('**/api/cards?has_notes=true', (route) => route.fulfill({
+    json: { items: [card], total: 1, has_more: false },
+  }));
+  await page.route(`**/api/cards/${NOTE_ID}`, (route) => route.fulfill({ json: card }));
+  const otherDrafts = Array.from({ length: 15 }, (_, i) => ({ ...draft, id: uuid(i), content: `Ander concept ${i}` }));
+  await page.route('**/api/drafts', (route) => route.fulfill({ json: { items: [...otherDrafts, draft] } }));
+  const opened: NewMessageDraft = {
+    id: draft.id,
+    account_id: 'a1',
+    channel_id: null,
+    channel_type: null,
+    channel_display_name: null,
+    team_display_name: null,
+    dm_user_id: 'u1',
+    dm_display_name: 'Noor Bakker',
+    content: draft.content,
+    files: [],
+    updated_at: draft.updated_at,
+  };
+  await page.route(`**/api/new-message-draft/${draft.id}`, (route) => route.fulfill({ json: opened }));
+  await page.route('**/api/scheduled-posts?state=all', (route) => route.fulfill({ json: { items: [failed] } }));
+  // The overviews hold more, and the ones found stand below the fold.
+  const others = Array.from({ length: 15 }, (_, i) => ({
+    ...failed, id: uuid(i), card_id: othersAnswer, content: `Ander bericht ${i}`,
+  }));
+  await page.route('**/api/scheduled-posts?state=everything', (route) => route.fulfill({
+    json: { items: [...others, { ...failed, scheduled_at: ago(9000) }] },
+  }));
+  const content = await ensureCardContentStub(page);
+  content.set(NOTE_ID, { message: 'Wie belt er?', author_display_name: 'Ruud', channel_display_name: 'algemeen' });
+}
+
+/** The noted card's message, answered once the returned function runs. */
+async function holdCardContent(page: Page, text: string): Promise<() => void> {
+  const content = await ensureCardContentStub(page);
+  content.set(NOTE_ID, { message: text, author_display_name: 'Ruud', channel_display_name: 'algemeen' });
+  let release = (): void => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  // Registered after the stub, so it is asked first.
+  await page.route('**/api/mm/cards/content', async (route) => {
+    await held;
+    await route.fallback();
+  });
+  return () => release();
+}
+
+/** The row in Uitgaande post that the page was opened at. */
+function openedPost(page: Page): Locator {
+  return mainPage(page).locator('[aria-current="true"]').filter({ hasText: 'De notaris wil' });
+}
+
+function ownRows(page: Page): Locator {
+  return page.getByTestId('own-matches').locator('nldd-list-item');
+}
+
 function field(page: Page): Locator {
   return page.locator('nldd-search-field').locator('input');
 }
@@ -209,6 +344,181 @@ test('typing lists channels by name without asking Mattermost, and a name opens 
   await match.click();
   await expect(page).toHaveURL(/\/kanalen\/a1\/ch-1$/);
   expect(bodies).toHaveLength(0);
+});
+
+test('typing finds notes, concepts and unsent posts in Waggle, before Mattermost is asked', async ({ page }) => {
+  const bodies = await stubMattermost(page);
+  await stubOwnContent(page);
+  await login(page);
+  await page.goto('/zoeken');
+  await expect(page.getByTestId('search-hint')).toContainText(
+    'Je notities, concepten en niet verzonden berichten in Waggle doen ook mee.',
+  );
+
+  // Two characters never go to Mattermost by themselves.
+  await field(page).fill('no');
+  await expect(ownRows(page)).toHaveCount(3);
+  await expect(page.getByTestId('own-matches-status')).toHaveText('3 treffers in Waggle');
+  expect(bodies).toHaveLength(0);
+
+  // Stamped when the request leaves: the checks below take time of their own.
+  const askedAt = page.waitForRequest('**/api/mm/search').then(() => Date.now());
+  const typedAt = Date.now();
+  await field(page).fill(WORD);
+  await expect(page.getByRole('heading', { level: 2, name: 'In Waggle' })).toBeVisible();
+  await expect(ownRows(page).nth(0)).toContainText('Bel de notaris');
+  await expect(ownRows(page).nth(0)).toContainText('Notitie bij een bericht uit algemeen');
+  await expect(ownRows(page).nth(0)).not.toContainText('town-square');
+  await expect(ownRows(page).nth(1)).toContainText('Concept voor Noor Bakker');
+  // As typed: the stars of Markdown are not drawn as bold.
+  await expect(ownRows(page).nth(1)).toContainText('hierbij het **concept**.');
+  await expect(ownRows(page).nth(2)).toContainText(`Mislukt voor ${LONG_NAME}`);
+  expect((await askedAt) - typedAt).toBeGreaterThan(AUTO_SEARCH_MS - 100);
+
+  // The group stays above the messages once those are in.
+  await expect(hits(page)).toHaveCount(2);
+  await expect(mainPage(page).getByRole('heading', { level: 2 })).toHaveText(['In Waggle', 'Berichten']);
+});
+
+test('Enter on a note opens its message, and Escape returns to the row', async ({ page }) => {
+  await stubMattermost(page);
+  await stubOwnContent(page);
+  await login(page);
+  await page.goto('/zoeken');
+  await field(page).fill(WORD);
+  await expect(hits(page)).toHaveCount(2);
+
+  const row = ownRows(page).nth(0).getByRole('link');
+  await field(page).press('ArrowDown');
+  await expect(row).toBeFocused();
+  await page.keyboard.press('Enter');
+
+  await expect(page).toHaveURL(`/zoeken/${NOTE_ID}`);
+  await expect(messagePage(page)).toContainText('Wie belt er?');
+  await expect(page.getByRole('heading', { name: 'Mijn notities' })).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL('/zoeken');
+  await expect(row).toBeFocused();
+  await expect(field(page)).toHaveValue(WORD);
+});
+
+test('a note that is saved as its message is left takes focus along to its new place', async ({ page }) => {
+  await stubMattermost(page);
+  await stubOwnContent(page);
+  const other = '6f1b1c1e-0000-4000-8000-0000000000a2';
+  const cards = [notedCard(other, 'notaris een', 1), notedCard(NOTE_ID, 'notaris twee', 5)];
+  await page.route('**/api/cards?has_notes=true', (route) => route.fulfill({
+    json: { items: cards, total: 2, has_more: false },
+  }));
+  await page.route(`**/api/cards/${NOTE_ID}`, (route) => route.fulfill({ json: cards[1] }));
+  let release = (): void => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(`**/api/cards/${NOTE_ID}/notes`, async (route) => {
+    await held;
+    const { notes } = route.request().postDataJSON() as { notes: string };
+    cards[1] = notedCard(NOTE_ID, notes, 0);
+    await route.fulfill({ json: cards[1] });
+  });
+  await login(page);
+  await page.goto('/zoeken');
+  await field(page).fill(WORD);
+  const row = ownRows(page).filter({ hasText: 'notaris twee' }).getByRole('link');
+  await expect(ownRows(page).last()).toContainText('notaris twee');
+
+  await row.click();
+  await page.getByRole('textbox', { name: 'Notities' }).click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type(' erbij');
+  await messagePage(page).getByRole('button', { name: 'Zoeken' }).click();
+  await expect(page).toHaveURL('/zoeken');
+  await expect(row).toBeFocused();
+
+  release();
+  await expect(ownRows(page).nth(0)).toContainText('notaris twee erbij');
+  await expect(row).toBeFocused();
+});
+
+test('a concept opens in the composer, and Back returns to the search', async ({ page }) => {
+  await stubMattermost(page);
+  await stubOwnContent(page);
+  await login(page);
+  await page.goto('/zoeken');
+  await field(page).fill(WORD);
+
+  await ownRows(page).filter({ hasText: 'Concept voor' }).getByRole('link').click();
+  const composer = page.getByTestId('compose-fields');
+  await expect(composer).toContainText('Beste notaris, hierbij het concept.');
+  await expect(page).toHaveURL('/concept-berichten');
+
+  await page.keyboard.press('Escape');
+  await expect(composer).toBeHidden();
+  await page.goBack();
+  await expect(page).toHaveURL('/zoeken');
+  await expect(field(page)).toHaveValue(WORD);
+});
+
+test('a post that was not sent opens its overview at itself', async ({ page }) => {
+  await stubMattermost(page);
+  await stubOwnContent(page);
+  await login(page);
+  await page.goto('/zoeken');
+  await field(page).fill(WORD);
+
+  await ownRows(page).filter({ hasText: 'Mislukt voor' }).getByRole('link').click();
+  await expect(page).toHaveURL(/\/uitgaande-post\/mislukt\?bericht=/);
+  await expect(openedPost(page)).toBeInViewport({ ratio: 1 });
+  await expect(openedPost(page)).toBeFocused();
+  // From there on to its own buttons.
+  await page.keyboard.press('Tab');
+  await expect(openedPost(page).getByRole('button').first()).toBeFocused();
+});
+
+test('a post stays in view while the messages the rows above it answer arrive', async ({ page }) => {
+  await stubMattermost(page);
+  await stubOwnContent(page, { othersAnswer: NOTE_ID });
+  await page.route('**/api/cards', (route) => route.fulfill({
+    json: { items: [notedCard(NOTE_ID, '', 1)], total: 1, has_more: false },
+  }));
+  const release = await holdCardContent(page, 'Een vraag van twee regels. '.repeat(20));
+  await login(page);
+  await page.goto('/zoeken');
+  await field(page).fill(WORD);
+  await ownRows(page).filter({ hasText: 'Mislukt voor' }).getByRole('link').click();
+  const post = openedPost(page);
+  await expect(post).toBeInViewport({ ratio: 1 });
+  const height = () => scroller(page).then((el) => el.evaluate((pane) => pane.scrollHeight));
+  const before = await height();
+  release();
+  await expect.poll(height).toBeGreaterThan(before + 200);
+  await expect(post).toBeInViewport({ ratio: 1 });
+
+  // Reloaded, the page stays where the reader had scrolled to.
+  await page.mouse.move(600, 400);
+  await page.mouse.wheel(0, -100_000);
+  await expect.poll(() => scrollTop(page)).toBe(0);
+  await page.reload();
+  await expect(post).toBeAttached();
+  await expect.poll(height).toBeGreaterThan(before + 200);
+  await expect(post).not.toBeInViewport();
+});
+
+test('a note opens its message at the note, also when the message arrives later', async ({ page }) => {
+  await stubMattermost(page);
+  await stubOwnContent(page);
+  const release = await holdCardContent(page, Array.from({ length: 60 }, (_, i) => `Alinea ${i}.`).join('\n\n'));
+  await login(page);
+  await page.goto('/zoeken');
+  await field(page).fill(WORD);
+  await ownRows(page).nth(0).getByRole('link').click();
+
+  const heading = page.getByRole('heading', { level: 2, name: 'Mijn notities' });
+  await expect(heading).toBeFocused();
+  release();
+  await expect(page.getByText('Alinea 59.', { exact: true })).toBeAttached();
+  await expect(heading).toBeInViewport();
+  await expect(page.getByRole('textbox', { name: 'Notities' })).toBeInViewport();
+  await expect(page.getByText('Alinea 0.', { exact: true })).not.toBeInViewport();
 });
 
 test('Enter searches every server and shows the hits in one list, newest first', async ({ page }) => {
@@ -665,6 +975,27 @@ test.describe('on a phone', () => {
     await expect(open).toBeVisible();
     await open.tap();
     await expect(page).toHaveURL(atGemeentePost());
+  });
+
+  test('what is found in Waggle fits the screen, and a note opens with a tap', async ({ page }) => {
+    await stubMattermost(page);
+    await stubOwnContent(page);
+    await login(page);
+    await page.goto('/zoeken');
+    await field(page).fill(WORD);
+
+    await expect(ownRows(page)).toHaveCount(3);
+    await expect(ownRows(page).nth(2)).toContainText('Rijksvastgoedbedrijf');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    for (const row of await ownRows(page).all()) {
+      const box = (await row.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+    }
+
+    await ownRows(page).nth(0).tap();
+    await expect(page).toHaveURL(`/zoeken/${NOTE_ID}`);
+    await expect(messagePage(page)).toContainText('Wie belt er?');
   });
 
   test('the filter sheet and its tokens fit the screen too', async ({ page }) => {

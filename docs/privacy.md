@@ -21,9 +21,12 @@ show the unread messages of the user's own channels; those are shown, not
 stored. The channel page does the same for any channel or conversation the
 user is a member of, read or unread, and opening one there marks nothing as
 read. The search page searches those same channels and conversations, archived
-ones included, through the Mattermost server's own search. A background sync
-uses the token every 5 minutes, also while the user is not signed in, until
-the account or the connection is removed.
+ones included, through the Mattermost server's own search. Notes, concepts and
+posts that were not sent are matched in the browser, against lists the app
+already loads from Waggle. The words typed still go to the Mattermost server,
+because one field searches both. A background sync uses the token every 5
+minutes, also while the user is not signed in, until the account or the
+connection is removed.
 
 ## Data subjects
 
