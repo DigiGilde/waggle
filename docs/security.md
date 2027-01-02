@@ -646,8 +646,9 @@ The `audit_events` SQL table logs:
   `mm_token_removed`) - metadata only, never the token itself
 - Export and import of one's own data (`data_export`, `data_import_replace`,
   `data_import_merge`)
-- Attachments leaving for Mattermost (`outgoing_attachment_sent`) and uploads
-  that hit the quota (`outgoing_attachment_quota`)
+- Uploads that hit the quota (`outgoing_attachment_quota`). Sending an
+  attachment is not logged: the message is in Mattermost, under the user's own
+  name. Rows from before (`outgoing_attachment_sent`) run out their 90 days
 - Automatically cleaned-up rows (`retention_purged`) - only the counts per
   category, no content
 - Refused logins (`login_failed`) - the reason (`token_exchange`,

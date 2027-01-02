@@ -154,22 +154,12 @@ async def test_reply_uploads_a_parked_ref_and_attaches_it(
     upload_fake.assert_awaited_once()
     assert create_fake.await_args.kwargs["file_ids"] == ["mm-file-1"]
 
-    # Sending an attachment to MM is audited (data leaving to a third party).
+    # Sending an attachment leaves no audit row.
     from sqlalchemy import select
 
     from waggle.models.audit_event import AuditEvent
 
-    events = (
-        (
-            await session.execute(
-                select(AuditEvent).where(AuditEvent.event_type == "outgoing_attachment_sent")
-            )
-        )
-        .scalars()
-        .all()
-    )
-    assert len(events) == 1
-    assert events[0].detail_json["count"] == 1
+    assert (await session.execute(select(AuditEvent))).scalars().all() == []
 
     # The reply is out and nothing else holds the ref, so it is cleaned up.
     with pytest.raises(outgoing_files.FileNotFoundLocalError):
@@ -356,7 +346,7 @@ async def test_reply_defaults_to_the_thread(
 
 
 @pytest.mark.asyncio
-async def test_reply_to_the_channel_with_an_attachment_records_channel_mode(
+async def test_reply_to_the_channel_with_an_attachment_posts_it_outside_the_thread(
     logged_in_client: AsyncClient,
     session,
     user_id,
@@ -371,28 +361,15 @@ async def test_reply_to_the_channel_with_an_attachment_records_channel_mode(
         return_value=MMFileUploaded(id="mm-file-1", name="a.txt", mime_type="text/plain", size=5)
     )
     monkeypatch.setattr("waggle.api.cards.MattermostClient.upload_file", upload_fake, raising=True)
-    _create_post_stub(monkeypatch)
+    create_fake = _create_post_stub(monkeypatch)
 
     r = await logged_in_client.post(
         f"/api/cards/{card.id}/reply",
         json={"message": "met bijlage", "file_refs": [stored.ref], "destination": "channel"},
     )
     assert r.status_code == 201, r.text
-
-    from sqlalchemy import select
-
-    from waggle.models.audit_event import AuditEvent
-
-    events = (
-        (
-            await session.execute(
-                select(AuditEvent).where(AuditEvent.event_type == "outgoing_attachment_sent")
-            )
-        )
-        .scalars()
-        .all()
-    )
-    assert events[0].detail_json["mode"] == "channel"
+    assert create_fake.await_args.kwargs["root_id"] is None
+    assert create_fake.await_args.kwargs["file_ids"] == ["mm-file-1"]
 
 
 @pytest.mark.asyncio

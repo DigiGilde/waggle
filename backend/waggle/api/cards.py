@@ -29,16 +29,14 @@ from ..integrations.mattermost import (
 from ..mm_errors import RECONNECT_REQUIRED_DETAIL, http_from_mm_error, refuse_dry_run
 from ..mm_ids import MM_ID_PATTERN
 from ..models import Card, User
-from ..models.audit_event import AuditEventType
 from ..models.card import CardSource, CardTrack
 from ..models.outgoing_post import OutgoingDestination
 from ..schemas._types import UtcDatetime
 from ..schemas.card import CardList, CardPatch, CardRead, NotesUpdate
-from ..services import audit_service, card_service
+from ..services import card_service
 from ..services import outgoing_post_service as ops
 from .auth import limiter
 from .deps import (
-    _ip_hash,
     db_session,
     get_mm_client_for_card,
     require_terms_accepted,
@@ -458,20 +456,6 @@ async def create_reply(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    if files:
-        await audit_service.emit_event(
-            session,
-            AuditEventType.OUTGOING_ATTACHMENT_SENT,
-            {
-                "count": len(files),
-                "channel_id": channel_id,
-                "mode": (
-                    "channel" if payload.destination is OutgoingDestination.CHANNEL else "reply"
-                ),
-            },
-            user_id=user.id,
-            ip_hash=_ip_hash(request, settings.secret_key.get_secret_value()),
-        )
     # The reply is out; free the refs it used, unless a draft or scheduled row still
     # holds one (edit-then-reply can share a ref). Same rule as the runner and wipe_done.
     await ops._delete_orphan_refs(session, {f["ref"] for f in files}, user.id)

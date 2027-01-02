@@ -52,7 +52,7 @@ through HKDF (`security.md`, "HKDF domain separation").
 | Planned Mattermost statuses: emoji, begin and end | `planned_statuses` | Plain |
 | The user's placement of channels in the Postvak | `triage_rules` | Plain (ids only) |
 | Preferences, including the retention choice | `settings` | Plain |
-| Account and session events: sign-in, connecting an account (with the Mattermost username), export and import, sent attachments (with channel or post id), cleanup actions | `audit_events` | Plain, with a pseudonymous origin marker (HMAC) instead of an IP address |
+| Account and session events: sign-in, connecting an account (with the Mattermost username), export and import, uploads over the storage limit, cleanup actions | `audit_events` | Plain, with a pseudonymous origin marker (HMAC) instead of an IP address |
 | Sync runs: counts, status, error text | `sync_logs` | Plain |
 
 Every reply or message a user starts typing is saved to the server as a draft
@@ -164,7 +164,7 @@ Deleted data also remains in the platform's backups until those expire.
   the reader, the message and the channel. Opening a channel in Waggle marks
   nothing as read, but it is not invisible there.
 - **Employees as data subjects**: the audit log records per employee when they
-  sign in, export and send attachments. Its purpose is security; using it to
+  sign in and export. Its purpose is security; using it to
   monitor performance or behaviour falls outside that purpose.
 - **Data subject rights**: a user exports their own data in the app (JSON,
   optionally encrypted, without attachments and planned statuses) and deletes their own account

@@ -721,23 +721,12 @@ async def test_messages_with_files_uploads_and_audits(
     assert r.status_code == 201
     assert r.json()["post_id"] == "p2"
 
-    # Sending an attachment to MM is audited (data leaving to a third party); the
-    # message path must log it just like the reply path does.
+    # Sending an attachment leaves no audit row.
     from sqlalchemy import select
 
     from waggle.models.audit_event import AuditEvent
 
-    events = (
-        (
-            await session.execute(
-                select(AuditEvent).where(AuditEvent.event_type == "outgoing_attachment_sent")
-            )
-        )
-        .scalars()
-        .all()
-    )
-    assert len(events) == 1
-    assert events[0].detail_json["mode"] == "message"
+    assert (await session.execute(select(AuditEvent))).scalars().all() == []
 
 
 async def _noop():

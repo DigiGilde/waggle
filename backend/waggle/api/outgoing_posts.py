@@ -697,14 +697,6 @@ async def create_message(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except MattermostError as exc:
         raise http_from_mm_error(exc) from exc
-    if files:
-        await audit_service.emit_event(
-            session,
-            AuditEventType.OUTGOING_ATTACHMENT_SENT,
-            {"count": len(files), "channel_id": target.channel_id, "mode": "message"},
-            user_id=user.id,
-            ip_hash=_ip_hash(request, settings.secret_key.get_secret_value()),
-        )
     await ops._delete_orphan_refs(session, {f["ref"] for f in files}, user.id)
     await session.commit()
     return MessageSentResponse(post_id=post.id, channel_id=target.channel_id)

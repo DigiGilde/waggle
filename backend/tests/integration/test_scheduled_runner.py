@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 import pytest_asyncio
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from tests.conftest import test_schema_name as schema_name
 from waggle.crypto import encrypt_token
@@ -17,6 +17,7 @@ from waggle.db import get_session_factory, reset_engine_for_tests
 from waggle.integrations import mattermost as mm_module
 from waggle.integrations.mattermost import MMFileUploaded, MMPost
 from waggle.models import Base, Card, ConnectedAccount, OutgoingPost
+from waggle.models.audit_event import AuditEvent
 from waggle.models.outgoing_post import CancellationReason, OutgoingDestination, OutgoingState
 from waggle.services import outgoing_files, scheduled_runner
 
@@ -914,6 +915,8 @@ async def test_files_uploaded_then_attached_to_post(shared_session, user_id, mon
 
     await shared_session.refresh(op)
     assert op.state == OutgoingState.SENT
+    # Sending an attachment leaves no audit row.
+    assert (await shared_session.execute(select(AuditEvent))).scalars().all() == []
     assert captured["upload"]["filename"] == "hello.txt"
     assert captured["create"]["file_ids"] == ["mm-file-1"]
 
