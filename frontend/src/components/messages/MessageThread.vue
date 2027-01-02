@@ -145,5 +145,15 @@ defineExpose({ box: () => box.value });
   .threadOpen li[data-indented='true'] {
     margin-left: 0;
   }
+
+  /* Open, the block hangs outside the text, so opening it still moves nothing. */
+  .threadOpen nldd-box {
+    width: auto;
+    margin-inline: calc(-1 * var(--primitives-space-8));
+  }
+
+  .threadOpen nldd-box > * {
+    margin-inline: var(--primitives-space-8);
+  }
 }
 </style>

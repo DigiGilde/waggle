@@ -383,7 +383,7 @@ test('een bericht met thread toont de thread genest in het kanaal, en één pane
   await expect(foldRow).toBeVisible();
   await expect(contextRegion.getByText('eerste antwoord')).toHaveCount(0);
 
-  const around = await contextRegion.locator('> ol > li').evaluateAll((items) =>
+  const around = await contextRegion.locator('> nldd-container > ol > li').evaluateAll((items) =>
     items.map((li) => ({
       group: li.querySelector(':scope > ol') !== null,
       text: (li.textContent ?? '').replace(/\s+/g, ' ').trim(),

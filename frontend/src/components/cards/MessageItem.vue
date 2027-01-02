@@ -104,7 +104,7 @@ function lightboxImages(): LightboxImage[] {
       <span :class="$style.time">{{ formatPosted(msg.posted_at) }}</span>
     </div>
 
-    <div>
+    <div :class="$style.content">
       <SafeMarkdown
         :class="[$style.body, 'wg-prose']"
         :source="msg.message"
@@ -253,5 +253,30 @@ function lightboxImages(): LightboxImage[] {
 
 .files {
   flex-basis: 100%;
+}
+
+/* A phone has no width for a column of avatars: the text goes under it, from
+   the edge of the page. The saved message keeps its frame, hung outside the text. */
+@media (max-width: 640px) {
+  .message {
+    padding-inline: 0;
+    border-inline-width: 0;
+  }
+
+  .messageSaved {
+    margin-inline: calc(-1 * var(--primitives-space-8));
+    border-inline-width: 1px;
+    padding-inline: calc(var(--primitives-space-8) - 1px);
+  }
+
+  /* Flex: as text the avatar stands on a baseline, and the row is higher than it. */
+  .avatarCol {
+    display: flex;
+    grid-row: auto;
+  }
+
+  .content {
+    grid-column: 1 / -1;
+  }
 }
 </style>

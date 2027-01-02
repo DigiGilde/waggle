@@ -131,4 +131,9 @@ function onFollow(e: Event) {
   padding: var(--primitives-space-4) var(--primitives-space-8);
   color: var(--semantics-content-secondary-color);
 }
+
+/* MessageItem puts the text at the edge of the page here. */
+@media (max-width: 640px) {
+  .footer { margin-left: calc(-1 * var(--primitives-space-8)); }
+}
 </style>

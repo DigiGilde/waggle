@@ -191,6 +191,18 @@ defineExpose({
   }
 }
 
+/* The author line is as high as the avatar here, and the text starts under it. */
+@media (max-width: 640px) {
+  .wg-message-actions {
+    grid-column: 1 / -1;
+  }
+
+  .wg-message-actions-extra {
+    top: calc(var(--primitives-space-12) - 1px);
+    right: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .wg-message-actions {
     transition: none;
