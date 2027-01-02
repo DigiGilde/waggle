@@ -3,16 +3,18 @@ import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { forgottenEditsLabel, sendProblemsLabel, useSendProblems } from '../composables/useSendProblems';
-
-const OUTBOX_PATH = '/uitgaande-post';
+import { pageOf } from '../lib/messageRoute';
+import { outboxRoute } from '../lib/outboxRoute';
 
 const route = useRoute();
 const router = useRouter();
 const { count, forgottenEdits } = useSendProblems();
 
-// The outbox lists these rows itself, under Mislukt.
-const show = computed(() => count.value > 0 && route.path !== OUTBOX_PATH);
-const showForgotten = computed(() => forgottenEdits.value > 0 && route.path !== OUTBOX_PATH);
+/** The one of Uitgaande post that lists its rows on this page. */
+const listed = computed(() => route.name === 'outbox-category' ? route.params.category : undefined);
+const show = computed(() => count.value > 0 && listed.value !== 'mislukt');
+const showForgotten = computed(() => forgottenEdits.value > 0 && listed.value !== 'wacht');
+const buttonText = computed(() => pageOf(route) === 'outbox-category' ? 'Bekijk' : 'Bekijk in Uitgaande post');
 </script>
 
 <template>
@@ -33,8 +35,8 @@ const showForgotten = computed(() => forgottenEdits.value > 0 && route.path !== 
       <nldd-button
         slot="actions"
         appearance="secondary"
-        text="Bekijk in Uitgaande post"
-        @click="router.push(OUTBOX_PATH)"
+        :text="buttonText"
+        @click="router.push(outboxRoute('mislukt'))"
       />
     </nldd-banner>
     <nldd-banner
@@ -47,8 +49,8 @@ const showForgotten = computed(() => forgottenEdits.value > 0 && route.path !== 
       <nldd-button
         slot="actions"
         appearance="secondary"
-        text="Bekijk in Uitgaande post"
-        @click="router.push(OUTBOX_PATH)"
+        :text="buttonText"
+        @click="router.push(outboxRoute('wacht'))"
       />
     </nldd-banner>
   </nldd-container>

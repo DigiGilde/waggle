@@ -77,7 +77,7 @@ const groups = computed<{ label: string; heading?: string; items: MenuItem[] }[]
         text: 'Uitgaande post',
         icon: OVERVIEW_ICON.outbox,
         details: sendProblems.value > 0 ? `${sendProblems.value} niet verzonden` : undefined,
-        routes: ['outbox'],
+        routes: ['outbox', 'outbox-category'],
       },
       { text: 'Notities', icon: OVERVIEW_ICON.notes, routes: ['notes'] },
     ],

@@ -89,6 +89,7 @@ import { clearMentionCache } from './lib/mentionCache';
 import { clearPersonalLocalStorage, reloadWhenRestoredAfterSweep } from './lib/localTraces';
 import { installDocumentTitle } from './lib/documentTitle';
 import { installPageFocus } from './lib/pageFocus';
+import { outboxLanding } from './lib/outboxRoute';
 import { preloadEditor } from './lib/preloadEditor';
 import { rememberScroll, restoreScroll } from './lib/restoreScroll';
 import { mainScroller } from './lib/scrollport';
@@ -105,8 +106,9 @@ const routes: RouteRecordRaw[] = [
   { path: '/leeslijst/:category/:cardId', name: 'reading-list-message', component: () => import('./routes/ReadingList.vue'), meta: { requiresAuth: true, title: 'Bericht - Leeslijst', parent: 'reading-list' } },
   { path: '/concept-berichten', name: 'drafts', component: () => import('./routes/ConceptBerichten.vue'), meta: { requiresAuth: true, title: 'Concepten' } },
   { path: '/concept-berichten/:cardId', name: 'drafts-message', component: () => import('./routes/Bericht.vue'), meta: { requiresAuth: true, title: 'Bericht - Concepten', parent: 'drafts' } },
-  { path: '/uitgaande-post', name: 'outbox', component: () => import('./routes/UitgaandePost.vue'), meta: { requiresAuth: true, title: 'Uitgaande post' } },
-  { path: '/uitgaande-post/:cardId', name: 'outbox-message', component: () => import('./routes/Bericht.vue'), meta: { requiresAuth: true, title: 'Bericht - Uitgaande post', parent: 'outbox' } },
+  { path: '/uitgaande-post', name: 'outbox', redirect: () => outboxLanding(queryClient) },
+  { path: '/uitgaande-post/:category', name: 'outbox-category', component: () => import('./routes/UitgaandePost.vue'), meta: { requiresAuth: true, title: 'Uitgaande post' } },
+  { path: '/uitgaande-post/:category/:cardId', name: 'outbox-message', component: () => import('./routes/UitgaandePost.vue'), meta: { requiresAuth: true, title: 'Bericht - Uitgaande post', parent: 'outbox-category' } },
   { path: '/notities', name: 'notes', component: () => import('./routes/Notities.vue'), meta: { requiresAuth: true, title: 'Notities' } },
   { path: '/notities/:cardId', name: 'notes-message', component: () => import('./routes/Bericht.vue'), meta: { requiresAuth: true, title: 'Bericht - Notities', parent: 'notes' } },
   { path: '/status', name: 'status', component: () => import('./routes/Status.vue'), meta: { requiresAuth: true, title: 'Status' } },

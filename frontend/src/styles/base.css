@@ -189,18 +189,6 @@ nldd-title.page-column {
  * spacer-aligned and deliberately starts at 16px, so 12px cannot go through
  * `nldd-icon size=`. */
 
-/* The item count after a section heading. NLDD has no counter component:
-   nldd-badge fills a category colour and nldd-tag tints one, while this sits on
-   the page background and reads as plain text. Three files carried it verbatim. */
-.section-count {
-  color: var(--semantics-content-secondary-color);
-  font-size: var(--primitives-font-size-70);
-  padding: var(--primitives-space-4) var(--primitives-space-8);
-  background: var(--semantics-surfaces-base-background-color);
-  border-radius: var(--primitives-corner-radius-full);
-  font-variant-numeric: tabular-nums;
-}
-
 .icon-12 {
   width: 12px;
   height: 12px;

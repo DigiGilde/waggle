@@ -1,6 +1,6 @@
 /**
  * Personal localStorage traces that must not outlive the session. UI
- * preferences (theme, section collapse) stay; the
+ * preferences (theme, hidden panels) stay; the
  * Clear-Site-Data on logout and account deletion covers browsers that honour
  * it, this sweep covers the rest and the 401 path.
  */
