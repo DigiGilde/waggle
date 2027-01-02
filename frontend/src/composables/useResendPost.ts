@@ -14,7 +14,10 @@ export function useResendPost() {
     retry.mutate(post.id, {
       onSuccess: () => {
         notificationBus.add({
-          message: 'Het bericht wordt opnieuw verzonden.',
+          message:
+            post.cancellation_reason === 'thread_changed'
+              ? 'Het bericht wordt nu verzonden.'
+              : 'Het bericht wordt opnieuw verzonden.',
           variant: 'success',
         });
       },

@@ -57,6 +57,10 @@ const emit = defineEmits<{
 
 const showMenu = ref(false);
 const moment = ref<CustomMoment>();
+// Per message, and on unless the user unticks it: sending past a new answer is
+// the mistake they cannot see coming. The parent resets it, so a failed
+// schedule keeps the choice.
+const holdBack = defineModel<boolean>('holdBack', { default: true });
 const chevronRef = ref<HTMLElement | null>(null);
 
 function onChevronClick() {
@@ -138,6 +142,7 @@ const primaryLabel = computed(() => {
     <SchedulePopover
       v-if="showMenu"
       v-model:moment="moment"
+      v-model:hold-back="holdBack"
       anchor="below-right"
       :options="options"
       :destination="destination"

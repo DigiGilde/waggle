@@ -1,5 +1,5 @@
 // What the Postvak target actually sends when the schedule panel's
-// "Annuleer als de thread verandert" is ticked. The panel only draws that box
+// "Houd tegen als het gesprek verandert" is ticked. The panel only draws that box
 // when the target says it can honour it, so both halves are asserted here:
 // the option is on, and the flag survives the trip to the request body.
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
@@ -9,6 +9,7 @@ import { defineComponent, h, ref } from 'vue';
 
 import {
   channelMessageTarget,
+  CONVERSATION_SCHEDULE,
   postReplyTarget,
   SCHEDULE_ONLY,
   useChannelTypeahead,
@@ -111,8 +112,8 @@ describe('postReplyTarget', () => {
       scheduled_at: ARGS.scheduledAt,
       idempotency_key: ARGS.idempotencyKey,
     });
-    // Nothing thread-shaped travels along: the post answers no message.
-    expect(bodyOf('/api/scheduled-posts')).not.toHaveProperty('abort_on_thread_change');
+    // The server watches a direct or group message beside the thread too.
+    expect(bodyOf('/api/scheduled-posts').abort_on_thread_change).toBe(true);
   });
 });
 
@@ -410,6 +411,15 @@ describe('channelMessageTarget', () => {
     expect(channel().queueCardId).toBeNull();
   });
 
+  it.each(['dm', 'group'] as const)('can hold a message in a %s back', (kind) => {
+    const target = channelMessageTarget({
+      accountId: 'acc-1',
+      channelId: 'chan-1',
+      channelTarget: { kind, name: 'Noor' },
+    });
+    expect(target.options).toBe(CONVERSATION_SCHEDULE);
+  });
+
   it.each([
     [{ kind: 'channel', name: 'Algemeen · Dev' }, 'Bericht in kanaal Algemeen · Dev'],
     [{ kind: 'dm', name: 'Noor Bakker' }, 'Bericht aan Noor Bakker'],
@@ -573,7 +583,7 @@ describe('channelMessageTarget', () => {
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: UNREAD_KEY });
   });
 
-  it('schedules down the new-message route, with nothing thread-shaped', async () => {
+  it('schedules down the new-message route, with the choice to hold it back', async () => {
     const sender = mountSender();
 
     await sender.schedule(ARGS);
@@ -586,7 +596,7 @@ describe('channelMessageTarget', () => {
       scheduled_at: ARGS.scheduledAt,
       idempotency_key: ARGS.idempotencyKey,
     });
-    expect(bodyOf('/api/scheduled-posts')).not.toHaveProperty('abort_on_thread_change');
+    expect(bodyOf('/api/scheduled-posts').abort_on_thread_change).toBe(true);
   });
 
   // A 401 on these routes is a dead Mattermost token. Read as an ended Waggle

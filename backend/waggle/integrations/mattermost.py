@@ -1169,6 +1169,34 @@ class MattermostClient:
                 update_at_ms=int(p.get("update_at") or 0),
             )
 
+    async def _get_posts_since(self, channel_id: str, since_ms: int) -> dict[str, Any]:
+        async with self._client() as client:
+            r = await client.get(
+                f"/channels/{channel_id}/posts",
+                params={"since": str(since_ms), "skipFetchThreads": "true"},
+            )
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            r.raise_for_status()
+            return r.json()
+
+    async def list_new_posts(self, channel_id: str, since_ms: int) -> list[dict[str, Any]]:
+        """What people wrote in the channel after `since_ms`, thread replies included.
+
+        `since` goes by update_at, so older posts that were edited or got a
+        reaction come along; those, deleted posts and system messages are left out.
+        """
+        data = await self._get_posts_since(channel_id, since_ms)
+        return [
+            p
+            for p in data["posts"].values()
+            if int(p.get("create_at") or 0) > since_ms
+            and not p.get("delete_at")
+            # An edit leaves a copy of the old version behind.
+            and not p.get("original_id")
+            and not (p.get("type") or "").startswith("system_")
+        ]
+
     async def find_marked_post(
         self, channel_id: str, marker: str, *, since: datetime
     ) -> MMPost | None:
@@ -1178,18 +1206,7 @@ class MattermostClient:
         Reading it leaves the channel's read state alone. Raises when the answer
         is cut off at Mattermost's limit, because then a missing post says nothing.
         """
-        async with self._client() as client:
-            r = await client.get(
-                f"/channels/{channel_id}/posts",
-                params={
-                    "since": str(int(since.timestamp() * 1000)),
-                    "skipFetchThreads": "true",
-                },
-            )
-            if r.status_code == 401:
-                raise MattermostTokenInvalidError("unauthorized")
-            r.raise_for_status()
-            data = r.json()
+        data = await self._get_posts_since(channel_id, int(since.timestamp() * 1000))
         for p in data["posts"].values():
             # An edit leaves a copy of the old version behind, props included.
             if p.get("original_id") or (p.get("props") or {}).get(POST_MARKER_PROP) != marker:

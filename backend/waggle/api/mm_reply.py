@@ -52,7 +52,7 @@ from .outgoing_posts import (
     _serialize_draft,
     _serialize_scheduled,
     _verify_account_owned,
-    snapshot_thread,
+    snapshot_baseline,
 )
 from .rate_limits import RATE_LIMITED
 
@@ -288,9 +288,10 @@ async def schedule_postvak_reply(
     channel you cannot post in fails here rather than in hours.
 
     With `abort_on_thread_change` that same thread is snapshotted now and the
-    send is abandoned if the conversation moved on - a new or edited reply, or an
-    edit of the message being answered. Best effort: a snapshot that fails leaves
-    the reply scheduled without the guard.
+    send is abandoned if the conversation moved on - a new or edited reply, an
+    edit of the message being answered, or any new message in a direct or group
+    message. Best effort: a snapshot that fails leaves the reply scheduled
+    without the guard.
 
     400 on an empty message, a post that is not in this channel, a time in the
     past or a ref that is not yours; 401 when the linked token no longer works;
@@ -300,15 +301,14 @@ async def schedule_postvak_reply(
     """
     client, target, root_id = await _prepare(body, user, session, settings)
 
-    # Best-effort, exactly as the card path: a baseline the token can no longer
-    # fetch must not cost the user the scheduled reply. Without one the runner
-    # sends rather than cancels.
     thread_baseline = None
     if body.abort_on_thread_change:
-        try:
-            thread_baseline = await snapshot_thread(client, root_id)
-        except Exception:  # noqa: BLE001 - baseline snapshot never blocks the schedule
-            thread_baseline = None
+        thread_baseline = await snapshot_baseline(
+            client,
+            root_id=root_id,
+            channel_id=target.channel_id,
+            channel_type=target.channel_type,
+        )
 
     try:
         op = await ops.create_scheduled_new_message(

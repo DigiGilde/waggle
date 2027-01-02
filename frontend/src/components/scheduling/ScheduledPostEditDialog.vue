@@ -50,6 +50,7 @@ function pickTime(iso: string): void {
 const patch = usePatchScheduled();
 
 const content = ref(props.post.content);
+const holdBack = ref(props.post.abort_on_thread_change);
 const errorMsg = ref<string | null>(null);
 const tooLate = ref(false);
 
@@ -135,6 +136,8 @@ async function save(): Promise<void> {
       content: content.value,
       fileRefs: doneRefs.value,
       scheduledAt: timeChanged.value ? scheduledAt.value ?? undefined : undefined,
+      abortOnThreadChange:
+        holdBack.value !== props.post.abort_on_thread_change ? holdBack.value : undefined,
     });
     release();
     props.onClose();
@@ -202,6 +205,14 @@ function discard(): void {
           @close="showTimePicker = false"
         />
       </nldd-container>
+      <!-- Only on a message scheduled with it: one in a channel has nothing to
+           watch. -->
+      <nldd-checkbox-field
+        v-if="post.abort_on_thread_change"
+        label="Houd tegen als het gesprek verandert"
+        :checked="holdBack || undefined"
+        @change="(e: Event) => (holdBack = (e as CustomEvent<{ checked: boolean }>).detail.checked)"
+      />
       <MessageEditor
         :value="content"
         :rows="6"

@@ -110,3 +110,34 @@ async def test_get_post_raises_on_401():
 
     with pytest.raises(MattermostTokenInvalidError):
         await _client(handler).get_post("p1")
+
+
+@pytest.mark.asyncio
+async def test_list_new_posts_keeps_only_what_someone_wrote_since():
+    seen: dict[str, str] = {}
+    posts = [
+        {"id": "new", "create_at": 600, "type": ""},
+        {"id": "reply", "create_at": 601, "root_id": "old"},
+        {"id": "old", "create_at": 400, "update_at": 700},
+        {"id": "gone", "create_at": 602, "delete_at": 650},
+        {"id": "copy", "create_at": 603, "original_id": "new"},
+        {"id": "joined", "create_at": 604, "type": "system_add_to_channel"},
+    ]
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen.update(dict(request.url.params))
+        return httpx.Response(200, json={"order": [], "posts": {p["id"]: p for p in posts}})
+
+    out = await _client(handler).list_new_posts("c1", 500)
+
+    assert [p["id"] for p in out] == ["new", "reply"]
+    assert seen == {"since": "500", "skipFetchThreads": "true"}
+
+
+@pytest.mark.asyncio
+async def test_list_new_posts_raises_on_401():
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={})
+
+    with pytest.raises(MattermostTokenInvalidError):
+        await _client(handler).list_new_posts("c1", 500)

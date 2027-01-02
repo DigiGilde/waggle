@@ -91,18 +91,25 @@ export interface ReplySender {
 export interface ReplyScheduleOptions {
   /** The thread/channel radio pair. Off for a message that answers nothing. */
   destination: boolean;
-  /** "Annuleer als de thread verandert". Off where nothing anchors the
-   *  comparison: a message that answers no thread has none. */
+  /** "Houd tegen als het gesprek verandert". Off for a message of its own in a
+   *  channel: unrelated posts there would hold nearly every one. */
   abortOnThreadChange: boolean;
   /** Wording of "Markeer kaart als ... na verzenden"; null draws no box. */
   completion: 'voltooid' | 'gelezen' | null;
 }
 
-/** A message that answers nothing: only the presets, no destination pair. */
+/** A message that answers nothing, in a channel: only the presets. */
 export const SCHEDULE_ONLY: ReplyScheduleOptions = {
   destination: false,
   abortOnThreadChange: false,
   completion: null,
+};
+
+/** A message that answers nothing, in a direct or group message: the
+ *  conversation itself can still move on. */
+export const CONVERSATION_SCHEDULE: ReplyScheduleOptions = {
+  ...SCHEDULE_ONLY,
+  abortOnThreadChange: true,
 };
 
 export interface ReplyTarget {
@@ -398,6 +405,7 @@ export function postReplyTarget(args: PostReplyTargetArgs): ReplyTarget {
                 fileRefs: a.fileRefs,
                 idempotencyKey: a.idempotencyKey,
                 scheduledAt: a.scheduledAt,
+                abortOnThreadChange: a.abortOnThreadChange,
               })
             : createScheduled.mutateAsync({
                 accountId,
@@ -484,7 +492,7 @@ export function channelMessageTarget(args: ChannelMessageTargetArgs): ReplyTarge
     keepLocalCopy: true,
     accessibleLabel: where?.name ? `Bericht ${where.lead} ${where.name}` : 'Bericht',
     placeholder: 'Schrijf een bericht...',
-    options: SCHEDULE_ONLY,
+    options: args.channelTarget.kind === 'channel' ? SCHEDULE_ONLY : CONVERSATION_SCHEDULE,
     queueCardId: null,
     channelTarget: () => null,
     failedSendNotice: where?.name
@@ -526,6 +534,7 @@ export function channelMessageTarget(args: ChannelMessageTargetArgs): ReplyTarge
             fileRefs: a.fileRefs,
             idempotencyKey: a.idempotencyKey,
             scheduledAt: a.scheduledAt,
+            abortOnThreadChange: a.abortOnThreadChange,
           }),
         isScheduling: createScheduled.isPending,
         complete: () => {},

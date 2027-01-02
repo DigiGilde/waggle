@@ -10,10 +10,17 @@ import os
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from waggle.config import get_settings
 from waggle.crypto import encrypt_token
-from waggle.integrations.mattermost import MattermostError, MattermostTokenInvalidError, MMPost
-from waggle.models import ConnectedAccount
+from waggle.integrations.mattermost import (
+    MattermostClient,
+    MattermostError,
+    MattermostTokenInvalidError,
+    MMPost,
+)
+from waggle.models import ConnectedAccount, OutgoingPost
 from waggle.services import mm_targets_service
 from waggle.services import outgoing_post_service as ops
 from waggle.services.mm_targets_service import ResolvedTarget, TargetValidationError
@@ -245,10 +252,90 @@ async def test_new_message_scheduled_rejects_card_flags_422(
             "content": "x",
             "scheduled_at": _future_iso(),
             "channel_id": "c1",
-            "abort_on_thread_change": True,
+            "mark_card_done_on_send": True,
         },
     )
     assert r.status_code == 422
+
+
+async def _schedule_held(client, session, user_id, monkeypatch, *, ctype, posts):
+    acct = await _seed_account(session, user_id)
+
+    async def fake_resolve(mm, uid, account_id, *, channel_id, dm_user_id, dry_run=False):
+        return _resolved(account_id, ctype=ctype)
+
+    async def fake_posts(self, channel_id, **kwargs):
+        assert kwargs == {"per_page": 1, "collapsed_threads": False}
+        if isinstance(posts, Exception):
+            raise posts
+        return {"order": list(posts), "posts": posts}
+
+    monkeypatch.setattr(mm_targets_service, "resolve_target", fake_resolve)
+    monkeypatch.setattr(MattermostClient, "get_channel_posts", fake_posts)
+    r = await client.post(
+        "/api/scheduled-posts",
+        json={
+            "account_id": acct,
+            "content": "hallo",
+            "scheduled_at": _future_iso(),
+            "channel_id": "c-26chars",
+            "abort_on_thread_change": True,
+        },
+    )
+    assert r.status_code == 201, r.text
+    return await session.get(OutgoingPost, uuid.UUID(r.json()["id"]))
+
+
+@pytest.mark.parametrize("ctype", ["D", "G"])
+async def test_a_scheduled_direct_message_remembers_the_newest_post(
+    logged_in_client, session, user_id, monkeypatch, ctype
+) -> None:
+    op = await _schedule_held(
+        logged_in_client,
+        session,
+        user_id,
+        monkeypatch,
+        ctype=ctype,
+        posts={"p1": {"id": "p1", "create_at": 500}},
+    )
+    assert op.abort_on_thread_change is True
+    assert op.thread_baseline == {"conversation": {"channel_id": "c-26chars", "since_ms": 500}}
+
+
+async def test_an_empty_conversation_counts_from_the_start(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    op = await _schedule_held(logged_in_client, session, user_id, monkeypatch, ctype="D", posts={})
+    assert op.thread_baseline["conversation"]["since_ms"] == 0
+
+
+async def test_a_scheduled_channel_message_watches_nothing(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    op = await _schedule_held(
+        logged_in_client,
+        session,
+        user_id,
+        monkeypatch,
+        ctype="O",
+        posts={"p1": {"id": "p1", "create_at": 500}},
+    )
+    assert op.thread_baseline is None
+
+
+async def test_an_unreadable_conversation_still_schedules(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    op = await _schedule_held(
+        logged_in_client,
+        session,
+        user_id,
+        monkeypatch,
+        ctype="D",
+        posts=MattermostTokenInvalidError("weg"),
+    )
+    assert op.state == "scheduled"
+    assert op.thread_baseline is None
 
 
 async def test_new_message_scheduled_dedupes_on_idempotency_key(

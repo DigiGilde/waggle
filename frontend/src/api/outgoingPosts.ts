@@ -524,6 +524,7 @@ export interface CreateNewMessageScheduledArgs {
   fileRefs: string[];
   sequence?: number;
   idempotencyKey?: string;
+  abortOnThreadChange: boolean;
 }
 
 export function useCreateNewMessageScheduled() {
@@ -541,6 +542,7 @@ export function useCreateNewMessageScheduled() {
           file_refs: a.fileRefs,
           sequence: a.sequence ?? 0,
           idempotency_key: a.idempotencyKey,
+          abort_on_thread_change: a.abortOnThreadChange,
         },
         { skipAuthRedirect: true },
       ),

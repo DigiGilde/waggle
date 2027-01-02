@@ -17,18 +17,18 @@ import contextlib
 import uuid
 from typing import Annotated
 
+import structlog
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import Settings, get_settings
-from ..crypto import decrypt_token
 from ..integrations import MattermostClient, MattermostError, MattermostTokenInvalidError
 from ..mm_errors import RECONNECT_REQUIRED_DETAIL, http_from_mm_error, refuse_dry_run
 from ..models import Card, ConnectedAccount, User
 from ..models.account import AccountProvider, AccountStatus
 from ..models.audit_event import AuditEventType
-from ..models.outgoing_post import OutgoingDestination
+from ..models.outgoing_post import ChannelType, OutgoingDestination, OutgoingState
 from ..schemas.outgoing_post import (
     DraftList,
     DraftRead,
@@ -53,6 +53,7 @@ from .deps import (
     _ip_hash,
     db_session,
     get_mm_client_for_card,
+    mm_client_for_account,
     require_terms_accepted,
     require_user,
     settings_dep,
@@ -62,6 +63,8 @@ from .rate_limits import RATE_LIMITED
 # No default tag: this module holds four groups (drafts, scheduled posts,
 # messages, attachments) and a route-level tag is added to the router's
 # rather than replacing it. Every route below says which group it is in.
+log = structlog.get_logger(__name__)
+
 router = APIRouter()
 # Apart from the rest because create_app gives it a request-size limit of its own.
 upload_router = APIRouter()
@@ -282,9 +285,11 @@ async def create_scheduled_post(
     `scheduled_at` has to be in the future. Either `content` or one file ref is
     required; `sequence` orders several posts queued for the same moment.
     `mark_card_done_on_send` completes the card once it goes out. With
-    `abort_on_thread_change` the thread is snapshotted now and the send is
-    abandoned if the conversation moved on in the meantime - best effort, since
-    a snapshot that fails leaves the post scheduled without that guard.
+    `abort_on_thread_change` the conversation is snapshotted now and the send is
+    abandoned if it moved on in the meantime: a change in the thread, or any new
+    message when the card is in a direct or group message. Best effort: a
+    snapshot that fails leaves the post scheduled without that guard. A post
+    with `destination=channel` in an ordinary channel has nothing to watch.
 
     Nothing is sent here. A background runner picks the row up at its time;
     watch its `state` (`pending`, `sent`, `failed`, `cancelled`).
@@ -308,23 +313,13 @@ async def create_scheduled_post(
             status_code=409, detail="Deze kaart heeft geen kanaal; antwoorden kan niet."
         )
 
-    # Snapshot the thread now so the runner has something to compare to at
-    # fire-time. Without this, abort_on_thread_change is a no-op: the runner
-    # exits early when baseline is null. Snapshot failures are non-fatal
-    # (token expired etc) - the post is still scheduled, but abort-on-change
-    # won't fire. The user sees a successful schedule either way.
+    # Without a baseline abort_on_thread_change is a no-op: the runner has nothing
+    # to compare to and sends.
     thread_baseline = None
-    if body.abort_on_thread_change and body.destination is OutgoingDestination.THREAD:
+    if body.abort_on_thread_change:
         mm = await _maybe_build_mm_client(session, user.id, card.account_id)
         if mm is not None:
-            try:
-                thread_baseline = await _snapshot_thread_baseline(mm, card)
-            except MattermostTokenInvalidError:
-                # Don't fail the schedule for an expired token at create-time;
-                # tick-loop will surface it as state=failed when fire-time hits.
-                thread_baseline = None
-            except Exception:  # noqa: BLE001 - baseline snapshot is best-effort, never block schedule
-                thread_baseline = None
+            thread_baseline = await _snapshot_card_baseline(mm, card, body.destination)
 
     try:
         op = await ops.create_scheduled(
@@ -603,13 +598,25 @@ async def create_new_message_scheduled_post(
     is turned into a real conversation id. `scheduled_at` has to be in the
     future, and either `content` or one file ref is required.
 
+    With `abort_on_thread_change` a direct or group message is held when someone
+    wrote in that conversation in the meantime. Best effort, and without effect
+    for a channel.
+
     Deleting the draft this came from is the client's job.
 
     400 on a bad target, an empty message, a time in the past or a ref that is
     not yours; 401 when the linked token no longer works; 403 until the terms
     are accepted; 502 when Mattermost cannot be reached. Rate limit: 120/hour.
     """
-    _client, target = await _validate_and_resolve(body, user, session, settings)
+    client, target = await _validate_and_resolve(body, user, session, settings)
+    thread_baseline = None
+    if body.abort_on_thread_change:
+        thread_baseline = await snapshot_baseline(
+            client,
+            root_id=None,
+            channel_id=target.channel_id,
+            channel_type=target.channel_type,
+        )
     try:
         op = await ops.create_scheduled_new_message(
             session,
@@ -624,6 +631,8 @@ async def create_new_message_scheduled_post(
             file_refs=body.file_refs,
             sequence=body.sequence,
             idempotency_key=body.idempotency_key,
+            abort_on_thread_change=body.abort_on_thread_change,
+            thread_baseline=thread_baseline,
         )
     except ops.ScheduledAtInPastError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -706,48 +715,123 @@ async def _maybe_build_mm_client(
 ) -> MattermostClient | None:
     """Build an MM client for the card's server, or None if not usable.
 
-    Non-fatal by design: schedule-create works even without a usable MM
+    Non-fatal by design: scheduling and editing work even without a usable MM
     account (abort-on-change is best-effort)."""
     if not account_id:
         return None
-    settings = get_settings()
     q = select(ConnectedAccount).where(
         ConnectedAccount.id == account_id,
         ConnectedAccount.user_id == user_id,
     )
     account = (await session.execute(q)).scalar_one_or_none()
-    if account is None or account.status != AccountStatus.OK or not account.base_url:
+    if account is None or account.status != AccountStatus.OK:
         return None
-    from ..security import mm_api_base_url
+    try:
+        return mm_client_for_account(account, get_settings())
+    except Exception as exc:  # noqa: BLE001 - see docstring
+        log.warning("snapshot_client_unavailable", error=type(exc).__name__)
+        return None
 
-    token = decrypt_token(account.token_encrypted, settings.secret_key.get_secret_value())
-    return MattermostClient(mm_api_base_url(account.base_url), token)
 
-
-async def _snapshot_thread_baseline(mm: MattermostClient, card: Card) -> dict | None:
-    """Resolve the card's thread root and snapshot it. See `snapshot_thread`."""
+async def _snapshot_card_baseline(
+    mm: MattermostClient, card: Card, destination: OutgoingDestination
+) -> dict | None:
+    """`snapshot_baseline` for a card, which knows its channel but not the type."""
     sd = card.source_data or {}
-    root_id = card.thread_root_id or sd.get("thread_root_id") or card.source_id
-    if not root_id:
+    channel_id = sd.get("channel_id")
+    channel_type = None
+    if channel_id:
+        try:
+            channel_type = (await mm.get_channel(channel_id)).type
+        except Exception as exc:  # noqa: BLE001 - best effort, the thread can still be watched
+            log.warning("schedule_channel_type_unknown", error=type(exc).__name__)
+    root_id = None
+    if destination is OutgoingDestination.THREAD:
+        root_id = card.thread_root_id or sd.get("thread_root_id") or card.source_id
+    return await snapshot_baseline(
+        mm, root_id=root_id, channel_id=channel_id, channel_type=channel_type
+    )
+
+
+async def _baseline_after_edit(
+    session: AsyncSession, user_id: uuid.UUID, op_id: uuid.UUID, body: ScheduledPostPatch
+) -> dict | None:
+    """The conversation as it stands now, for a post the user just edited with
+    that in view. None when there is nothing to watch or to read: the post then
+    keeps the baseline it had."""
+    op = await ops.get_scheduled(session, user_id, op_id)
+    guarded = op and (
+        op.abort_on_thread_change
+        if body.abort_on_thread_change is None
+        else body.abort_on_thread_change
+    )
+    if op is None or not guarded or op.state != OutgoingState.SCHEDULED:
         return None
-    return await snapshot_thread(mm, root_id)
+    mm = await _maybe_build_mm_client(session, user_id, op.account_id)
+    if mm is None:
+        return None
+    card = await session.get(Card, op.card_id) if op.card_id else None
+    if card is not None:
+        fresh = await _snapshot_card_baseline(mm, card, op.destination)
+    else:
+        fresh = await snapshot_baseline(
+            mm, root_id=op.root_id, channel_id=op.channel_id, channel_type=op.channel_type
+        )
+    # A part that could not be read now keeps its old value.
+    return {**(op.thread_baseline or {}), **fresh} if fresh else None
+
+
+async def snapshot_baseline(
+    mm: MattermostClient,
+    *,
+    root_id: str | None,
+    channel_id: str | None,
+    channel_type: str | None,
+) -> dict | None:
+    """What the runner compares the live conversation to before it sends.
+
+    A thread reply watches its thread (`snapshot_thread`). In a direct or group
+    message people also answer outside the thread, so there every new message
+    counts: `conversation` holds the channel and the time of its newest post, by
+    Mattermost's clock. A message of its own in an ordinary channel watches
+    nothing: unrelated posts there would hold nearly every one.
+
+    Never raises: a part that cannot be read is left out, because losing the
+    guard beats losing the scheduled message. None when nothing is left.
+    """
+    baseline: dict = {}
+    if root_id:
+        try:
+            baseline.update(await snapshot_thread(mm, root_id) or {})
+        except Exception as exc:  # noqa: BLE001 - see docstring
+            log.warning("schedule_thread_snapshot_failed", error=type(exc).__name__)
+    if channel_id and channel_type in (ChannelType.DIRECT, ChannelType.GROUP):
+        try:
+            page = await mm.get_channel_posts(channel_id, per_page=1, collapsed_threads=False)
+            newest = max((int(p.get("create_at") or 0) for p in page["posts"].values()), default=0)
+            baseline["conversation"] = {"channel_id": channel_id, "since_ms": newest}
+        except Exception as exc:  # noqa: BLE001 - see docstring
+            log.warning("schedule_conversation_snapshot_failed", error=type(exc).__name__)
+    return baseline or None
 
 
 async def snapshot_thread(mm: MattermostClient, root_id: str) -> dict | None:
-    """Snapshot a thread's root and its replies: ids + update_at.
+    """Snapshot a thread's root and its replies.
 
     The runner (`scheduled_runner._detect_thread_change`) compares this
     snapshot to the live thread on tick-time. Shape:
       {
         "root_post_id": str,
         "root_update_at_ms": int,
+        "root_edit_at_ms": int,
         "reply_ids": list[str],            # in MM's reported order
         "reply_update_at_ms": list[int],   # parallel to reply_ids
+        "reply_edit_at_ms": list[int],     # parallel to reply_ids
       }
 
-    A card names its root through its source; a Postvak reply, which has no
-    card, names it through the root it stored when it was composed. Both end
-    up here so the two paths cannot drift on what "changed" means.
+    The runner goes by edit_at, which only moves when the text is edited;
+    update_at moves on any change. It stays for rows scheduled before edit_at
+    was stored, and for an older runner during a rollout.
     """
     thread = await mm.get_thread(root_id)
     posts = thread.get("posts") or {}
@@ -758,12 +842,13 @@ async def snapshot_thread(mm: MattermostClient, root_id: str) -> dict | None:
     reply_ids = [
         pid for pid in order if pid != root_id and (posts.get(pid) or {}).get("root_id") == root_id
     ]
-    reply_updates = [int((posts.get(pid) or {}).get("update_at") or 0) for pid in reply_ids]
     return {
         "root_post_id": root_id,
         "root_update_at_ms": int(root.get("update_at") or 0),
+        "root_edit_at_ms": int(root.get("edit_at") or 0),
         "reply_ids": reply_ids,
-        "reply_update_at_ms": reply_updates,
+        "reply_update_at_ms": [int(posts[pid].get("update_at") or 0) for pid in reply_ids],
+        "reply_edit_at_ms": [int(posts[pid].get("edit_at") or 0) for pid in reply_ids],
     }
 
 
@@ -832,8 +917,10 @@ async def cancel_scheduled_post(
     await session.commit()
 
 
-@router.patch("/scheduled-posts/{op_id}", tags=["scheduled-posts"])
+@router.patch("/scheduled-posts/{op_id}", tags=["scheduled-posts"], responses=RATE_LIMITED)
+@limiter.limit("60/minute")
 async def patch_scheduled_post(
+    request: Request,
     op_id: uuid.UUID,
     body: ScheduledPostPatch,
     user: Annotated[User, Depends(require_user)],
@@ -843,11 +930,16 @@ async def patch_scheduled_post(
 
     Fields left out keep their value. A new `scheduled_at` still has to be in
     the future. Same window as cancelling: 410 once the runner has taken the
-    row, whether it is sending or already sent.
+    row, whether it is sending or already sent. With `abort_on_thread_change`,
+    only what changes in the conversation after this edit holds the post back.
+    Rate limit: 60/minute.
 
     400 on a time in the past or a ref that is not yours, 404 when the post is
     not yours.
     """
+    thread_baseline = None
+    if body.model_fields_set - {"sequence"}:
+        thread_baseline = await _baseline_after_edit(session, user.id, op_id, body)
     try:
         op = await ops.patch_scheduled(
             session,
@@ -858,6 +950,7 @@ async def patch_scheduled_post(
             sequence=body.sequence,
             file_refs=body.file_refs,
             abort_on_thread_change=body.abort_on_thread_change,
+            thread_baseline=thread_baseline,
         )
     except ops.ScheduledPostNotFoundError as exc:
         raise HTTPException(
@@ -887,8 +980,9 @@ async def send_scheduled_now(
 ) -> ScheduledPostRead:
     """Stop waiting and send this queued post at the next tick.
 
-    Moves `scheduled_at` to now; the background runner does the sending, so the
-    response says `pending`, not `sent`. Poll the row to see where it ended up.
+    Moves `scheduled_at` to now and drops the `abort_on_thread_change` guard.
+    The background runner does the sending, so the response says `pending`, not
+    `sent`. Poll the row to see where it ended up.
     410 when the runner already has it, 404 when the post is not yours.
     """
     try:

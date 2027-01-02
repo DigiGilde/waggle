@@ -170,8 +170,8 @@ class NewMessageDraftWrite(BaseModel):
 
 class NewMessageScheduledCreate(BaseModel):
     """Create a new-message scheduled post. Exactly one of channel_id | dm_user_id
-    must be set (validated in the endpoint for a clean 400). Card-only flags
-    (abort_on_thread_change / mark_card_done_on_send) are rejected via extra."""
+    must be set (validated in the endpoint for a clean 400). The card-only
+    mark_card_done_on_send is rejected via extra."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -180,6 +180,8 @@ class NewMessageScheduledCreate(BaseModel):
     scheduled_at: UtcDatetime
     channel_id: str | None = Field(default=None, max_length=64)
     dm_user_id: str | None = Field(default=None, max_length=64)
+    # Only a direct or group message is a conversation to watch; a channel ignores it.
+    abort_on_thread_change: bool = False
     file_refs: list[str] = Field(default_factory=list, max_length=MAX_FILE_REFS)
     sequence: int = Field(default=0, ge=0)
     idempotency_key: str | None = Field(default=None, max_length=64)

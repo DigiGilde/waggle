@@ -468,8 +468,10 @@ async def test_a_scheduled_reply_snapshots_the_thread_it_will_be_cancelled_on(
     assert rows[0].thread_baseline == {
         "root_post_id": P_ROOT,
         "root_update_at_ms": 100,
+        "root_edit_at_ms": 0,
         "reply_ids": [P_REPLY],
         "reply_update_at_ms": [200],
+        "reply_edit_at_ms": [0],
     }
 
 

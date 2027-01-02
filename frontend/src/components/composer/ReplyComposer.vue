@@ -85,6 +85,7 @@ const destination = ref<OutgoingDestination>('thread');
 // Same lifetime as `destination`: both ride along on either send path, so both
 // live here rather than inside the panel that only draws them.
 const markDoneOnSend = ref(false);
+const holdBack = ref(true);
 
 const channelTarget = computed(() => target.channelTarget());
 
@@ -215,6 +216,7 @@ function handleSend(): void {
       // a failed one throws before it, so neither completes the card.
       if (snapshotMarkDone) sender.complete();
       markDoneOnSend.value = false;
+      holdBack.value = true;
       draftStore.discard();
       sendingGuard = false;
       emit('sent');
@@ -277,6 +279,7 @@ function handleSchedule(args: {
       clear();
       destination.value = 'thread';
       markDoneOnSend.value = false;
+      holdBack.value = true;
       draftStore.discard();
       state.value = 'idle';
       errorMsg.value = null;
@@ -421,6 +424,7 @@ function openScheduleFromShortcut(): void {
         >
           <SendButton
             ref="sendButtonRef"
+            v-model:hold-back="holdBack"
             :on-send="handleSend"
             :on-schedule="handleSchedule"
             :disabled="!canSend || isSending || sender.isScheduling.value"

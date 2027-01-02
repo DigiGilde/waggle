@@ -66,6 +66,28 @@ describe('SendButton', () => {
     expect(document.activeElement).toBe(chevron.element);
   });
 
+  it('remembers an unticked hold-back box, also after a schedule that may yet fail', async () => {
+    const onSchedule = vi.fn();
+    const w = mountButton({ onSchedule });
+    const chevron = w.find('button[aria-haspopup="dialog"]');
+    const box = () =>
+      document.querySelector<HTMLElement>('nldd-checkbox-field[label^="Houd tegen"]')!;
+
+    await chevron.trigger('click');
+    box().dispatchEvent(new CustomEvent('change', { detail: { checked: false } }));
+    await w.vm.$nextTick();
+    await chevron.trigger('click');
+    await chevron.trigger('click');
+    expect(box().hasAttribute('checked')).toBe(false);
+
+    document.querySelector<HTMLElement>('[role="dialog"] [data-menu-item]')!.click();
+    await w.vm.$nextTick();
+    expect(onSchedule.mock.calls[0][0]).toMatchObject({ abortOnThreadChange: false });
+
+    await chevron.trigger('click');
+    expect(box().hasAttribute('checked')).toBe(false);
+  });
+
   // Ctrl/Cmd+Shift+Enter routes through here, so the same panel has to open
   // without the chevron being clicked.
   it('opens the panel from openSchedule()', async () => {

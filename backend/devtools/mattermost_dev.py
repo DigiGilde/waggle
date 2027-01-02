@@ -1584,6 +1584,13 @@ class DevMockMattermostClient(MattermostClient):
             root_id=root_id,
         )
 
+    async def list_new_posts(self, channel_id: str, since_ms: int) -> list[dict[str, Any]]:
+        return [
+            p
+            for p in _created_posts.values()
+            if p["channel_id"] == channel_id and p["create_at"] > since_ms
+        ]
+
     async def find_marked_post(
         self, channel_id: str, marker: str, *, since: datetime
     ) -> MMPost | None:

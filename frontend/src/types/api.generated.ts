@@ -629,9 +629,11 @@ export interface paths {
          *     `scheduled_at` has to be in the future. Either `content` or one file ref is
          *     required; `sequence` orders several posts queued for the same moment.
          *     `mark_card_done_on_send` completes the card once it goes out. With
-         *     `abort_on_thread_change` the thread is snapshotted now and the send is
-         *     abandoned if the conversation moved on in the meantime - best effort, since
-         *     a snapshot that fails leaves the post scheduled without that guard.
+         *     `abort_on_thread_change` the conversation is snapshotted now and the send is
+         *     abandoned if it moved on in the meantime: a change in the thread, or any new
+         *     message when the card is in a direct or group message. Best effort: a
+         *     snapshot that fails leaves the post scheduled without that guard. A post
+         *     with `destination=channel` in an ordinary channel has nothing to watch.
          *
          *     Nothing is sent here. A background runner picks the row up at its time;
          *     watch its `state` (`pending`, `sent`, `failed`, `cancelled`).
@@ -1440,9 +1442,10 @@ export interface paths {
          *     channel you cannot post in fails here rather than in hours.
          *
          *     With `abort_on_thread_change` that same thread is snapshotted now and the
-         *     send is abandoned if the conversation moved on - a new or edited reply, or an
-         *     edit of the message being answered. Best effort: a snapshot that fails leaves
-         *     the reply scheduled without the guard.
+         *     send is abandoned if the conversation moved on - a new or edited reply, an
+         *     edit of the message being answered, or any new message in a direct or group
+         *     message. Best effort: a snapshot that fails leaves the reply scheduled
+         *     without the guard.
          *
          *     400 on an empty message, a post that is not in this channel, a time in the
          *     past or a ref that is not yours; 401 when the linked token no longer works;
@@ -2163,6 +2166,10 @@ export interface paths {
          *     is turned into a real conversation id. `scheduled_at` has to be in the
          *     future, and either `content` or one file ref is required.
          *
+         *     With `abort_on_thread_change` a direct or group message is held when someone
+         *     wrote in that conversation in the meantime. Best effort, and without effect
+         *     for a channel.
+         *
          *     Deleting the draft this came from is the client's job.
          *
          *     400 on a bad target, an empty message, a time in the past or a ref that is
@@ -2228,7 +2235,9 @@ export interface paths {
          *
          *     Fields left out keep their value. A new `scheduled_at` still has to be in
          *     the future. Same window as cancelling: 410 once the runner has taken the
-         *     row, whether it is sending or already sent.
+         *     row, whether it is sending or already sent. With `abort_on_thread_change`,
+         *     only what changes in the conversation after this edit holds the post back.
+         *     Rate limit: 60/minute.
          *
          *     400 on a time in the past or a ref that is not yours, 404 when the post is
          *     not yours.
@@ -2328,8 +2337,9 @@ export interface paths {
          * Send Scheduled Now
          * @description Stop waiting and send this queued post at the next tick.
          *
-         *     Moves `scheduled_at` to now; the background runner does the sending, so the
-         *     response says `pending`, not `sent`. Poll the row to see where it ended up.
+         *     Moves `scheduled_at` to now and drops the `abort_on_thread_change` guard.
+         *     The background runner does the sending, so the response says `pending`, not
+         *     `sent`. Poll the row to see where it ended up.
          *     410 when the runner already has it, 404 when the post is not yours.
          */
         post: operations["send_scheduled_now_api_scheduled_posts__op_id__send_now_post"];
@@ -3271,10 +3281,15 @@ export interface components {
         /**
          * NewMessageScheduledCreate
          * @description Create a new-message scheduled post. Exactly one of channel_id | dm_user_id
-         *     must be set (validated in the endpoint for a clean 400). Card-only flags
-         *     (abort_on_thread_change / mark_card_done_on_send) are rejected via extra.
+         *     must be set (validated in the endpoint for a clean 400). The card-only
+         *     mark_card_done_on_send is rejected via extra.
          */
         NewMessageScheduledCreate: {
+            /**
+             * Abort On Thread Change
+             * @default false
+             */
+            abort_on_thread_change: boolean;
             /**
              * Account Id
              * Format: uuid
@@ -8033,6 +8048,23 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };

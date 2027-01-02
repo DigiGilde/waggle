@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import SchedulePopover from './SchedulePopover.vue';
-import { SCHEDULE_ONLY } from '../composer/replyTarget';
+import { CONVERSATION_SCHEDULE, SCHEDULE_ONLY } from '../composer/replyTarget';
 import { isOverlayOpen } from '../../stores/overlayHost';
 
 // TimePresetPicker teleports to <body>, so everything is queried through the
@@ -43,7 +43,7 @@ function tick(el: HTMLElement) {
 }
 
 function abortCheckbox(): HTMLElement {
-  return checkbox(/thread verandert/i);
+  return checkbox(/gesprek verandert/i);
 }
 
 function markDoneCheckbox(): HTMLElement {
@@ -76,35 +76,67 @@ afterEach(() => {
 });
 
 describe('SchedulePopover', () => {
-  it('emits the ticked abort-on-thread-change for a thread reply', async () => {
+  it('holds a thread reply back by default', async () => {
     const w = mountPopover();
 
-    tick(abortCheckbox());
+    expect(abortCheckbox().hasAttribute('checked')).toBe(true);
     firstPreset().click();
     await w.vm.$nextTick();
 
     expect(w.emitted('schedule')?.[0][0]).toMatchObject({ abortOnThreadChange: true });
   });
 
-  it('forces abort-on-thread-change to false for a channel post, even once ticked', async () => {
-    // The checkbox is disabled for a channel post, but a destination switched
-    // after ticking it would otherwise carry a stale true into the payload -
-    // and that value becomes a backend field.
+  it('sends regardless once the box is unticked', async () => {
     const w = mountPopover();
-    tick(abortCheckbox());
-    await w.setProps({ destination: 'channel' });
 
-    expect(abortCheckbox().hasAttribute('disabled')).toBe(true);
+    abortCheckbox().dispatchEvent(new CustomEvent('change', { detail: { checked: false } }));
+    expect(w.emitted('update:holdBack')?.[0]).toEqual([false]);
+    await w.setProps({ holdBack: false });
+
+    expect(abortCheckbox().hasAttribute('checked')).toBe(false);
     firstPreset().click();
     await w.vm.$nextTick();
-
     expect(w.emitted('schedule')?.[0][0]).toMatchObject({ abortOnThreadChange: false });
   });
 
-  it('disables the option for a channel post', () => {
-    mountPopover({ destination: 'channel' });
+  it('switches the box off for a message of its own in a channel, and back on', async () => {
+    const w = mountPopover();
+    await w.setProps({ destination: 'channel' });
 
     expect(abortCheckbox().hasAttribute('disabled')).toBe(true);
+    expect(abortCheckbox().hasAttribute('checked')).toBe(false);
+    firstPreset().click();
+    await w.vm.$nextTick();
+    expect(w.emitted('schedule')?.[0][0]).toMatchObject({ abortOnThreadChange: false });
+
+    await w.setProps({ destination: 'thread' });
+    expect(abortCheckbox().hasAttribute('checked')).toBe(true);
+  });
+
+  it.each(['dm', 'group'])('keeps watching a %s beside the thread', async (kind) => {
+    const w = mountPopover({ destination: 'channel', channelTarget: { kind, name: '@anna' } });
+
+    expect(abortCheckbox().hasAttribute('disabled')).toBe(false);
+    firstPreset().click();
+    await w.vm.$nextTick();
+    expect(w.emitted('schedule')?.[0][0]).toMatchObject({ abortOnThreadChange: true });
+  });
+
+  it('offers only the box and the presets for a new direct message', async () => {
+    const w = mountPopover({ options: CONVERSATION_SCHEDULE, channelTarget: null });
+
+    expect(radios()).toHaveLength(0);
+    firstPreset().click();
+    await w.vm.$nextTick();
+    expect(w.emitted('schedule')?.[0][0]).toMatchObject({ abortOnThreadChange: true });
+  });
+
+  it('never promises to hold a message back where the box is not drawn', async () => {
+    const w = mountPopover({ options: SCHEDULE_ONLY });
+
+    firstPreset().click();
+    await w.vm.$nextTick();
+    expect(w.emitted('schedule')?.[0][0]).toMatchObject({ abortOnThreadChange: false });
   });
 
   it('keeps the abort-checkbox hint identical whichever destination is picked', async () => {
@@ -213,23 +245,6 @@ describe('SchedulePopover', () => {
     await w.vm.$nextTick();
 
     expect(w.emitted('schedule')?.[0][0]).toMatchObject({ markCardDoneOnSend: true });
-  });
-
-  it('unticks the abort-checkbox when the destination becomes a channel', async () => {
-    // Not only forced out of the payload: a box that stays ticked while it is
-    // disabled promises an abort that will never happen.
-    const w = mountPopover();
-    tick(abortCheckbox());
-    // The render the click schedules has to land first: a user cannot switch
-    // destination inside the same tick, and without it the vnode never holds
-    // `true`, so there is nothing for the unticking patch to change.
-    await w.vm.$nextTick();
-    expect(abortCheckbox().hasAttribute('checked')).toBe(true);
-
-    await w.setProps({ destination: 'channel' });
-
-    expect(abortCheckbox().hasAttribute('checked')).toBe(false);
-    w.unmount();
   });
 
   it('counts as an overlay, so single-key shortcuts stop firing underneath', () => {

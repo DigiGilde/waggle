@@ -274,6 +274,26 @@ describe('QueuedRow stopped-row actions (Bewerken, Opnieuw verzenden, Niet verze
     expect(wrapper.emitted('dismiss')).toHaveLength(1);
   });
 
+  it('asks a decision about a held-back message instead of reporting a fault', async () => {
+    const wrapper = mount(QueuedRow, {
+      props: {
+        post: makePost({
+          state: 'cancelled',
+          cancellation_reason: 'thread_changed',
+          cancellation_detail: '1 nieuw bericht sinds inplannen',
+        }),
+        card: null,
+        stateTag: true,
+      },
+    });
+    expect(wrapper.find('nldd-tag').attributes('text')).toBe('Tegengehouden');
+    expect(wrapper.text()).toContain('Tegengehouden: 1 nieuw bericht sinds inplannen');
+    expect(wrapper.text()).not.toContain('Probleem:');
+    expect(labelledBtn(wrapper, RESEND_LABEL)).toBeUndefined();
+    await labelledBtn(wrapper, 'Toch verzenden')!.trigger('click');
+    expect(wrapper.emitted('resend')).toHaveLength(1);
+  });
+
   it('disables Bewerken while it is under way, so a second click cannot open twice', () => {
     const wrapper = mount(QueuedRow, {
       props: { post: makePost({ state: 'failed' }), card: null, opening: true },
